@@ -1,0 +1,110 @@
+"""Configuration: built-in defaults <- config.yaml <- admin overrides (stored in SQLite).
+
+config.yaml stays the file you edit by hand and keep in git. Anything changed from
+the admin interface is saved as an override on top of it, so the file is never
+rewritten and its comments survive. The admin interface can reset any section
+back to what the file says.
+"""
+import copy
+import os
+import threading
+
+import yaml
+
+from . import db
+
+CONFIG_PATH = os.environ.get("HALCYON_CONFIG", "/config/config.yaml")
+
+DEFAULTS = {
+    "app": {
+        "name": "Halcyon",
+        "base_url": "",
+        "default_theme": "auto",
+        "session_days": 30,
+        "max_attachment_mb": 25,
+        "poll_seconds": 60,
+    },
+    "mail": {
+        "imap": {"enabled": True, "host": "", "port": 993, "security": "ssl"},
+        "pop3": {"enabled": False, "host": "", "port": 995, "security": "ssl", "leave_on_server": True},
+        "smtp": {"host": "", "port": 587, "security": "starttls", "auth": True},
+        "tls_verify": True,
+        "login_domain": "",
+        "username_format": "email",
+        "allow_custom_servers": False,
+        "save_sent": True,
+        # Extra "From" addresses people may send as. The SMTP server still decides
+        # what it accepts; allowed_domains limits the choice here (empty = any).
+        "identities": {"enabled": True, "allowed_domains": []},
+    },
+    "offline": {"enabled": True, "prefetch_messages": 50},
+    "search": {"engine": "sqlite"},
+    "api": {"enabled": True},
+    "mcp": {"enabled": True, "allow_send": False},
+    "admin": {"enabled": True},
+    "plugins": {},
+}
+
+# Sections the admin interface may change.
+EDITABLE_SECTIONS = ("app", "mail", "offline", "search", "api", "mcp", "plugins")
+
+
+def deep_merge(base, patch):
+    out = copy.deepcopy(base)
+    for key, value in (patch or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+class Config:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.file = {}
+        self.overrides = {}
+        self.data = copy.deepcopy(DEFAULTS)
+        self.file_error = None
+
+    def reload(self):
+        with self._lock:
+            self.file_error = None
+            try:
+                with open(CONFIG_PATH, encoding="utf-8") as fh:
+                    self.file = yaml.safe_load(fh) or {}
+            except FileNotFoundError:
+                self.file = {}
+                self.file_error = f"{CONFIG_PATH} not found, using defaults"
+            except yaml.YAMLError as exc:
+                self.file = {}
+                self.file_error = f"{CONFIG_PATH} is not valid YAML: {exc}"
+            self.overrides = db.kv_get("config_overrides", {}) or {}
+            self.data = deep_merge(deep_merge(DEFAULTS, self.file), self.overrides)
+
+    def get(self, dotted, default=None):
+        node = self.data
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
+
+    def patch(self, patch):
+        unknown = [k for k in patch if k not in EDITABLE_SECTIONS]
+        if unknown:
+            raise ValueError(f"Not editable: {', '.join(unknown)}")
+        db.kv_set("config_overrides", deep_merge(self.overrides, patch))
+        self.reload()
+
+    def reset(self, section=None):
+        overrides = dict(self.overrides)
+        if section:
+            overrides.pop(section, None)
+        else:
+            overrides = {}
+        db.kv_set("config_overrides", overrides)
+        self.reload()
+
+
+config = Config()

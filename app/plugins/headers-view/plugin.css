@@ -1,0 +1,16 @@
+/* compact: one quiet line, small avatar, no recipients line */
+.hv-compact .msg-meta { align-items: center; gap: .6rem; margin-bottom: .6rem; }
+.hv-compact .msg-meta .avatar { width: 1.7rem; height: 1.7rem; font-size: .64rem; }
+.hv-compact .msg-meta .to, .hv-compact .msg-meta .addr { display: none; }
+.hv-compact .msg-meta .name { font-size: .9rem; }
+.hv-compact .msg-meta .when { font-size: .78rem; }
+.hv-compact .msg-subject { font-size: 1.3rem; margin-bottom: .5rem; }
+
+/* full: details always open, raw headers on demand */
+.hv-raw { margin: -.4rem 0 1rem; font-size: .8rem; }
+.hv-raw summary { cursor: pointer; color: var(--text-2); display: inline-flex; gap: .4rem; align-items: center; padding: .2rem 0; }
+.hv-raw summary .i { width: .9rem; height: .9rem; }
+.hv-raw table { width: 100%; border-collapse: collapse; margin-top: .4rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.hv-raw th, .hv-raw td { text-align: left; vertical-align: top; padding: .3rem .6rem; border-bottom: 1px solid var(--border); }
+.hv-raw th { white-space: nowrap; color: var(--text-2); font-weight: 600; width: 1%; }
+.hv-raw td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; word-break: break-all; }

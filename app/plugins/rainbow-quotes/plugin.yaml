@@ -1,0 +1,14 @@
+id: rainbow-quotes
+name: Rainbow quotes
+description: >-
+  Colours each level of quoted replies differently (pastel rainbow), in plain-text and
+  HTML mail, so long back-and-forth threads are easy to follow.
+version: 1.0.0
+author: Halcyon
+category: reading
+enabled_by_default: true
+settings:
+  - key: expand_quotes
+    type: boolean
+    label: Show the quoted part of replies open instead of folded
+    default: false

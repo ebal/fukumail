@@ -1,0 +1,189 @@
+# Writing plugins
+
+Everything beyond the basics in Halcyon is a plugin. The 13 built-in ones (in
+`app/plugins/`) are good worked examples: start from the one closest to what you want.
+A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
+[`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
+An administrator switches plugins on and off, and configures them, in **Admin → Plugins**
+(or under `plugins:` in `config.yaml`). Changes apply immediately.
+
+## Layout
+
+```
+data/plugins/hello/
+├── plugin.yaml    required: the manifest
+├── plugin.py      optional: server side (Python)
+├── plugin.js      optional: browser side
+└── plugin.css     optional: styles
+```
+
+Built-in plugins live in `app/plugins/` and yours in `data/plugins/`. Restart the container
+after adding a plugin that has a `plugin.py`, because server code is loaded at start-up.
+
+> Server code runs inside Halcyon with full access. Only install plugins you trust.
+
+## plugin.yaml
+
+```yaml
+id: hello                  # lowercase letters, digits and dashes
+name: Hello
+description: Says hello above every message.
+version: 1.0.0
+author: you
+category: general          # privacy | security | productivity | reading | search | writing | fun | general
+enabled_by_default: false
+settings:                  # rendered as a form in the admin area
+  - key: greeting
+    type: string           # boolean | string | number | select | list
+    label: What to say
+    default: Hello!
+  - key: api_key
+    type: string
+    label: API key
+    secret: true           # never sent to browsers
+```
+
+## Server side: plugin.py
+
+```python
+from fastapi import Depends
+from halcyon.security import current_user
+
+
+def register(api):
+    # api.id, api.settings (dict), api.enabled, api.log, api.storage(user_id), api.router
+
+    @api.hook("message_view")
+    def view(ctx, parsed, msg):
+        # ctx.user, ctx.account; parsed = the full parsed message; msg = what the browser gets.
+        # The return value is sent to the browser as msg.plugins["hello"].
+        return {"greeting": api.settings["greeting"]}
+
+    @api.router.get("/count")                      # → GET /api/plugins/hello/count
+    def count(user=Depends(current_user)):
+        store = api.storage(user.id)                # per-user JSON key/value store
+        n = store.get("n", 0) + 1
+        store.set("n", n)
+        return {"n": n}
+
+    @api.mcp_tool("say_hello", "Greets someone.", {
+        "type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]})
+    def say_hello(user, args):
+        return {"text": f"{api.settings['greeting']} {args['name']}"}
+```
+
+### Hooks
+
+| Hook | Arguments | Return |
+| --- | --- | --- |
+| `message_view` | `ctx, parsed, msg` | Data for the browser (`msg.plugins[id]`) |
+| `remote_content_allowed` | `ctx, parsed, msg` | `True` / `False` / `None` (no opinion) |
+| `before_send` | `ctx, email_message, payload` | A string to stop sending with that message |
+| `after_send` | `ctx, email_message` | — |
+| `transform_html` | `body, ctx, parsed, msg` | The new sanitised HTML (or `None` to leave it). Runs in a chain: each plugin gets the previous one's output |
+| `fulltext_provider` | `ctx` | A function `fts_query -> (sql, params)` selecting `messages.rowid`s that match; ORed into every word search |
+| `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
+
+Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
+the message or the send. Examples: `tracker-blocker` (`transform_html`), `local-index`
+(`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route).
+
+`parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,
+`auth_results`, `received_spf`, `dkim_signatures`, `list_unsubscribe` and more. See
+`halcyon/mail/parse.py`.
+
+Routes are only reachable while the plugin is enabled. MCP tools only appear while it is
+enabled.
+
+## Browser side: plugin.js
+
+```js
+Halcyon.plugin('hello', (app, settings) => {
+  // Show something above every message
+  app.on('message', ({ msg, banners, extra, el, reload }) => {
+    const data = msg.plugins.hello;
+    if (!data) return;
+    banners.insertAdjacentHTML('beforeend',
+      `<div class="banner">${app.icon('info')}<span class="text">${app.esc(data.greeting)}</span></div>`);
+  });
+
+  // A button in the reader toolbar
+  app.addReaderAction({ id: 'hello', label: 'Say hello', icon: 'zap',
+    onClick: (msg) => app.toast(`Hello, ${msg.from.name}`) });
+
+  // A full page in the sidebar under “Apps” (calendar, contacts, stats…)
+  app.addView({ id: 'hello', label: 'Hello', icon: 'grid',
+    render: async (el) => { el.innerHTML = `<div class="reader-inner"><h1>${(await app.api('/api/plugins/hello/count')).n}</h1></div>`; } });
+
+  // A tab in the user's Settings
+  app.addSettingsTab({ id: 'hello', label: 'Hello', icon: 'box',
+    render: (el) => el.insertAdjacentHTML('beforeend', '<h3>Hello</h3>') });
+});
+```
+
+### Events (`app.on`)
+
+| Event | Data |
+| --- | --- |
+| `ready` | the app API |
+| `folder` | `{account, folder, label, role}` |
+| `list` | `{items, folder}` |
+| `message` | `{msg, el, banners, extra, reload(opts)}`; `extra` is the slot next to the sender's name |
+| `compose` | the composer |
+| `sent` | the payload that was sent |
+| `body` | `{msg, mode, doc, el, frame}` after a body is drawn. `mode` is `html` (inside the sandboxed frame: `doc` is its document), `text` or `plain` |
+
+### Extension points
+
+```js
+// A section in the sidebar (see unified-folders and search-plus). `items` may be a
+// function, re-evaluated on every redraw. An item opens a folder (`account` + `folder`;
+// `__all__` = every folder, `__unified:<role>` = that role in every account) and, with
+// `query`, runs a search there. `action` adds a button to the section title;
+// `contextMenu(anchor, key)` handles right-clicks on items that carry a `key`.
+app.addNavSection({
+  id: 'mine', title: 'Mine',
+  items: () => [{ folder: '__all__', label: 'Big mail', icon: 'paperclip', query: 'larger:5M', key: 'big' }],
+  action: { label: 'Add', icon: 'plus', onClick: (button, app) => app.toast('add') },
+  contextMenu: (anchor, key) => app.menu(anchor, [{ label: `Remove ${key}`, icon: 'trash', danger: true, onClick: () => {} }]),
+});
+
+// Change the message list before it is drawn (conversations groups by thread).
+// A row with `members: [...]` stands for several messages; every action applies to all.
+app.addListTransform((items, { folder }) => items);
+
+// Veto or change something before it happens. Return false to stop.
+app.intercept('beforeSend', async (payload, composer) => true);
+```
+
+Read-only helpers for plugins: `app.identities()`, `app.signatures()`,
+`app.actionFolderName(account, 'archive'|'junk'|'trash')`, `app.allFolders()`,
+`app.itemByKey(key)`, `app.expand(items)` (rows → real messages), `app.setSearch(q, {everywhere})`,
+`app.rowMenu(anchor, items)`, and `app.util.{textToHtml, displayName, shortDate, longDate,
+avatar, fileSize, debounce, hashIndex}`.
+
+### Per-user plugin preferences
+
+Store a person's choices for your plugin under `app.prefs.plugin_prefs[id]` (saved with
+`app.setPref('plugin_prefs', {...app.prefs.plugin_prefs, [id]: value})`), and server-side
+state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the whole server.
+
+### Useful methods
+
+`app.api(path, {method, body, form})`, `app.toast(text, {action, onAction, error})`,
+`app.menu(anchor, items)`, `app.icon(name)`, `app.esc(text)`, `app.state`, `app.prefs`,
+`app.setPref(key, value)`, `app.next()`, `app.prev()`, `app.reply('reply'|'all'|'forward')`,
+`app.compose({to, subject, text})`, `app.archive()`, `app.trash(items, {permanent})`,
+`app.junk()`, `app.notJunk()`, `app.toggleRead()`,
+`app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`,
+`app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`.
+
+Icon names are listed in `app/static/js/icons.js`. Style plugins with the theme tokens
+(`var(--accent)` and so on; see [themes.md](themes.md)) so they match every theme.
+
+## Checking your plugin
+
+`scripts/test.sh lint` checks the syntax of every `plugin.py` and `plugin.js`. Add unit
+tests for pure functions in `tests/unit/` (the `load_plugin('id')` helper imports a
+plugin's `plugin.py`), and an end-to-end check in `tests/e2e/check_api.py` if it adds
+routes or hooks.

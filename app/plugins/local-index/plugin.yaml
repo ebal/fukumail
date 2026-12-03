@@ -1,0 +1,32 @@
+id: local-index
+name: Fast local full-text search
+description: >-
+  Indexes every message (headers, body text and attachment names) into a local SQLite
+  full-text index in the background, so "All folders" search finds words inside messages
+  instantly, works offline from the server's search, and covers mail you never opened.
+  Also completes the header cache that conversations and stats use.
+version: 1.0.0
+author: Halcyon
+category: search
+enabled_by_default: true
+settings:
+  - key: interval_minutes
+    type: number
+    label: Look for new mail to index every (minutes)
+    default: 15
+  - key: batch
+    type: number
+    label: Messages to index per round and account
+    default: 400
+  - key: max_per_folder
+    type: number
+    label: Newest messages to index per folder
+    default: 5000
+  - key: max_body_kb
+    type: number
+    label: Text to keep per message (KB)
+    default: 64
+  - key: skip_roles
+    type: list
+    label: Folder kinds to skip (trash, junk, drafts, sent, archive)
+    default: [trash, junk]

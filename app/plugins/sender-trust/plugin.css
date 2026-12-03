@@ -1,0 +1,31 @@
+/* Sender trust: five colour steps from the theme's own success / warn / danger tokens,
+   so every theme gets matching greens, ambers and reds. */
+.lvl-a { --lvl: var(--success); }
+.lvl-b { --lvl: color-mix(in srgb, var(--success) 62%, var(--warn)); }
+.lvl-c { --lvl: var(--warn); }
+.lvl-d { --lvl: color-mix(in srgb, var(--warn) 45%, var(--danger)); }
+.lvl-e { --lvl: var(--danger); }
+.lvl-none { --lvl: var(--text-3); }
+
+.pill[class*="lvl-"] { color: var(--lvl); background: color-mix(in srgb, var(--lvl) 15%, var(--surface)); }
+.trust-pill { border: 0; cursor: pointer; gap: .3rem; }
+.trust-pill:hover { background: color-mix(in srgb, var(--lvl) 24%, var(--surface)); }
+.trust-grade { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; margin-left: .25rem; border-radius: 6px;
+  font-size: .7rem; font-weight: 700; color: var(--surface); background: var(--lvl); }
+.trust-grade.big { width: 2.8rem; height: 2.8rem; border-radius: 14px; font-size: 1.35rem; flex: none; }
+
+.trust-pop { width: min(22rem, calc(100vw - 16px)); }
+.trust-title { font-weight: 600; margin-bottom: .7rem; }
+.trust-meter { margin-bottom: .7rem; }
+.trust-meter-head { display: flex; align-items: baseline; gap: .5rem; font-size: .85rem; }
+.trust-meter-head strong { margin-left: auto; color: var(--lvl); font-variant-numeric: tabular-nums; }
+.trust-word { font-size: .75rem; color: var(--lvl); }
+.trust-bar { height: .45rem; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: .3rem; }
+.trust-bar span { display: block; height: 100%; border-radius: inherit; background: var(--lvl); transition: width 400ms var(--ease); }
+.trust-meter .hint { margin-top: .3rem; }
+.trust-results { display: grid; grid-template-columns: auto 1fr; gap: .35rem .8rem; align-items: center; margin-bottom: .4rem; }
+.trust-results .pill { justify-self: start; }
+.trust-domain { display: flex; gap: .8rem; align-items: center; border-top: 1px solid var(--border); padding-top: .8rem; margin-top: .4rem; }
+.trust-check { display: flex; gap: .5rem; align-items: center; padding: .16rem 0; font-size: .82rem; }
+.trust-check .faint { margin-left: auto; font-size: .72rem; }
+.trust-check .pill { padding: .1rem .35rem; }

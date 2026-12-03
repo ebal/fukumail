@@ -1,0 +1,13 @@
+id: keyboard-shortcuts
+name: Keyboard shortcuts
+description: >-
+  Move through your mail without the mouse. Press ? to see every shortcut.
+version: 1.1.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: vim_keys
+    type: boolean
+    label: Use j / k to move between messages
+    default: true

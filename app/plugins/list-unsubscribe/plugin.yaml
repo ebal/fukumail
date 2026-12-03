@@ -1,0 +1,15 @@
+id: list-unsubscribe
+name: One-click unsubscribe
+description: >-
+  Shows an Unsubscribe button on newsletters and mailing lists. Uses the sender's
+  one-click unsubscribe (RFC 8058) when offered, otherwise sends the unsubscribe email
+  or opens the sender's page.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: archive_after
+    type: boolean
+    label: Archive the message after unsubscribing
+    default: false

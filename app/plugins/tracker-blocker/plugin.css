@@ -1,0 +1,2 @@
+.tracker-banner { background: color-mix(in srgb, var(--success) 10%, var(--surface)); color: var(--text-2); font-size: .82rem; }
+.tracker-banner .i { color: var(--success); }

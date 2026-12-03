@@ -1,0 +1,17 @@
+.search .sp-tools { display: flex; position: absolute; right: .3rem; top: 50%; transform: translateY(-50%); }
+.search .sp-tools .icon-btn { width: 1.9rem; height: 1.9rem; }
+.search:has(.sp-tools) .input { padding-right: 4.2rem; }
+.search:has(.sp-tools) .clear { right: 2.2rem; }
+.sp-panel { width: min(34rem, calc(100vw - 16px)); padding: 1rem; }
+.sp-grid { display: grid; grid-template-columns: 7.5rem 1fr; gap: .45rem .8rem; align-items: center; }
+.sp-grid > label { font-size: .82rem; color: var(--text-2); }
+.sp-grid .input { padding: .4rem .6rem; font-size: .88rem; }
+.sp-row { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.sp-row .input { width: auto; }
+.sp-checks label { display: inline-flex; gap: .3rem; align-items: center; font-size: .84rem; margin-right: .5rem; }
+.sp-preview { margin: .8rem 0 .6rem; min-height: 1.8rem; font-size: .8rem; }
+.sp-foot { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.sp-help { margin-top: .7rem; font-size: .8rem; color: var(--text-2); border-top: 1px solid var(--border); padding-top: .6rem; }
+.sp-help p { margin: .3rem 0; line-height: 1.9; }
+.sp-help code { background: var(--surface-2); border-radius: 5px; padding: .05rem .3rem; font-size: .78rem; }
+@media (max-width: 760px) { .sp-grid { grid-template-columns: 1fr; } .sp-grid > label:empty { display: none; } }

@@ -1,0 +1,19 @@
+id: unified-folders
+name: Unified & smart folders
+description: >-
+  Adds a "Unified" section to the sidebar: every account's Inbox, Sent, Archive, Junk and
+  Trash in one list each, plus smart folders such as Unread, Flagged, Today and Attachments
+  (searched across all folders).
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: unified
+    type: list
+    label: Unified folders to show (inbox, sent, drafts, archive, junk, trash)
+    default: [inbox, sent, archive]
+  - key: smart
+    type: list
+    label: Smart folders to show (unread, flagged, today, week, attachments, large)
+    default: [unread, flagged, today, attachments]

@@ -1,0 +1,247 @@
+"""Plugin manager.
+
+A plugin is a folder with a plugin.yaml manifest and, optionally:
+  plugin.py   - backend code: def register(api) receives a PluginAPI
+  plugin.js   - frontend code: Halcyon.plugin('<id>', (app, settings) => { ... })
+  plugin.css  - extra styles
+
+Built-in plugins live in /app/plugins, your own in /data/plugins. Every plugin is
+loaded at start-up; enabling or disabling one in the admin interface takes effect
+immediately because every hook, route and MCP tool checks the switch when called.
+See docs/plugins.md.
+"""
+import importlib.util
+import json
+import logging
+import os
+import re
+
+import yaml
+from fastapi import APIRouter, Depends, HTTPException
+
+from . import db
+from .config import config
+
+log = logging.getLogger("halcyon.plugins")
+
+BUILTIN_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "plugins")
+USER_DIR = os.path.join(os.environ.get("HALCYON_DATA", "/data"), "plugins")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+ASSET_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
+               ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp"}
+
+
+class Storage:
+    """Per-user key/value storage for a plugin (JSON values)."""
+
+    def __init__(self, plugin_id, user_id):
+        self.plugin_id, self.user_id = plugin_id, user_id
+
+    def get(self, key, default=None):
+        row = db.one("SELECT value FROM plugin_data WHERE plugin=? AND user_id=? AND key=?",
+                     (self.plugin_id, self.user_id, key))
+        return json.loads(row["value"]) if row else default
+
+    def set(self, key, value):
+        db.run("INSERT INTO plugin_data(plugin, user_id, key, value) VALUES(?,?,?,?) "
+               "ON CONFLICT(plugin, user_id, key) DO UPDATE SET value=excluded.value",
+               (self.plugin_id, self.user_id, key, json.dumps(value)))
+
+    def delete(self, key):
+        db.run("DELETE FROM plugin_data WHERE plugin=? AND user_id=? AND key=?",
+               (self.plugin_id, self.user_id, key))
+
+
+class PluginAPI:
+    """What a plugin's register(api) function receives."""
+
+    def __init__(self, manager, manifest):
+        self._manager = manager
+        self.id = manifest["id"]
+        self.manifest = manifest
+        self.router = APIRouter()
+        self.log = logging.getLogger(f"halcyon.plugin.{self.id}")
+
+    @property
+    def settings(self):
+        return self._manager.settings(self.id)
+
+    @property
+    def enabled(self):
+        return self._manager.is_enabled(self.id)
+
+    def storage(self, user_id) -> Storage:
+        return Storage(self.id, user_id)
+
+    def hook(self, name):
+        def deco(fn):
+            self._manager.hooks.setdefault(name, []).append((self.id, fn))
+            return fn
+        return deco
+
+    def mcp_tool(self, name, description, input_schema=None):
+        def deco(fn):
+            self._manager.mcp_tools[name] = {
+                "plugin": self.id, "fn": fn, "description": description,
+                "inputSchema": input_schema or {"type": "object", "properties": {}},
+            }
+            return fn
+        return deco
+
+
+class PluginManager:
+    def __init__(self):
+        self.manifests = {}
+        self.dirs = {}
+        self.hooks = {}
+        self.mcp_tools = {}
+        self.apis = {}
+        self.errors = {}
+
+    def discover(self):
+        for base, origin in ((BUILTIN_DIR, "builtin"), (USER_DIR, "user")):
+            if not os.path.isdir(base):
+                continue
+            for name in sorted(os.listdir(base)):
+                path = os.path.join(base, name)
+                manifest_path = os.path.join(path, "plugin.yaml")
+                if not os.path.isfile(manifest_path):
+                    continue
+                try:
+                    with open(manifest_path, encoding="utf-8") as fh:
+                        manifest = yaml.safe_load(fh) or {}
+                except yaml.YAMLError as exc:
+                    self.errors[name] = f"plugin.yaml: {exc}"
+                    continue
+                pid = manifest.get("id") or name
+                if not ID_RE.match(pid):
+                    self.errors[name] = f"invalid plugin id '{pid}'"
+                    continue
+                if pid in self.manifests and origin == "user":
+                    self.errors[pid] = "a built-in plugin already uses this id"
+                    continue
+                manifest["id"] = pid
+                manifest["origin"] = origin
+                manifest.setdefault("settings", [])
+                self.manifests[pid] = manifest
+                self.dirs[pid] = path
+
+    def load(self, app):
+        for pid, manifest in self.manifests.items():
+            api = PluginAPI(self, manifest)
+            self.apis[pid] = api
+            code = os.path.join(self.dirs[pid], manifest.get("backend") or "plugin.py")
+            if os.path.isfile(code):
+                try:
+                    spec = importlib.util.spec_from_file_location(f"halcyon_plugin_{pid.replace('-', '_')}", code)
+                    module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                    if hasattr(module, "register"):
+                        module.register(api)
+                except Exception as exc:
+                    log.exception("Plugin %s failed to load", pid)
+                    self.errors[pid] = f"{type(exc).__name__}: {exc}"
+                    continue
+            if api.router.routes:
+                app.include_router(api.router, prefix=f"/api/plugins/{pid}",
+                                   dependencies=[Depends(self._guard(pid))], tags=[f"plugin:{pid}"])
+
+    def _guard(self, pid):
+        def guard():
+            if not self.is_enabled(pid):
+                raise HTTPException(404, f"Plugin {pid} is disabled")
+        return guard
+
+    # -- state --
+    def is_enabled(self, pid):
+        if pid not in self.manifests or pid in self.errors:
+            return False
+        entry = config.get("plugins", {}).get(pid, {}) or {}
+        if "enabled" in entry:
+            return bool(entry["enabled"])
+        return bool(self.manifests[pid].get("enabled_by_default", False))
+
+    def settings(self, pid):
+        manifest = self.manifests.get(pid, {})
+        values = {s["key"]: s.get("default") for s in manifest.get("settings", [])}
+        values.update((config.get("plugins", {}).get(pid, {}) or {}).get("settings", {}) or {})
+        return values
+
+    def enabled_ids(self):
+        return [pid for pid in self.manifests if self.is_enabled(pid)]
+
+    def describe(self, pid):
+        m = self.manifests[pid]
+        d = self.dirs[pid]
+        return {
+            "id": pid, "name": m.get("name", pid), "description": m.get("description", ""),
+            "version": m.get("version", ""), "author": m.get("author", ""), "origin": m["origin"],
+            "category": m.get("category", "general"), "enabled": self.is_enabled(pid),
+            "error": self.errors.get(pid), "settings_schema": m.get("settings", []),
+            "settings": self.settings(pid),
+            "has_backend": os.path.isfile(os.path.join(d, m.get("backend") or "plugin.py")),
+            "has_frontend": os.path.isfile(os.path.join(d, m.get("frontend", {}).get("script", "plugin.js"))),
+        }
+
+    def frontend_assets(self):
+        out = []
+        for pid in self.enabled_ids():
+            m, d = self.manifests[pid], self.dirs[pid]
+            fe = m.get("frontend", {}) or {}
+            script, style = fe.get("script", "plugin.js"), fe.get("style", "plugin.css")
+            secret = {s["key"] for s in m.get("settings", []) if s.get("secret")}
+            public = {k: v for k, v in self.settings(pid).items() if k not in secret}
+            out.append({
+                "id": pid, "name": m.get("name", pid),
+                "script": f"/plugins/{pid}/{script}" if os.path.isfile(os.path.join(d, script)) else None,
+                "style": f"/plugins/{pid}/{style}" if os.path.isfile(os.path.join(d, style)) else None,
+                "settings": public,
+            })
+        return out
+
+    def asset_path(self, pid, rel):
+        if pid not in self.dirs:
+            return None
+        base = os.path.realpath(self.dirs[pid])
+        path = os.path.realpath(os.path.join(base, rel))
+        if not path.startswith(base + os.sep) or os.path.splitext(path)[1] not in ASSET_TYPES:
+            return None
+        return path if os.path.isfile(path) else None
+
+    # -- hooks --
+    def call(self, name, *args, **kwargs):
+        results = []
+        for pid, fn in self.hooks.get(name, []):
+            if not self.is_enabled(pid):
+                continue
+            try:
+                results.append((pid, fn(*args, **kwargs)))
+            except Exception:
+                log.exception("Plugin %s hook %s failed", pid, name)
+        return results
+
+
+    def pipe(self, name, value, *args, **kwargs):
+        """Pass a value through every enabled plugin's hook in turn; a hook returns the
+        new value (or None to leave it unchanged)."""
+        for pid, fn in self.hooks.get(name, []):
+            if not self.is_enabled(pid):
+                continue
+            try:
+                out = fn(value, *args, **kwargs)
+                if out is not None:
+                    value = out
+            except Exception:
+                log.exception("Plugin %s hook %s failed", pid, name)
+        return value
+
+    def start(self):
+        """Run every plugin's startup hook once (background workers check is_enabled)."""
+        for pid, fn in self.hooks.get("startup", []):
+            try:
+                fn()
+            except Exception:
+                log.exception("Plugin %s startup failed", pid)
+
+
+plugins = PluginManager()

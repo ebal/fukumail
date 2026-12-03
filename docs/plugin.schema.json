@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://halcyon.local/plugin.schema.json",
+  "title": "Halcyon plugin manifest (plugin.yaml)",
+  "type": "object",
+  "required": ["id", "name"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,40}$", "description": "Unique id; also the folder name and the URL prefix /api/plugins/<id>/" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+" },
+    "author": { "type": "string" },
+    "category": { "enum": ["privacy", "security", "productivity", "reading", "search", "writing", "fun", "general"] },
+    "enabled_by_default": { "type": "boolean", "default": false },
+    "settings": {
+      "type": "array",
+      "description": "Server-wide settings, shown as a form in Admin → Plugins and stored under plugins.<id>.settings",
+      "items": {
+        "type": "object",
+        "required": ["key", "type", "label"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "type": { "enum": ["boolean", "string", "number", "select", "list"] },
+          "label": { "type": "string" },
+          "default": {},
+          "secret": { "type": "boolean", "description": "Never sent to browsers; shown as a password field" },
+          "options": {
+            "type": "array",
+            "description": "For select: plain values or [value, label] pairs",
+            "items": { "oneOf": [{ "type": ["string", "number"] }, { "type": "array", "minItems": 2, "maxItems": 2 }] }
+          }
+        },
+        "allOf": [{ "if": { "properties": { "type": { "const": "select" } } }, "then": { "required": ["options"] } }],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

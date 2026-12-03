@@ -1,0 +1,11 @@
+/* Quote levels use the theme's pastel tag colours, so they match every theme. */
+.body-text blockquote { border-left: 3px solid var(--p0-fg); color: var(--p0-fg); }
+.body-text blockquote blockquote { border-left-color: var(--p1-fg); color: var(--p1-fg); }
+.body-text blockquote blockquote blockquote { border-left-color: var(--p2-fg); color: var(--p2-fg); }
+.body-text blockquote blockquote blockquote blockquote { border-left-color: var(--p3-fg); color: var(--p3-fg); }
+.body-text blockquote blockquote blockquote blockquote blockquote { border-left-color: var(--p4-fg); color: var(--p4-fg); }
+.body-text blockquote blockquote blockquote blockquote blockquote blockquote { border-left-color: var(--p5-fg); color: var(--p5-fg); }
+.body-text blockquote blockquote blockquote blockquote blockquote blockquote blockquote { border-left-color: var(--p6-fg); color: var(--p6-fg); }
+.body-text blockquote * { color: inherit; }
+.rq-1 { color: var(--p0-fg); } .rq-2 { color: var(--p1-fg); } .rq-3 { color: var(--p2-fg); } .rq-4 { color: var(--p3-fg); }
+.rq-5 { color: var(--p4-fg); } .rq-6 { color: var(--p5-fg); } .rq-7 { color: var(--p6-fg); } .rq-8 { color: var(--p7-fg); }

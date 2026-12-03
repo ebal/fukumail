@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · __APP_NAME__</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
+  <script src="/static/js/theme-boot.js?v=__VERSION__"></script>
+  <link rel="stylesheet" href="/static/css/base.css?v=__VERSION__">
+  <style>
+    body { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
+    .login { width: min(26rem, 100%); padding: 2.2rem 2rem 1.8rem; border-radius: 24px; animation: rise 400ms var(--ease) both;
+             background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(18px); }
+    .login .brand { display: flex; align-items: center; gap: .7rem; margin-bottom: 1.6rem; }
+    .login .brand img { width: 2.6rem; height: 2.6rem; }
+    .login h1 { font-size: 1.45rem; }
+    .login .tag { color: var(--text-3); font-size: .9rem; margin-top: .1rem; }
+    .error { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-s); padding: .6rem .8rem; font-size: .87rem; margin-bottom: 1rem; }
+    .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-s); padding: .6rem .8rem; font-size: .87rem; margin-bottom: 1rem; }
+    details { margin: .2rem 0 1.2rem; }
+    summary { cursor: pointer; font-size: .85rem; color: var(--text-2); margin-bottom: .8rem; }
+    .foot { text-align: center; font-size: .78rem; color: var(--text-3); margin-top: 1.4rem; }
+    .foot a { color: var(--text-3); }
+  </style>
+</head>
+<body>
+  <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+  <main class="login card">
+    <div class="brand"><img src="/static/icon.svg" alt=""><div><h1 id="app-name">__APP_NAME__</h1><div class="tag">Your mail, calmly.</div></div></div>
+    <div id="msg"></div>
+    <form id="form" autocomplete="on">
+      <div class="field"><label for="email">Email</label><input class="input" id="email" name="username" autocomplete="username" required autofocus></div>
+      <div class="field"><label for="password">Password</label><input class="input" id="password" type="password" name="password" autocomplete="current-password" required></div>
+      <details id="advanced" hidden>
+        <summary>Use a different mail server</summary>
+        <div class="field"><label>Protocol</label><select class="select" id="protocol"><option value="imap">IMAP</option><option value="pop3">POP3</option></select></div>
+        <div class="grid-3">
+          <div class="field"><label for="in-host">Incoming server</label><input class="input" id="in-host" placeholder="imap.example.com"></div>
+          <div class="field"><label for="in-port">Port</label><input class="input" id="in-port" type="number" placeholder="993"></div>
+          <div class="field"><label for="in-sec">Security</label><select class="select" id="in-sec"><option value="ssl">SSL/TLS</option><option value="starttls">STARTTLS</option><option value="none">None</option></select></div>
+        </div>
+        <div class="grid-3">
+          <div class="field"><label for="out-host">Outgoing (SMTP)</label><input class="input" id="out-host" placeholder="smtp.example.com"></div>
+          <div class="field"><label for="out-port">Port</label><input class="input" id="out-port" type="number" placeholder="587"></div>
+          <div class="field"><label for="out-sec">Security</label><select class="select" id="out-sec"><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">None</option></select></div>
+        </div>
+      </details>
+      <button class="btn btn-primary btn-block" id="submit" style="height:2.8rem">Sign in</button>
+    </form>
+    <div class="foot"><span id="ver"></span> · <a href="/admin">Admin</a></div>
+  </main>
+  <script type="module" src="/static/js/login.js?v=__VERSION__"></script>
+</body>
+</html>

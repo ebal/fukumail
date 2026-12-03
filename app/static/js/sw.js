@@ -1,0 +1,70 @@
+// Halcyon service worker: app shell offline, recent mail readable on a plane.
+const VERSION = '__VERSION__';
+const STATIC = `halcyon-static-${VERSION}`;
+const API = 'halcyon-api';
+const v = (u) => `${u}?v=${VERSION}`;
+const SHELL = [
+  '/app', '/static/icon.svg',
+  v('/static/css/base.css'), v('/static/css/app.css'), v('/static/js/theme-boot.js'), v('/static/js/app.js'),
+  v('/static/themes/light.css'), v('/static/themes/dark.css'),
+  '/static/themes/light.css', '/static/themes/dark.css',
+  '/static/js/api.js', '/static/js/icons.js', '/static/js/store.js', '/static/js/util.js',
+  '/static/js/compose.js', '/static/js/settings.js',
+];
+const NO_CACHE = ['/api/admin', '/api/login', '/api/logout', '/api/tokens', '/api/message/source', '/api/contacts'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(STATIC).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('halcyon-static-') && k !== STATIC) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+function offlineJson() {
+  return new Response(JSON.stringify({ detail: 'Offline, and this isn\'t saved on this device yet' }), {
+    status: 503, headers: { 'Content-Type': 'application/json', 'X-Halcyon-Offline': '1' },
+  });
+}
+
+async function networkFirst(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const res = await fetch(req);
+    if (res.ok) cache.put(req, res.clone());
+    return res;
+  } catch {
+    return (await cache.match(req)) || offlineJson();
+  }
+}
+
+async function staleWhileRevalidate(req) {
+  const cache = await caches.open(STATIC);
+  const hit = await cache.match(req);
+  const fresh = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => hit);
+  return hit || fresh;
+}
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin || req.method !== 'GET') return;
+
+  if (req.mode === 'navigate') {
+    if (url.pathname !== '/' && url.pathname !== '/app') return;
+    e.respondWith(fetch(req).catch(async () => (await caches.match('/app')) || Response.error()));
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    if (NO_CACHE.some((p) => url.pathname.startsWith(p))) return;
+    if (url.pathname.startsWith('/api/attachment') && url.searchParams.get('inline') !== '1') return;
+    e.respondWith(networkFirst(req, API));
+    return;
+  }
+  if (url.pathname.startsWith('/static/') || url.pathname.startsWith('/plugins/') || url.pathname.startsWith('/themes/')) {
+    e.respondWith(staleWhileRevalidate(req));
+  }
+});

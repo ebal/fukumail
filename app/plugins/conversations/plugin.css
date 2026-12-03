@@ -1,0 +1,18 @@
+.conv-stack { margin: 0 0 1rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); overflow: hidden; }
+.reader-inner > .conv-stack:last-child { margin-top: 1.4rem; }
+.conv-title { display: flex; align-items: center; gap: .45rem; padding: .55rem .9rem; font-size: .78rem; color: var(--text-3); border-bottom: 1px solid var(--border); }
+.conv-title .i { width: .95rem; height: .95rem; }
+.conv-card + .conv-card { border-top: 1px solid var(--border); }
+.conv-head { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: .65rem; padding: .55rem .9rem; cursor: pointer; }
+.conv-head:hover { background: var(--surface-2); }
+.conv-head:focus-visible { box-shadow: inset var(--ring); }
+.conv-head .avatar { width: 1.8rem; height: 1.8rem; font-size: .68rem; flex: none; }
+.conv-from { font-weight: 600; font-size: .86rem; flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-snippet { flex: 1; min-width: 0; font-size: .84rem; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-head[aria-expanded="true"] .conv-snippet { visibility: hidden; }
+.conv-date { flex: none; font-size: .75rem; color: var(--text-3); }
+.conv-folder { flex: none; font-size: .68rem; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: .05rem .45rem; }
+.conv-body { padding: 0 .9rem .8rem 3.35rem; }
+.conv-body .body-text { padding: .2rem 0; border: 0; background: none; box-shadow: none; font-size: .93rem; }
+.conv-actions { margin-top: .4rem; }
+@media (max-width: 760px) { .conv-body { padding-left: .9rem; } .conv-folder { display: none; } }

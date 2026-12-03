@@ -1,0 +1,54 @@
+/*
+ * @name  Dusk
+ * @mode  dark
+ * @author Halcyon
+ * @description Deep plum night, glowing pastel accents.
+ */
+:root {
+  color-scheme: dark;
+
+  --bg: #16151c;
+  --sidebar: #1b1a22;
+  --surface: #1f1e27;
+  --surface-2: #272631;
+  --surface-3: #2e2a46;
+  --border: #2e2d39;
+  --border-strong: #3a3947;
+
+  --text: #ebe8f4;
+  --text-2: #aaa6b9;
+  --text-3: #76728a;
+
+  --accent: #b4a7ff;
+  --accent-strong: #cbc1ff;
+  --accent-soft: #2e294b;
+  --accent-contrast: #16151c;
+
+  --danger: #f0a1ae;
+  --danger-soft: #3c2229;
+  --success: #93d6b8;
+  --success-soft: #1b392e;
+  --warn: #ecd08a;
+  --warn-soft: #3a311a;
+
+  --paper: #f4f2ee;
+  --paper-border: #2e2d39;
+  --scrim: rgba(5, 4, 10, 0.55);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-2: 0 24px 50px -18px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --ring: 0 0 0 3px rgba(180, 167, 255, 0.35);
+
+  --p0-bg: #302a52; --p0-fg: #cbc1ff;
+  --p1-bg: #1e3a2f; --p1-fg: #a3e2c5;
+  --p2-bg: #42291f; --p2-fg: #f7bfa6;
+  --p3-bg: #1e2f46; --p3-fg: #a9cdf5;
+  --p4-bg: #3b3419; --p4-fg: #f0dc8c;
+  --p5-bg: #432431; --p5-fg: #f4b3c6;
+  --p6-bg: #2a3423; --p6-fg: #c4d9a8;
+  --p7-bg: #392541; --p7-fg: #e2b8f0;
+
+  --blob-1: #2b2550;
+  --blob-2: #3a2430;
+  --blob-3: #1c3530;
+}

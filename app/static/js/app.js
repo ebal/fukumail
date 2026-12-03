@@ -1,0 +1,1423 @@
+import { api, qs } from './api.js';
+import { icon, injectSprite, ROLE_ICONS } from './icons.js';
+import { store } from './store.js';
+import {
+  $, $$, esc, debounce, avatar, displayName, shortDate, longDate, fileSize, textToHtml, toast, menu,
+  closeMenu, hashIndex, installTooltips,
+} from './util.js';
+import { Composer } from './compose.js';
+import { openSettings } from './settings.js';
+
+injectSprite();
+installTooltips();
+
+/* ======================================================================== state */
+const S = {
+  me: null,
+  accounts: [],          // [{id, email, protocol, folders: [...], error}]
+  tags: [],
+  cur: { account: null, folder: 'INBOX', label: 'Inbox', role: 'inbox', view: null, query: '' },
+  // raw: what the server returned; items: what is shown (after plugin list transforms)
+  list: { raw: [], items: [], total: 0, q: '', loading: false, token: 0 },
+  filters: new Set(),
+  checked: new Set(),
+  anchor: null,
+  open: null,            // { key, item, msg }
+  viewMode: 'html',
+  focus: false,
+  online: navigator.onLine,
+  pending: new Map(),    // delayed (undoable) actions
+};
+const handlers = {};
+const readerActions = [];
+const views = [];
+const settingsTabs = [];
+const navSections = [];     // plugin sidebar sections: {id, title, items: [{label, icon, folder, account, query}]}
+const listTransforms = [];  // plugin functions items -> items (e.g. group conversations)
+const interceptors = {};    // name -> [async fn]; any returning false cancels (e.g. beforeSend)
+const plugins = {};
+let composer = null;
+
+const keyOf = (i) => `${i.account}|${i.folder}|${i.uid}`;
+const el = {
+  app: $('#app'), nav: $('#nav'), list: $('#list'), title: $('#list-title'), sub: $('#list-sub'),
+  search: $('#search'), reader: $('#reader'), empty: $('#reader-empty'), host: $('#message-host'),
+  viewHost: $('#view-host'), bulk: $('#bulk'), net: $('#net'), emptyBtn: $('#empty-btn'),
+};
+
+/* ======================================================================== events */
+function on(evt, fn) { (handlers[evt] ||= []).push(fn); }
+function emit(evt, data) {
+  for (const fn of handlers[evt] || []) {
+    try { fn(data); } catch (e) { console.error(`[halcyon] ${evt} handler failed`, e); }
+  }
+}
+
+/* ======================================================================== prefs */
+function prefs() { return S.me?.prefs || {}; }
+
+const savePrefsRemote = debounce((p) => api('/api/me/prefs', { method: 'PUT', body: p }).catch(() => {}), 600);
+
+function setPref(key, value) {
+  S.me.prefs = { ...prefs(), [key]: value };
+  localStorage.setItem('halcyon.prefs', JSON.stringify(S.me.prefs));
+  savePrefsRemote({ [key]: value });
+  applyPrefs();
+}
+
+function applyPrefs() {
+  const p = prefs();
+  const root = document.documentElement;
+  root.style.setProperty('--font-scale', p.font_scale || 1);
+  document.body.classList.toggle('density-compact', p.density === 'compact');
+  document.body.classList.toggle('reading-serif', p.reading_font === 'serif');
+  const link = $('#theme');
+  const url = window.halcyonThemeUrl(p.theme || S.me?.app?.default_theme || 'auto');
+  if (!link.href.endsWith(url)) link.href = url;
+  const dark = themeMode() === 'dark';
+  $('#theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');
+  resizeFrame();
+}
+
+function themeMode() {
+  const id = prefs().theme || S.me?.app?.default_theme || 'auto';
+  if (id === 'auto') return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return (S.me?.themes || []).find((t) => t.id === id)?.mode || 'light';
+}
+
+function fontStep(delta) {
+  const cur = Number(prefs().font_scale || 1);
+  const next = Math.min(1.6, Math.max(0.85, Math.round((cur + delta) * 100) / 100));
+  setPref('font_scale', next);
+  toast(`Text size ${Math.round(next * 100)}%`, { timeout: 1200 });
+}
+
+/* ======================================================================== sidebar */
+function allFolders() { return S.accounts.flatMap((a) => (a.folders || []).map((f) => ({ ...f, account: a.id }))); }
+
+function folderIcon(f) { return ROLE_ICONS[f.role] || 'folder'; }
+
+function renderSidebar() {
+  const multi = S.accounts.length > 1;
+  let html = '';
+  if (multi) {
+    const unread = S.accounts.reduce((n, a) => n + ((a.folders || []).find((f) => f.role === 'inbox')?.unread || 0), 0);
+    html += navItem({ folder: '__unified__', label: 'All inboxes', icon: 'layers', count: unread });
+  }
+  for (const acc of S.accounts) {
+    html += '<div class="nav-section">';
+    if (multi) html += `<div class="nav-account">${esc(acc.email)}</div>`;
+    if (acc.error) html += `<div class="nav-error">${esc(acc.error)}</div>`;
+    for (const f of acc.folders || []) {
+      html += navItem({
+        account: acc.id, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, icon: folderIcon(f),
+        count: ['sent', 'drafts', 'trash', 'archive'].includes(f.role) ? 0 : f.unread, depth: f.depth, role: f.role, drop: true,
+      });
+    }
+    html += '</div>';
+  }
+  html += `<div class="nav-section"><div class="nav-title"><span>Tags</span><button class="icon-btn" data-act="new-tag" aria-label="New tag">${icon('plus')}</button></div>`;
+  if (!S.tags.length) html += '<div class="nav-account">Drag messages here once you add a tag.</div>';
+  for (const t of S.tags) {
+    html += `<button class="nav-item c${t.color % 8}" data-folder="__tag:${t.id}" data-tag="${t.id}" data-label="${esc(t.name)}">
+      <span class="dot"></span><span class="label">${esc(t.name)}</span>${t.count ? `<span class="faint" style="font-size:.75rem">${t.count}</span>` : ''}</button>`;
+  }
+  html += '</div>';
+  for (const sec of navSections) {
+    const items = typeof sec.items === 'function' ? sec.items(appApi) : sec.items;
+    if (!items?.length) continue;
+    html += `<div class="nav-section" data-section="${esc(sec.id)}"><div class="nav-title"><span>${esc(sec.title)}</span>${sec.action ? `<button class="icon-btn" data-section-act="${esc(sec.id)}" aria-label="${esc(sec.action.label)}">${icon(sec.action.icon || 'plus')}</button>` : ''}</div>`;
+    for (const it of items) {
+      html += navItem({ account: it.account || '', folder: it.folder || '__all__', label: it.label, icon: it.icon || 'folder',
+        count: it.count || 0, role: it.role || '', query: it.query || '', key: it.key || '' });
+    }
+    html += '</div>';
+  }
+  if (views.length) {
+    html += '<div class="nav-section"><div class="nav-title"><span>Apps</span></div>';
+    for (const v of views) html += `<button class="nav-item" data-view="${esc(v.id)}">${icon(v.icon || 'grid')}<span class="label">${esc(v.label)}</span></button>`;
+    html += '</div>';
+  }
+  html += `<div class="nav-section" id="outbox-slot"></div>`;
+  el.nav.innerHTML = html;
+  markActiveNav();
+  renderOutbox();
+}
+
+function navItem({ account = '', folder, label, icon: ic, count = 0, depth = 0, role = '', drop = false, query = '', key = '' }) {
+  const pad = depth ? ` style="padding-left:${0.65 + depth * 0.9}rem"` : '';
+  return `<button class="nav-item" data-account="${account}" data-folder="${esc(folder)}" data-label="${esc(label)}" data-role="${role || ''}"${query ? ` data-query="${esc(query)}"` : ''}${key ? ` data-key="${esc(key)}"` : ''}${drop ? ' data-drop="1"' : ''}${pad}>
+    ${icon(ic)}<span class="label">${esc(label)}</span>${count ? `<span class="count">${count}</span>` : ''}</button>`;
+}
+
+function markActiveNav() {
+  for (const b of $$('.nav-item', el.nav)) {
+    const active = S.cur.view ? b.dataset.view === S.cur.view
+      : b.dataset.folder === S.cur.folder && (b.dataset.query || '') === (S.cur.query || '')
+        && (String(b.dataset.account || '') === String(S.cur.account || '') || b.dataset.folder.startsWith('__'));
+    b.classList.toggle('active', !!active);
+  }
+}
+
+async function renderOutbox() {
+  const slot = $('#outbox-slot');
+  if (!slot) return;
+  const queued = await store.all('outbox').catch(() => []);
+  const drafts = await store.all('drafts').catch(() => []);
+  let html = '';
+  if (queued.length) html += `<button class="nav-item" data-act="outbox">${icon('cloud')}<span class="label">Outbox</span><span class="count">${queued.length}</span></button>`;
+  const local = drafts.filter((d) => !composer || composer.id !== d.id);
+  if (local.length) html += `<button class="nav-item" data-act="local-drafts">${icon('drafts')}<span class="label">Unsent drafts</span><span class="count">${local.length}</span></button>`;
+  slot.innerHTML = html ? `<div class="nav-title"><span>On this device</span></div>${html}` : '';
+}
+
+async function loadFolders() {
+  try {
+    const res = await api('/api/folders');
+    S.accounts = res.accounts;
+  } catch (e) {
+    if (!e.offline) toast(e.message, { error: true });
+  }
+  renderSidebar();
+  updateTitle();
+}
+
+async function loadTags() {
+  try { S.tags = (await api('/api/tags')).tags; } catch { /* offline */ }
+}
+
+function updateTitle() {
+  const inbox = allFolders().filter((f) => f.role === 'inbox').reduce((n, f) => n + f.unread, 0);
+  const name = S.me?.app?.name || 'Halcyon';
+  document.title = inbox ? `(${inbox}) ${name}` : name;
+}
+
+/* ======================================================================== list */
+function buildQuery() {
+  const parts = [S.cur.query ? `(${S.cur.query})` : '', S.list.q.trim()];
+  for (const f of S.filters) if (f !== 'everywhere') parts.push(f);
+  return parts.filter(Boolean).join(' ');
+}
+
+async function loadList({ append = false, silent = false } = {}) {
+  if (S.cur.view) return;
+  const token = ++S.list.token;
+  const offset = append ? S.list.raw.length : 0;
+  const q = buildQuery();
+  const everywhere = S.filters.has('everywhere') && q;
+  const folder = everywhere ? '__all__' : S.cur.folder;
+  if (!append && !silent) renderSkeleton();
+  S.list.loading = true;
+  try {
+    const res = await api('/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q }));
+    if (token !== S.list.token) return;
+    S.list.raw = append ? S.list.raw.concat(res.items) : res.items;
+    S.list.items = transform(S.list.raw);
+    S.list.total = res.total;
+    if (res.errors?.length) toast(res.errors[0], { error: true });
+  } catch (e) {
+    if (token !== S.list.token) return;
+    if (!append) { S.list.raw = []; S.list.items = []; }
+    S.list.error = e.offline ? 'You are offline, and this folder isn\'t saved on this device yet.' : e.message;
+  } finally {
+    S.list.loading = false;
+  }
+  renderList();
+  emit('list', { items: S.list.items, folder: S.cur });
+  if (!append) prefetch();
+}
+
+/* Plugins may regroup the list (conversations). A shown item can carry `members`:
+   every raw item it stands for; actions on it apply to all of them. */
+function transform(raw) {
+  let items = raw.slice();
+  for (const fn of listTransforms) {
+    try { items = fn(items, { folder: S.cur, app: appApi }) || items; } catch (e) { console.error('[halcyon] list transform failed', e); }
+  }
+  return items;
+}
+
+function expand(items) {
+  const out = new Map();
+  for (const i of items) for (const m of i.members || [i]) out.set(keyOf(m), m);
+  return [...out.values()];
+}
+
+function renderSkeleton() {
+  el.list.classList.add('skeleton');
+  el.list.innerHTML = Array.from({ length: 8 }, () =>
+    `<li class="msg"><div class="avatar" style="background:var(--surface-2)"></div><div><div class="bar" style="width:40%"></div><div class="bar" style="width:85%"></div><div class="bar" style="width:65%"></div></div></li>`).join('');
+}
+
+function rowHtml(i) {
+  const key = keyOf(i);
+  const isSent = S.cur.role === 'sent' || S.cur.role === 'drafts';
+  const who = isSent && i.to?.length ? { name: 'To: ' + i.to.map(displayName).join(', '), email: i.to[0].email } : i.from;
+  const tags = (i.tags || []).map((id) => S.tags.find((t) => t.id === id)).filter(Boolean);
+  const cls = ['msg', i.seen ? '' : 'unread', S.open?.key === key ? 'selected' : '', S.checked.has(key) ? 'checked' : ''].join(' ');
+  return `<li class="${cls}" data-key="${esc(key)}" draggable="true" role="option" aria-selected="${S.open?.key === key}">
+    ${avatar(who)}
+    <div class="line1"><span class="from">${esc(displayName(who) || '(no sender)')}</span>${i.members?.length > 1 ? `<span class="thread-count" title="${i.members.length} messages in this conversation">${i.members.length}</span>` : ''}${i.flagged ? `<span class="flag">${icon('star')}</span>` : ''}<span class="date">${esc(shortDate(i.date))}</span></div>
+    ${rowActionsHtml(i)}
+    <div class="subject">${i.has_attachments ? icon('clip') : ''}${i.answered ? icon('reply') : ''}<span class="s">${esc(i.subject || '(no subject)')}</span></div>
+    ${i.snippet ? `<div class="snippet">${esc(i.snippet)}</div>` : ''}
+    ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="chip c${t.color % 8}">${esc(t.name)}</span>`).join('')}</div>` : ''}
+  </li>`;
+}
+
+const ROW_ACTIONS = {
+  archive: ['archive', 'Archive'], trash: ['trash', 'Delete'], junk: ['junk', 'Junk'],
+  read: ['mailopen', 'Read / unread'], flag: ['star', 'Flag'],
+};
+
+function rowActionsHtml(i) {
+  const chosen = prefs().row_actions || ['archive', 'trash', 'read', 'flag'];
+  if (!chosen.length) return '';
+  return `<div class="row-actions">${chosen.filter((a) => ROW_ACTIONS[a]).map((a) => {
+    let [ic, label] = ROW_ACTIONS[a];
+    if (a === 'read') { ic = i.seen ? 'mail' : 'mailopen'; label = i.seen ? 'Mark unread' : 'Mark read'; }
+    if (a === 'junk' && S.cur.role === 'junk') { ic = 'checkcircle'; label = 'Not junk'; }
+    return `<button class="icon-btn${a === 'trash' ? ' danger' : ''}" data-row-act="${a}" aria-label="${label}" data-tip="${label}" draggable="false">${icon(ic, a === 'flag' && i.flagged ? 'i-fill' : '')}</button>`;
+  }).join('')}</div>`;
+}
+
+function renderList() {
+  el.list.classList.remove('skeleton');
+  const items = S.list.items;
+  el.title.textContent = S.cur.label;
+  el.sub.textContent = S.list.total ? `${S.list.total.toLocaleString()}` : '';
+  renderEmptyButton();
+  if (!items.length) {
+    const searching = buildQuery();
+    el.list.innerHTML = `<li class="list-empty">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="var(--p1-bg)"/><circle cx="84" cy="40" r="14" fill="var(--p4-bg)"/>
+      <path d="M38 64c6 8 14 12 22 12s16-4 22-12" stroke="var(--p1-fg)" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
+      <div>${esc(S.list.error || (searching ? 'No messages match.' : 'All clear. Nothing here.'))}</div></li>`;
+    S.list.error = null;
+    renderBulk();
+    return;
+  }
+  let html = items.map(rowHtml).join('');
+  if (items.length < S.list.total) html += `<li class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></li>`;
+  el.list.innerHTML = html;
+  renderBulk();
+}
+
+function itemByKey(key) { return S.list.items.find((i) => keyOf(i) === key); }
+
+function updateRow(item) {
+  const li = el.list.querySelector(`[data-key="${CSS.escape(keyOf(item))}"]`);
+  if (li) li.outerHTML = rowHtml(item);
+}
+
+function removeItems(keys) {
+  const set = new Set(keys);
+  const shown = (i) => (i.members || [i]).some((m) => set.has(keyOf(m)));
+  const idx = S.list.items.findIndex(shown);
+  S.list.raw = S.list.raw.filter((i) => !set.has(keyOf(i)));
+  S.list.items = transform(S.list.raw);
+  S.list.total = Math.max(0, S.list.total - set.size);
+  for (const k of keys) S.checked.delete(k);
+  const wasOpen = S.open && set.has(S.open.key);
+  renderList();
+  if (wasOpen) {
+    const after = prefs().after_action || 'next';
+    const pos = after === 'previous' ? idx - 1 : idx;
+    const next = after === 'list' ? null : S.list.items[Math.min(Math.max(pos, 0), S.list.items.length - 1)];
+    if (next && matchMedia('(min-width: 761px)').matches) openMessage(next);
+    else closeReader();
+  }
+}
+
+/* selection & bulk actions */
+function selection() {
+  if (S.checked.size) return expand(S.list.items.filter((i) => S.checked.has(keyOf(i))));
+  return S.open ? [S.open.item] : [];
+}
+
+function renderBulk() {
+  const n = S.checked.size;
+  el.bulk.hidden = !n;
+  if (!n) return;
+  el.bulk.innerHTML = `<button class="icon-btn" data-act="clear-check" aria-label="Clear selection">${icon('x')}</button>
+    <span class="count">${n} selected</span>
+    <button class="icon-btn" data-act="archive" aria-label="Archive" data-tip="Archive">${icon('archive')}</button>
+    ${junkButton()}
+    <button class="icon-btn danger" data-act="trash" aria-label="Delete" data-tip="${deleteLabel()}">${icon('trash')}</button>
+    <button class="icon-btn" data-act="move" aria-label="Move to" data-tip="Move">${icon('folder')}</button>
+    <button class="icon-btn" data-act="tag" aria-label="Tag" data-tip="Tag">${icon('tag')}</button>
+    <button class="icon-btn" data-act="read" aria-label="Mark read" data-tip="Read / unread">${icon('mailopen')}</button>
+    <button class="icon-btn" data-act="flag" aria-label="Flag" data-tip="Flag">${icon('star')}</button>`;
+}
+
+function toggleCheck(key, range = false) {
+  if (range && S.anchor) {
+    const keys = S.list.items.map(keyOf);
+    const [a, b] = [keys.indexOf(S.anchor), keys.indexOf(key)].sort((x, y) => x - y);
+    if (a >= 0 && b >= 0) keys.slice(a, b + 1).forEach((k) => S.checked.add(k));
+  } else if (S.checked.has(key)) S.checked.delete(key);
+  else S.checked.add(key);
+  S.anchor = key;
+  for (const li of $$('.msg', el.list)) li.classList.toggle('checked', S.checked.has(li.dataset.key));
+  renderBulk();
+}
+
+function selectAll() {
+  const all = S.list.items.map(keyOf);
+  const every = all.every((k) => S.checked.has(k));
+  S.checked = every ? new Set() : new Set(all);
+  renderList();
+}
+
+/* group items by account+folder for the API */
+function groups(items) {
+  const g = new Map();
+  for (const i of items) {
+    const k = `${i.account}|${i.folder}`;
+    if (!g.has(k)) g.set(k, { account: i.account, folder: i.folder, uids: [] });
+    g.get(k).uids.push(i.uid);
+  }
+  return [...g.values()];
+}
+
+/* Undoable actions: the row disappears now, the server is told after a short pause. */
+function deferred(items, label, run) {
+  if (!items.length) return;
+  const keys = items.map(keyOf);
+  const snapshot = S.list.raw.slice();
+  const total = S.list.total;
+  removeItems(keys);
+  const id = Math.random().toString(36).slice(2);
+  const exec = async () => {
+    S.pending.delete(id);
+    try { await run(); } catch (e) { handleOpError(e, run); }
+    refreshCountsSoon();
+  };
+  const timer = setTimeout(exec, 4500);
+  S.pending.set(id, { timer, exec });
+  toast(label, {
+    action: 'Undo', timeout: 4400,
+    onAction: () => {
+      clearTimeout(timer);
+      S.pending.delete(id);
+      S.list.raw = snapshot;
+      S.list.items = transform(snapshot);
+      S.list.total = total;
+      renderList();
+    },
+  });
+}
+
+function flushPending() {
+  for (const [, p] of S.pending) { clearTimeout(p.timer); p.exec(); }
+}
+
+async function handleOpError(e, retry) {
+  if (e.offline && retry?.op) {
+    await store.put('outbox', { kind: 'op', created: Date.now(), run: retry.op });
+    toast('Offline: the change will sync when you reconnect.');
+    renderOutbox();
+  } else {
+    toast(e.message, { error: true });
+    loadList({ silent: true });
+  }
+}
+
+function op(path, body) {
+  const fn = () => api(path, { method: 'POST', body });
+  fn.op = { path, body };
+  return fn;
+}
+
+async function runOps(fns) {
+  for (const fn of fns) {
+    try { await fn(); } catch (e) { await handleOpError(e, fn); if (!e.offline) return; }
+  }
+}
+
+/* Where Archive / Junk / Delete go is a per-account choice (Settings → Folders & actions). */
+function actionPrefs(account) { return (prefs().folder_actions || {})[String(account)] || {}; }
+
+function actionFolderName(account, role) {
+  const chosen = actionPrefs(account)[role];
+  const acc = S.accounts.find((a) => String(a.id) === String(account));
+  const f = (acc?.folders || []).find((x) => (chosen ? x.id === chosen : x.role === role));
+  return f ? (f.role === 'inbox' ? 'Inbox' : f.path || f.name) : { archive: 'Archive', junk: 'Junk', trash: 'Trash' }[role];
+}
+
+/* ---- Empty Trash / Empty Junk: delete everything in that folder for good ---- */
+// [{account, folder}] the current folder stands for, when it is a Trash or Junk folder
+// (the server's, or the one chosen in Settings → Folders & actions); [] otherwise.
+function emptyTargets() {
+  const { account, folder } = S.cur;
+  if (!folder || buildQuery()) return [];
+  const unified = /^__unified:(trash|junk)$/.exec(folder);
+  if (unified) {
+    return S.accounts.map((a) => {
+      const chosen = actionPrefs(a.id)[unified[1]];
+      const f = (a.folders || []).find((x) => (chosen ? x.id === chosen : x.role === unified[1]));
+      return f && { account: a.id, folder: f.id, role: unified[1] };
+    }).filter(Boolean);
+  }
+  if (folder.startsWith('__') || !account) return [];
+  const acc = S.accounts.find((a) => String(a.id) === String(account));
+  const serverRole = (acc?.folders || []).find((f) => f.id === folder)?.role;
+  const role = ['trash', 'junk'].find((r) => actionPrefs(account)[r] === folder || serverRole === r);
+  return role ? [{ account, folder, role }] : [];
+}
+
+function renderEmptyButton() {
+  const targets = emptyTargets();
+  const show = targets.length > 0 && S.list.total > 0;
+  el.emptyBtn.hidden = !show;
+  if (!show) return;
+  const what = targets[0].role === 'junk' ? 'Junk' : 'Trash';
+  el.emptyBtn.querySelector('span').textContent = `Empty ${what}`;
+  el.emptyBtn.dataset.tip = `Delete all ${S.list.total.toLocaleString()} for good`;
+  el.emptyBtn.setAttribute('aria-label', `Empty ${what}: delete every message in it for good`);
+}
+
+async function emptyFolder() {
+  const targets = emptyTargets();
+  if (!targets.length) return;
+  const what = targets[0].role === 'junk' ? 'Junk' : 'Trash';
+  const n = S.list.total;
+  if (!confirm(`Delete all ${n.toLocaleString()} message${n === 1 ? '' : 's'} in ${what} for good? This can't be undone.`)) return;
+  el.emptyBtn.disabled = true;
+  let deleted = 0;
+  try {
+    for (const t of targets) {
+      const res = await api('/api/folders/empty', { method: 'POST', body: { account: t.account, folder: t.folder } });
+      deleted += res.deleted || 0;
+    }
+    toast(`${what} emptied: ${deleted.toLocaleString()} deleted`);
+  } catch (e) {
+    toast(e.message || `Couldn't empty ${what}`, { error: true });
+  } finally {
+    el.emptyBtn.disabled = false;
+    if (S.open && targets.some((t) => t.folder === S.open.item?.folder)) closeReader();
+    loadFolders();
+    loadList();
+  }
+}
+
+function isPermanent(items, force) {
+  if (force) return true;
+  return items.every((i) => actionPrefs(i.account).delete === 'permanent'
+    || S.accounts.find((a) => a.id === i.account)?.folders?.find((f) => f.id === i.folder)?.role === 'trash'
+    || (actionPrefs(i.account).trash && actionPrefs(i.account).trash === i.folder));
+}
+
+// "Archive" when the folder is called Archive, "Archive to Old mail" otherwise.
+function verbTo(verb, name) {
+  return !name || name.toLowerCase() === verb.toLowerCase() ? verb : `${verb} to ${name}`;
+}
+
+function deleteLabel() {
+  const acc = S.cur.account || S.accounts[0]?.id;
+  if (S.cur.role === 'trash' || actionPrefs(acc).delete === 'permanent') return 'Delete forever';
+  return `Delete (to ${actionFolderName(acc, 'trash')})`;
+}
+
+function junkButton(cls = '') {
+  return S.cur.role === 'junk'
+    ? `<button class="icon-btn ${cls}" data-act="notjunk" aria-label="Not junk" data-tip="Not junk: back to Inbox">${icon('checkcircle')}</button>`
+    : `<button class="icon-btn ${cls}" data-act="junk" aria-label="Junk" data-tip="Junk (to ${esc(actionFolderName(S.cur.account || S.accounts[0]?.id, 'junk'))})">${icon('junk')}</button>`;
+}
+
+function archive(items = selection()) {
+  if (!items.length) return;
+  const n = items.length;
+  const where = actionFolderName(items[0].account, 'archive');
+  deferred(items, n > 1 ? `${n} messages archived to ${where}` : `Archived to ${where}`,
+    () => runOps(groups(items).map((g) => op('/api/messages/archive', g))));
+}
+
+function trash(items = selection(), { permanent = false } = {}) {
+  if (!items.length) return;
+  const n = items.length;
+  const forever = isPermanent(items, permanent);
+  if (forever && prefs().confirm_delete !== false
+      && !confirm(n > 1 ? `Delete ${n} messages for good? This can't be undone on the server.` : 'Delete this message for good?')) return;
+  const label = forever ? (n > 1 ? `${n} messages deleted forever` : 'Deleted forever')
+    : (n > 1 ? `${n} messages moved to ${actionFolderName(items[0].account, 'trash')}` : `Moved to ${actionFolderName(items[0].account, 'trash')}`);
+  deferred(items, label,
+    () => runOps(groups(items).map((g) => op('/api/messages/delete', { ...g, permanent: forever || undefined }))));
+}
+
+function junk(items = selection(), isJunk = true) {
+  if (!items.length) return;
+  const n = items.length;
+  const label = isJunk ? `${n > 1 ? `${n} messages` : 'Moved'} to ${actionFolderName(items[0].account, 'junk')}` : (n > 1 ? `${n} messages back in Inbox` : 'Not junk: back in Inbox');
+  deferred(items, label, () => runOps(groups(items).map((g) => op(isJunk ? '/api/messages/junk' : '/api/messages/notjunk', g))));
+}
+
+function moveTo(dest, items = selection()) {
+  if (!items.length) return;
+  const label = allFolders().find((f) => f.id === dest.folder && f.account === dest.account)?.name || dest.folder;
+  const movable = items.filter((i) => String(i.account) === String(dest.account) && i.folder !== dest.folder);
+  if (!movable.length) return toast('Messages can only move within the same account');
+  deferred(movable, `Moved to ${label}`,
+    () => runOps(groups(movable).map((g) => op('/api/messages/move', { ...g, dest: dest.folder }))));
+}
+
+async function setFlag(flag, value, items = selection()) {
+  items = expand(items);
+  if (!items.length) return;
+  const field = flag === '\\Seen' ? 'seen' : 'flagged';
+  if (value === undefined) value = !items.every((i) => i[field]);
+  for (const i of items) {
+    i[field] = value;
+    const raw = S.list.raw.find((x) => keyOf(x) === keyOf(i));
+    if (raw) raw[field] = value;
+    const li = S.list.items.find((x) => keyOf(x) === keyOf(i) || (x.members || []).some((m) => keyOf(m) === keyOf(i)));
+    if (li) { if (keyOf(li) === keyOf(i) || field === 'seen' && li.members?.every((m) => m[field] === value)) li[field] = value; updateRow(li); }
+  }
+  if (S.open && items.some((i) => keyOf(i) === S.open.key)) { S.open.msg[field] = value; renderReaderBar(); }
+  await runOps(groups(items).map((g) => op('/api/messages/flags', { ...g, [value ? 'add' : 'remove']: [flag] })));
+  refreshCountsSoon();
+}
+
+async function tagItems(tagId, add = true, items = selection()) {
+  items = expand(items);
+  if (!items.length) return;
+  for (const i of items) {
+    const set = new Set(i.tags || []);
+    add ? set.add(tagId) : set.delete(tagId);
+    i.tags = [...set];
+    updateRow(i);
+  }
+  if (S.open && items.some((i) => keyOf(i) === S.open.key)) { S.open.msg.tags = S.open.item.tags; renderMessage(); }
+  await runOps(groups(items).map((g) => op('/api/messages/tags', { ...g, [add ? 'add' : 'remove']: [String(tagId)] })));
+  await loadTags();
+  renderSidebar();
+}
+
+const refreshCountsSoon = debounce(loadFolders, 1500);
+
+/* folder & tag pickers */
+function moveMenu(anchor, items = selection()) {
+  const acc = items[0]?.account;
+  const input = document.createElement('input');
+  input.className = 'input menu-input';
+  input.placeholder = 'Find a folder…';
+  const folders = allFolders().filter((f) => f.account === acc);
+  const build = (filter = '') => [
+    { element: input },
+    ...folders.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())).map((f) => ({
+      label: f.path, icon: folderIcon(f), active: f.id === items[0]?.folder,
+      onClick: () => moveTo({ account: f.account, folder: f.id }, items),
+    })),
+    '-',
+    { label: 'New folder…', icon: 'plus', onClick: () => newFolder(acc, items) },
+  ];
+  const m = menu(anchor, build());
+  input.oninput = () => {
+    const keep = input.value;
+    menu(anchor, build(keep));
+    const ni = $('.menu .menu-input');
+    ni.value = keep; ni.focus();
+    ni.oninput = input.oninput;
+  };
+  return m;
+}
+
+async function newFolder(account, items) {
+  const name = prompt('Folder name');
+  if (!name) return;
+  try {
+    await api('/api/folders', { method: 'POST', body: { account, name } });
+    await loadFolders();
+    const f = allFolders().find((x) => x.account === account && x.path === name);
+    if (f && items?.length) moveTo({ account, folder: f.id }, items);
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+function tagMenu(anchor, items = selection()) {
+  const has = (id) => items.length && items.every((i) => (i.tags || []).includes(id));
+  menu(anchor, [
+    { title: 'Tags' },
+    ...S.tags.map((t) => ({
+      label: t.name, html: `<span class="dot c${t.color % 8}"></span>`, hint: has(t.id) ? '✓' : '',
+      onClick: () => tagItems(t.id, !has(t.id), items),
+    })),
+    '-',
+    { label: 'New tag…', icon: 'plus', onClick: () => newTag(items) },
+  ]);
+}
+
+async function newTag(items) {
+  const name = prompt('Tag name');
+  if (!name) return;
+  try {
+    const t = await api('/api/tags', { method: 'POST', body: { name } });
+    await loadTags();
+    renderSidebar();
+    if (items?.length) tagItems(t.id, true, items);
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+/* ======================================================================== reader */
+function closeReader() {
+  S.open = null;
+  el.host.hidden = true;
+  el.empty.hidden = false;
+  el.app.dataset.view = 'list';
+  for (const li of $$('.msg.selected', el.list)) li.classList.remove('selected');
+}
+
+let markTimer = null;
+async function openMessage(item, { focusList = false } = {}) {
+  if (!item) return;
+  S.cur.view && leaveView();
+  const key = keyOf(item);
+  S.open = { key, item, msg: null };
+  for (const li of $$('.msg', el.list)) {
+    const sel = li.dataset.key === key;
+    li.classList.toggle('selected', sel);
+    li.setAttribute('aria-selected', sel);
+    if (sel && !focusList) li.scrollIntoView({ block: 'nearest' });
+  }
+  el.empty.hidden = true;
+  el.host.hidden = false;
+  el.app.dataset.view = 'message';
+  el.host.innerHTML = `<div class="reader-bar" id="reader-bar"></div><div class="reader-scroll" id="reader-scroll"><div class="reader-inner" style="display:grid;place-items:center;min-height:40vh"><div class="spinner"></div></div></div>`;
+  renderReaderBar();
+  try {
+    const msg = await api('/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid }));
+    if (S.open?.key !== key) return;
+    S.open.msg = msg;
+    S.viewMode = prefs().view_mode === 'text' ? 'text' : 'html';
+    renderMessage();
+    clearTimeout(markTimer);
+    if (!msg.seen && prefs().mark_read !== 'never') {
+      markTimer = setTimeout(() => { if (S.open?.key === key) setFlag('\\Seen', true, [item]); }, 700);
+    }
+  } catch (e) {
+    if (S.open?.key !== key) return;
+    $('#reader-scroll').innerHTML = `<div class="reader-empty"><div><h2>${e.offline ? 'Not available offline' : 'Couldn\'t open this message'}</h2><p>${esc(e.offline ? 'This message wasn\'t saved on this device before you went offline.' : e.message)}</p></div></div>`;
+  }
+}
+
+function renderReaderBar() {
+  const bar = $('#reader-bar');
+  if (!bar || !S.open) return;
+  const m = S.open.msg || S.open.item;
+  const tb = (act, ic, label, extra = '', pressed) => `<button class="icon-btn ${extra}" data-act="${act}" aria-label="${esc(label)}" data-tip="${esc(label)}"${pressed !== undefined ? ` aria-pressed="${!!pressed}"` : ''}>${icon(ic, pressed && act === 'flag' ? 'i-fill' : '')}</button>`;
+  const many = (m.to?.length || 0) + (m.cc?.length || 0) > 1;
+  // Grouped, always visible: answer · put away · organise · mark · reading · view
+  let html = tb('back', 'back', 'Back', 'back');
+  html += `<div class="tb-group">${tb('reply', 'reply', 'Reply')}${many ? tb('replyall', 'replyall', 'Reply all') : ''}${tb('forward', 'forward', 'Forward')}</div>`;
+  html += `<div class="tb-group">${tb('archive', 'archive', `Archive (to ${actionFolderName(m.account, 'archive')})`)}${junkButton()}${tb('trash', 'trash', deleteLabel(), 'danger')}</div>`;
+  html += `<div class="tb-group">${tb('move', 'folder', 'Move to…')}${tb('tag', 'tag', 'Tag…')}</div>`;
+  html += `<div class="tb-group">${tb('read', m.seen ? 'mail' : 'mailopen', m.seen ? 'Mark unread' : 'Mark read')}${tb('flag', 'star', m.flagged ? 'Unflag' : 'Flag', '', !!m.flagged)}</div>`;
+  if (readerActions.length) {
+    html += '<div class="tb-group">';
+    for (const a of readerActions) {
+      if (a.when && S.open.msg && !a.when(S.open.msg)) continue;
+      html += `<button class="icon-btn" data-reader-action="${esc(a.id)}" aria-label="${esc(a.label)}" data-tip="${esc(a.label)}">${icon(a.icon || 'zap')}</button>`;
+    }
+    html += '</div>';
+  }
+  html += '<span class="spacer"></span>';
+  html += `<div class="segmented" role="group" aria-label="View as"><button data-act="view-html" aria-pressed="${S.viewMode === 'html'}">${icon('eye')}<span class="seg-label">Rich</span></button><button data-act="view-text" aria-pressed="${S.viewMode === 'text'}">${icon('text')}<span class="seg-label">Text</span></button></div>`;
+  html += `<div class="tb-group">${tb('font-down', 'minus', 'Smaller text')}${tb('font-up', 'plus', 'Larger text')}</div>`;
+  html += `<div class="tb-group">${tb('source', 'code', 'Show original')}${tb('print', 'printer', 'Print')}${tb('focus', S.focus ? 'unfocus' : 'focus', 'Focus mode', '', S.focus)}</div>`;
+  bar.innerHTML = html;
+}
+
+function recipientsLine(msg) {
+  const all = [...(msg.to || []), ...(msg.cc || [])];
+  if (!all.length) return '';
+  const me = new Set(S.accounts.map((a) => a.email.toLowerCase()));
+  const names = all.map((p) => (me.has((p.email || '').toLowerCase()) ? 'me' : displayName(p)));
+  return `to ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`;
+}
+
+function renderMessage() {
+  const msg = S.open?.msg;
+  if (!msg) return;
+  renderReaderBar();
+  const tags = (msg.tags || []).map((id) => S.tags.find((t) => t.id === id)).filter(Boolean);
+  const files = (msg.attachments || []).filter((a) => !a.inline);
+  const base = { account: msg.account, folder: msg.folder, uid: msg.uid };
+  const scroll = $('#reader-scroll');
+  scroll.innerHTML = `<article class="reader-inner">
+    <h1 class="msg-subject">${esc(msg.subject || '(no subject)')}</h1>
+    ${tags.length ? `<div class="msg-tags">${tags.map((t) => `<span class="chip c${t.color % 8}">${esc(t.name)}<button class="x" data-untag="${t.id}" aria-label="Remove tag">${icon('x')}</button></span>`).join('')}</div>` : ''}
+    <div class="msg-meta">
+      ${avatar(msg.from)}
+      <div class="who">
+        <div class="name"><span>${esc(displayName(msg.from))}</span> <span class="addr">${esc(msg.from?.email || '')}</span><span class="who-extra" id="who-extra"></span></div>
+        <div class="to"><button data-act="details">${recipientsLine(msg) || 'details'}</button></div>
+      </div>
+      <div class="when">${esc(longDate(msg.date))}</div>
+    </div>
+    <dl class="details" id="details" hidden>
+      <dt>From</dt><dd>${esc(msg.from?.name || '')} &lt;${esc(msg.from?.email || '')}&gt;</dd>
+      ${msg.reply_to?.length ? `<dt>Reply to</dt><dd>${esc(msg.reply_to.map((p) => p.email).join(', '))}</dd>` : ''}
+      <dt>To</dt><dd>${esc((msg.to || []).map((p) => p.name ? `${p.name} <${p.email}>` : p.email).join(', ') || '—')}</dd>
+      ${msg.cc?.length ? `<dt>Cc</dt><dd>${esc(msg.cc.map((p) => p.email).join(', '))}</dd>` : ''}
+      <dt>Date</dt><dd>${esc(new Date(msg.date * 1000).toString())}</dd>
+      ${msg.list_unsubscribe ? `<dt>Unsubscribe</dt><dd>${esc(msg.list_unsubscribe)}</dd>` : ''}
+    </dl>
+    <div id="banners"></div>
+    <div id="body"></div>
+    ${files.length ? `<div class="attachments">${files.map((a) => attachmentHtml(base, a)).join('')}</div>` : ''}
+    <div class="quick-reply">
+      <button class="btn" data-act="reply">${icon('reply')}Reply</button>
+      ${(msg.to?.length || 0) + (msg.cc?.length || 0) > 1 ? `<button class="btn" data-act="replyall">${icon('replyall')}Reply all</button>` : ''}
+      <button class="btn" data-act="forward">${icon('forward')}Forward</button>
+    </div>
+  </article>`;
+  scroll.scrollTop = 0;
+  renderBody();
+  emit('message', { msg, el: scroll.firstElementChild, banners: $('#banners'), extra: $('#who-extra'), reload: renderBody });
+}
+
+function attachmentHtml(base, a) {
+  const ext = (a.filename.split('.').pop() || '').slice(0, 4);
+  const href = '/api/attachment?' + qs({ ...base, part: a.part, inline: 1 });
+  return `<a class="attachment" href="${esc(href)}" target="_blank" rel="noopener" download="${esc(a.filename)}">
+    <span class="ext c${hashIndex(ext)}">${esc(ext)}</span>
+    <span class="meta"><div class="fname">${esc(a.filename)}</div><div class="size">${fileSize(a.size)}</div></span></a>`;
+}
+
+let frameObserver = null;
+function renderBody(opts = {}) {
+  const msg = S.open?.msg;
+  const host = $('#body');
+  if (!msg || !host) return;
+  frameObserver?.disconnect();
+  if (S.viewMode === 'html' && msg.has_html) {
+    const src = '/api/message/body?' + qs({ account: msg.account, folder: msg.folder, uid: msg.uid, images: opts.images ? 1 : undefined });
+    host.innerHTML = `<iframe class="body-frame" title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="${esc(src)}"></iframe>`;
+    const frame = $('iframe', host);
+    frame.addEventListener('load', () => {
+      const doc = frame.contentDocument;
+      if (!doc) return;
+      doc.addEventListener('click', (e) => {
+        const a = e.target.closest && e.target.closest('a[href^="mailto:"]');
+        if (a) { e.preventDefault(); compose({ to: [decodeURIComponent(a.getAttribute('href').slice(7).split('?')[0])] }); }
+      });
+      doc.addEventListener('keydown', (e) => document.dispatchEvent(new KeyboardEvent('keydown', e)));
+      emit('body', { msg, mode: 'html', doc, el: doc.body, frame });
+      resizeFrame();
+      frameObserver = new ResizeObserver(resizeFrame);
+      frameObserver.observe(doc.documentElement);
+    });
+  } else if (S.viewMode === 'text') {
+    host.innerHTML = `<div class="body-text plain">${esc(msg.text)}</div>`;
+    emit('body', { msg, mode: 'plain', doc: document, el: host.firstElementChild });
+  } else {
+    host.innerHTML = `<div class="body-text">${textToHtml(msg.text) || '<p class="faint">(This message has no text.)</p>'}</div>`;
+    emit('body', { msg, mode: 'text', doc: document, el: host.firstElementChild });
+  }
+}
+
+function resizeFrame() {
+  const frame = $('#body iframe');
+  const doc = frame?.contentDocument;
+  if (!doc?.body) return;
+  const scale = Number(prefs().font_scale || 1);
+  doc.body.style.zoom = scale;
+  frame.style.height = Math.max(doc.documentElement.scrollHeight, 120) + 'px';
+}
+
+function setViewMode(mode) {
+  S.viewMode = mode;
+  renderReaderBar();
+  renderBody();
+}
+
+function toggleFocus(force) {
+  S.focus = force ?? !S.focus;
+  el.app.classList.toggle('focus', S.focus);
+  renderReaderBar();
+  setTimeout(resizeFrame, 340);
+}
+
+function showSource(msg = S.open?.msg) {
+  if (msg) window.open('/api/message/source?' + qs({ account: msg.account, folder: msg.folder, uid: msg.uid }), '_blank', 'noopener');
+}
+
+/* Right-click on a message: every action at once (the toolbar stays dropdown-free). */
+function rowMenu(anchor, item, at) {
+  const items = S.checked.has(keyOf(item)) ? selection() : expand([item]);
+  const one = items.length === 1 ? items[0] : null;
+  const seen = items.every((i) => i.seen);
+  const flagged = items.every((i) => i.flagged);
+  const withOpen = (fn) => async () => { if (!S.open || S.open.key !== keyOf(one)) await openMessage(one); fn(); };
+  menu(at || anchor, [
+    { title: one ? (one.subject || '(no subject)').slice(0, 48) : `${items.length} messages` },
+    ...(one ? [
+      { label: 'Reply', icon: 'reply', hint: 'r', onClick: withOpen(() => reply('reply')) },
+      { label: 'Reply all', icon: 'replyall', hint: 'a', onClick: withOpen(() => reply('all')) },
+      { label: 'Forward', icon: 'forward', hint: 'f', onClick: withOpen(() => reply('forward')) },
+      { label: 'Read in focus mode', icon: 'focus', onClick: withOpen(() => toggleFocus(true)) },
+      '-',
+    ] : []),
+    { label: verbTo('Archive', actionFolderName(items[0].account, 'archive')), icon: 'archive', hint: 'e', onClick: () => archive(items) },
+    S.cur.role === 'junk'
+      ? { label: 'Not junk', icon: 'checkcircle', onClick: () => junk(items, false) }
+      : { label: verbTo('Junk', actionFolderName(items[0].account, 'junk')), icon: 'junk', hint: '!', onClick: () => junk(items, true) },
+    { label: isPermanent(items) ? 'Delete forever' : (actionFolderName(items[0].account, 'trash').toLowerCase() === 'trash' ? 'Move to Trash' : `Delete to ${actionFolderName(items[0].account, 'trash')}`), icon: 'trash', hint: '#', danger: true, onClick: () => trash(items) },
+    ...(isPermanent(items) ? [] : [{ label: 'Delete forever', icon: 'x', hint: '⇧#', danger: true, onClick: () => trash(items, { permanent: true }) }]),
+    '-',
+    { label: 'Move to…', icon: 'folder', hint: 'v', onClick: () => moveMenu(anchor, items) },
+    { label: 'Tag…', icon: 'tag', hint: 'l', onClick: () => tagMenu(anchor, items) },
+    { label: seen ? 'Mark unread' : 'Mark read', icon: seen ? 'mail' : 'mailopen', hint: 'm', onClick: () => setFlag('\\Seen', !seen, items) },
+    { label: flagged ? 'Unflag' : 'Flag', icon: 'star', hint: 's', onClick: () => setFlag('\\Flagged', !flagged, items) },
+    ...(one ? ['-',
+      { label: `More from ${displayName(one.from) || one.from?.email}`, icon: 'search', onClick: () => setSearch(`from:${one.from?.email}`, { everywhere: true }) },
+      { label: 'Show original', icon: 'code', onClick: () => showSource(one) },
+    ] : []),
+  ], { width: '15.5rem' });
+}
+
+function setSearch(q, { everywhere = false } = {}) {
+  el.search.value = q;
+  S.list.q = q;
+  $('#search-clear').hidden = !q;
+  if (everywhere !== S.filters.has('everywhere')) {
+    everywhere ? S.filters.add('everywhere') : S.filters.delete('everywhere');
+    $('[data-filter="everywhere"]')?.setAttribute('aria-pressed', everywhere);
+  }
+  loadList();
+}
+
+/* ======================================================================== identities */
+/* From addresses and signatures live in prefs (Settings → Writing). Before anyone sets
+   them up, the account address and the old single signature act as the defaults. */
+function signatures() {
+  const p = prefs();
+  if (p.signatures?.length) return p.signatures;
+  return p.signature ? [{ id: 'default', name: 'Signature', text: p.signature }] : [];
+}
+
+function identities() {
+  const p = prefs();
+  const list = (p.identities || []).filter((i) => i.email);
+  if (list.length) return list;
+  const acc = S.accounts[0];
+  return [{ id: '', name: p.display_name || '', email: acc?.email || S.me?.user?.email || '',
+    signature: signatures()[0]?.id || '', default: true }];
+}
+
+function defaultIdentity() { const l = identities(); return l.find((i) => i.default) || l[0]; }
+
+/* Reply as the address the message was sent to, when it's one of yours. */
+function identityFor(msg) {
+  const list = identities();
+  const to = [...(msg?.to || []), ...(msg?.cc || [])].map((p) => (p.email || '').toLowerCase());
+  return list.find((i) => to.includes(i.email.toLowerCase())) || defaultIdentity();
+}
+
+function signatureText(id) { return signatures().find((x) => x.id === id)?.text || ''; }
+
+/* ======================================================================== compose */
+function compose(opts = {}) {
+  const account = opts.account || S.open?.msg?.account || S.cur.account || S.accounts[0]?.id;
+  if (!('identity' in opts)) {
+    const ident = defaultIdentity();
+    opts = { ...opts, identity: ident?.id || '', signature: opts.signature ?? ident?.signature ?? '' };
+    if (opts.signature && !opts.text && !opts.restoreId) opts.text = `\n\n-- \n${signatureText(opts.signature)}`;
+  }
+  if (composer && !composer.closed) {
+    if (composer.isEmpty()) composer.close(true);
+    else { composer.focus(); toast('Finish or close the open message first'); return composer; }
+  }
+  composer = new Composer({ app: appApi, account, ...opts });
+  emit('compose', composer);
+  renderOutbox();
+  return composer;
+}
+
+function quoteText(msg) {
+  const head = `On ${longDate(msg.date).replace(/ \(.*\)$/, '')}, ${msg.from?.name || msg.from?.email} wrote:`;
+  return `\n\n${head}\n` + (msg.text || '').split('\n').map((l) => '> ' + l).join('\n');
+}
+
+function reply(mode = 'reply') {
+  const msg = S.open?.msg;
+  if (!msg) return;
+  const me = new Set(S.accounts.map((a) => a.email.toLowerCase()));
+  const fmt = (p) => (p.name ? `${p.name} <${p.email}>` : p.email);
+  const subj = msg.subject || '';
+  const ident = identityFor(msg);
+  const sigId = ident?.signature || '';
+  const sig = sigId && signatureText(sigId) ? `\n\n-- \n${signatureText(sigId)}` : '';
+  if (mode === 'forward') {
+    const head = ['', '', '---------- Forwarded message ----------', `From: ${fmt(msg.from)}`, `Date: ${longDate(msg.date)}`,
+      `Subject: ${subj}`, `To: ${(msg.to || []).map(fmt).join(', ')}`, '', ''].join('\n');
+    return compose({
+      identity: ident?.id || '', signature: sigId,
+      account: msg.account, subject: /^fwd?:/i.test(subj) ? subj : `Fwd: ${subj}`, text: sig + head + (msg.text || ''),
+      forward_of: { account: msg.account, folder: msg.folder, uid: msg.uid },
+      forwardFiles: (msg.attachments || []).filter((a) => !a.inline),
+    });
+  }
+  const primary = (msg.reply_to?.length ? msg.reply_to : [msg.from]).filter((p) => p?.email);
+  let to = primary.map(fmt);
+  let cc = [];
+  if (mode === 'all') {
+    const seen = new Set([...primary.map((p) => p.email.toLowerCase()), ...me]);
+    for (const p of [...(msg.to || []), ...(msg.cc || [])]) {
+      if (!seen.has(p.email.toLowerCase())) { cc.push(fmt(p)); seen.add(p.email.toLowerCase()); }
+    }
+  }
+  for (const i of identities()) me.add(i.email.toLowerCase());
+  if (me.has((msg.from?.email || '').toLowerCase()) && msg.to?.length) to = msg.to.map(fmt);
+  if (mode === 'all') cc = cc.filter((c) => !me.has((parseAddr(c) || '').toLowerCase()));
+  compose({
+    identity: ident?.id || '', signature: sigId,
+    account: msg.account, to, cc, subject: /^re:/i.test(subj) ? subj : `Re: ${subj}`,
+    text: sig + quoteText(msg), in_reply_to: msg.msgid, references: msg.references,
+    reply_of: { account: msg.account, folder: msg.folder, uid: msg.uid },
+  });
+}
+
+function parseAddr(s) { const m = String(s).match(/<([^>]+)>/); return m ? m[1] : String(s).trim(); }
+
+async function openDraftFromServer(item) {
+  try {
+    const msg = await api('/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid }));
+    const fmt = (p) => (p.name ? `${p.name} <${p.email}>` : p.email);
+    compose({
+      identity: identities().find((i) => i.email.toLowerCase() === (msg.from?.email || '').toLowerCase())?.id ?? '',
+      signature: '',
+      account: msg.account, to: (msg.to || []).map(fmt), cc: (msg.cc || []).map(fmt), subject: msg.subject,
+      text: msg.text, in_reply_to: msg.in_reply_to, references: msg.references, draft_uid: msg.uid,
+    });
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+/* ======================================================================== outbox / offline */
+async function flushOutbox() {
+  if (!navigator.onLine) return;
+  const items = await store.all('outbox').catch(() => []);
+  let sent = 0;
+  for (const it of items) {
+    try {
+      if (it.kind === 'send') {
+        const fd = new FormData();
+        fd.append('message', JSON.stringify(it.payload));
+        for (const f of it.files || []) fd.append('attachments', f.blob, f.name);
+        await api('/api/send', { method: 'POST', form: fd });
+        sent++;
+      } else if (it.kind === 'op') {
+        await api(it.run.path, { method: 'POST', body: it.run.body });
+      }
+      await store.del('outbox', it.id);
+    } catch (e) {
+      if (e.offline) break;
+      toast(`Couldn't send a queued message: ${e.message}`, { error: true });
+      await store.del('outbox', it.id);
+      if (it.kind === 'send') await store.put('drafts', { id: 'failed-' + it.id, ...it.payload, files: it.files, updated: Date.now() });
+    }
+  }
+  if (sent) toast(sent > 1 ? `${sent} queued messages sent` : 'Queued message sent');
+  renderOutbox();
+}
+
+function setOnline(online) {
+  S.online = online;
+  el.net.hidden = online;
+  if (online) { flushOutbox(); loadFolders(); loadList({ silent: true }); }
+}
+
+/* Save recent messages for offline reading (the service worker keeps the responses). */
+async function prefetch() {
+  const n = Number(prefs().prefetch ?? S.me?.app?.offline?.prefetch_messages ?? 50);
+  if (!n || !navigator.onLine || !('caches' in window) || !navigator.serviceWorker?.controller) return;
+  const items = S.list.items.slice(0, n);
+  for (const i of items) {
+    if (!navigator.onLine) return;
+    const url = '/api/message?' + qs({ account: i.account, folder: i.folder, uid: i.uid });
+    if (await caches.match(url)) continue;
+    try {
+      const res = await fetch(url, { headers: { 'X-Halcyon-Prefetch': '1' } });
+      if (!res.ok) continue;
+      const msg = await res.json();
+      if (msg.has_html) await fetch('/api/message/body?' + qs({ account: i.account, folder: i.folder, uid: i.uid }));
+      if (!i.snippet && msg.text) { i.snippet = msg.text.replace(/\s+/g, ' ').slice(0, 160); updateRow(i); }
+    } catch { return; }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+}
+
+/* ======================================================================== views (plugins) */
+function showView(id) {
+  const v = views.find((x) => x.id === id);
+  if (!v) return;
+  S.cur.view = id;
+  el.app.classList.add('app-view');
+  $('.list-pane').hidden = true;
+  el.empty.hidden = true;
+  el.host.hidden = true;
+  el.viewHost.hidden = false;
+  el.viewHost.style.cssText = 'flex:1;overflow:auto';
+  el.viewHost.innerHTML = '';
+  el.app.dataset.view = 'message';
+  markActiveNav();
+  v.render(el.viewHost, appApi);
+}
+
+function leaveView() {
+  S.cur.view = null;
+  el.app.classList.remove('app-view');
+  $('.list-pane').hidden = false;
+  el.app.style.gridTemplateColumns = '';
+  el.viewHost.hidden = true;
+  el.viewHost.innerHTML = '';
+  el.empty.hidden = !!S.open;
+  el.host.hidden = !S.open;
+}
+
+/* ======================================================================== navigation */
+function goFolder({ account, folder, label, role, query = '' }) {
+  if (S.cur.view) leaveView();
+  S.cur = { account: account ? Number(account) : null, folder, label, role, view: null, query };
+  S.checked.clear();
+  closeReader();
+  el.app.classList.remove('drawer-open');
+  $('.scrim')?.remove();
+  markActiveNav();
+  if (!query) history.replaceState(null, '', `#${encodeURIComponent(folder)}${account ? '@' + account : ''}`);
+  loadList();
+  emit('folder', S.cur);
+}
+
+function goRole(role) {
+  const f = allFolders().find((x) => x.role === role);
+  if (f) goFolder({ account: f.account, folder: f.id, label: role === 'inbox' ? 'Inbox' : f.name, role });
+}
+
+function step(delta) {
+  const items = S.list.items;
+  if (!items.length) return;
+  const idx = S.open ? items.findIndex((i) => keyOf(i) === S.open.key) : -1;
+  const next = items[Math.min(items.length - 1, Math.max(0, idx + delta))];
+  if (next) openMessage(next);
+}
+
+function toggleDrawer(open) {
+  const isOpen = open ?? !el.app.classList.contains('drawer-open');
+  el.app.classList.toggle('drawer-open', isOpen);
+  $('.scrim')?.remove();
+  if (isOpen) {
+    const s = document.createElement('div');
+    s.className = 'scrim';
+    s.onclick = () => toggleDrawer(false);
+    document.body.append(s);
+  }
+}
+
+/* ======================================================================== DOM events */
+function bind() {
+  $('#compose-btn').onclick = () => compose();
+  $('#settings-btn').onclick = () => openSettings(appApi);
+  $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
+  el.emptyBtn.onclick = emptyFolder;
+  $('#drawer-btn').onclick = () => toggleDrawer();
+  $('#theme-toggle').onclick = () => {
+    const dark = themeMode() === 'dark';
+    setPref('theme', dark ? (prefs().theme_light || 'light') : (prefs().theme_dark || 'dark'));
+  };
+
+  // sidebar
+  el.nav.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.act === 'new-tag') return newTag();
+    if (b.dataset.act === 'outbox') return flushOutbox();
+    if (b.dataset.act === 'local-drafts') return localDraftsMenu(b);
+    if (b.dataset.sectionAct) return navSections.find((x) => x.id === b.dataset.sectionAct)?.action?.onClick(b, appApi);
+    if (b.dataset.view) return showView(b.dataset.view);
+    if (b.dataset.folder) goFolder({ account: b.dataset.account, folder: b.dataset.folder, label: b.dataset.label, role: b.dataset.role, query: b.dataset.query || '' });
+  });
+  el.nav.addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (b) { e.preventDefault(); return tagContextMenu(b, Number(b.dataset.tag)); }
+    const n = e.target.closest('.nav-item[data-key]');
+    const sec = n && navSections.find((x) => x.id === n.closest('[data-section]')?.dataset.section);
+    if (sec?.contextMenu) { e.preventDefault(); sec.contextMenu(n, n.dataset.key, appApi); }
+  });
+
+  // drag & drop onto folders and tags
+  el.nav.addEventListener('dragover', (e) => {
+    const b = e.target.closest('[data-drop], [data-tag]');
+    if (!b || !e.dataTransfer.types.includes('application/x-halcyon')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    $$('.drop-target', el.nav).forEach((x) => x !== b && x.classList.remove('drop-target'));
+    b.classList.add('drop-target');
+  });
+  el.nav.addEventListener('dragleave', (e) => {
+    const b = e.target.closest('.nav-item');
+    if (b && !b.contains(e.relatedTarget)) b.classList.remove('drop-target');
+  });
+  el.nav.addEventListener('drop', (e) => {
+    const b = e.target.closest('[data-drop], [data-tag]');
+    $$('.drop-target', el.nav).forEach((x) => x.classList.remove('drop-target'));
+    if (!b) return;
+    e.preventDefault();
+    const keys = JSON.parse(e.dataTransfer.getData('application/x-halcyon') || '[]');
+    const items = keys.map((k) => S.list.raw.find((i) => keyOf(i) === k)).filter(Boolean);
+    if (b.dataset.tag) tagItems(Number(b.dataset.tag), true, items);
+    else if (b.dataset.role === 'trash') trash(items);
+    else if (b.dataset.role === 'junk') junk(items, true);
+    else moveTo({ account: Number(b.dataset.account), folder: b.dataset.folder }, items);
+  });
+
+  // list
+  el.list.addEventListener('click', (e) => {
+    if (e.target.closest('[data-act="more"]')) return loadList({ append: true });
+    const li = e.target.closest('.msg');
+    if (!li || !li.dataset.key) return;
+    const key = li.dataset.key;
+    const ra = e.target.closest('[data-row-act]');
+    if (ra) {
+      e.stopPropagation();
+      const it = expand([itemByKey(key)].filter(Boolean));
+      const act = ra.dataset.rowAct;
+      if (act === 'archive') archive(it);
+      else if (act === 'trash') trash(it, { permanent: e.shiftKey });
+      else if (act === 'junk') junk(it, S.cur.role !== 'junk');
+      else if (act === 'read') setFlag('\\Seen', undefined, it);
+      else if (act === 'flag') setFlag('\\Flagged', undefined, it);
+      return;
+    }
+    if (e.target.closest('.avatar') || e.metaKey || e.ctrlKey || e.shiftKey || S.checked.size) {
+      return toggleCheck(key, e.shiftKey);
+    }
+    const item = itemByKey(key);
+    if (item?.draft || S.cur.role === 'drafts') return openDraftFromServer(item);
+    openMessage(item);
+  });
+  el.list.addEventListener('contextmenu', (e) => {
+    const li = e.target.closest('.msg');
+    if (!li?.dataset.key || e.shiftKey) return;   // Shift + right-click: the browser's own menu
+    e.preventDefault();
+    const item = itemByKey(li.dataset.key);
+    if (item) rowMenu(li, item, { x: e.clientX, y: e.clientY });
+  });
+  el.list.addEventListener('dragstart', (e) => {
+    const li = e.target.closest('.msg');
+    if (!li) return;
+    const keys = expand((S.checked.has(li.dataset.key) ? [...S.checked] : [li.dataset.key]).map(itemByKey).filter(Boolean)).map(keyOf);
+    e.dataTransfer.setData('application/x-halcyon', JSON.stringify(keys));
+    e.dataTransfer.effectAllowed = 'move';
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.textContent = keys.length > 1 ? `${keys.length} messages` : (itemByKey(keys[0])?.subject || '1 message').slice(0, 40);
+    document.body.append(ghost);
+    e.dataTransfer.setDragImage(ghost, 16, 16);
+    setTimeout(() => ghost.remove(), 0);
+    keys.forEach((k) => el.list.querySelector(`[data-key="${CSS.escape(k)}"]`)?.classList.add('dragging'));
+  });
+  el.list.addEventListener('dragend', () => $$('.dragging', el.list).forEach((x) => x.classList.remove('dragging')));
+  el.list.addEventListener('scroll', () => {
+    if (S.list.loading || S.list.items.length >= S.list.total) return;
+    if (el.list.scrollTop + el.list.clientHeight > el.list.scrollHeight - 300) loadList({ append: true });
+  });
+
+  // search & filters
+  const runSearch = debounce(() => { S.list.q = el.search.value; $('#search-clear').hidden = !el.search.value; loadList(); }, 350);
+  el.search.addEventListener('input', runSearch);
+  $('#search-form').onsubmit = (e) => { e.preventDefault(); S.list.q = el.search.value; loadList(); };
+  $('#search-clear').onclick = () => { el.search.value = ''; S.list.q = ''; $('#search-clear').hidden = true; loadList(); el.search.focus(); };
+  $('#filters').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-filter]');
+    if (!b) return;
+    const f = b.dataset.filter;
+    S.filters.has(f) ? S.filters.delete(f) : S.filters.add(f);
+    b.setAttribute('aria-pressed', S.filters.has(f));
+    loadList();
+  });
+
+  // bulk bar + reader bar + reader body (delegated)
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act], [data-reader-action], [data-untag], [data-quote-toggle]');
+    if (!b || b.closest('#nav') || b.closest('.compose')) return;
+    if (b.dataset.quoteToggle !== undefined) { b.nextElementSibling.hidden = !b.nextElementSibling.hidden; return; }
+    if (b.dataset.untag) return tagItems(Number(b.dataset.untag), false, [S.open.item]);
+    if (b.dataset.readerAction) {
+      const a = readerActions.find((x) => x.id === b.dataset.readerAction);
+      return a && a.onClick(S.open?.msg, appApi, b);
+    }
+    const actions = {
+      back: () => { closeReader(); toggleFocus(false); },
+      archive: () => archive(), trash: () => trash(selection(), { permanent: e.shiftKey }), move: () => moveMenu(b), tag: () => tagMenu(b),
+      junk: () => junk(selection(), true), notjunk: () => junk(selection(), false),
+      source: () => showSource(), print: () => window.print(),
+      read: () => setFlag('\\Seen'), flag: () => setFlag('\\Flagged'),
+      'clear-check': () => { S.checked.clear(); renderList(); },
+      'view-html': () => setViewMode('html'), 'view-text': () => setViewMode('text'),
+      'font-up': () => fontStep(0.05), 'font-down': () => fontStep(-0.05), focus: () => toggleFocus(),
+      reply: () => reply('reply'), replyall: () => reply('all'), forward: () => reply('forward'),
+      details: () => { const d = $('#details'); if (d) d.hidden = !d.hidden; },
+    };
+    const fn = actions[b.dataset.act];
+    if (fn) { e.preventDefault(); fn(); }
+  });
+
+  el.reader.addEventListener('scroll', (e) => {
+    if (e.target.id === 'reader-scroll') $('#reader-bar')?.classList.toggle('scrolled', e.target.scrollTop > 4);
+  }, true);
+
+  // links inside text bodies
+  el.reader.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-mailto]');
+    if (a) { e.preventDefault(); compose({ to: [a.dataset.mailto] }); }
+  });
+
+  window.addEventListener('online', () => setOnline(true));
+  window.addEventListener('offline', () => setOnline(false));
+  window.addEventListener('beforeunload', flushPending);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushPending(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if ($('dialog[open]') || $('.menu')) return;
+      if (S.focus) toggleFocus(false);
+      else if (el.app.classList.contains('drawer-open')) toggleDrawer(false);
+    }
+  });
+}
+
+function tagContextMenu(anchor, id) {
+  const t = S.tags.find((x) => x.id === id);
+  if (!t) return;
+  menu(anchor, [
+    { title: t.name },
+    ...Array.from({ length: 8 }, (_, c) => ({
+      label: ['Lavender', 'Mint', 'Peach', 'Sky', 'Butter', 'Rose', 'Sage', 'Lilac'][c], html: `<span class="dot c${c}"></span>`, active: t.color === c,
+      onClick: async () => { await api(`/api/tags/${id}`, { method: 'PUT', body: { name: t.name, color: c } }); await loadTags(); renderSidebar(); loadList({ silent: true }); },
+    })),
+    '-',
+    { label: 'Rename…', icon: 'pen', onClick: async () => { const n = prompt('Rename tag', t.name); if (n) { await api(`/api/tags/${id}`, { method: 'PUT', body: { name: n } }); await loadTags(); renderSidebar(); } } },
+    { label: 'Delete tag', icon: 'trash', onClick: async () => { if (confirm(`Delete the tag “${t.name}”? Messages stay where they are.`)) { await api(`/api/tags/${id}`, { method: 'DELETE' }); await loadTags(); renderSidebar(); loadList({ silent: true }); } } },
+  ]);
+}
+
+async function localDraftsMenu(anchor) {
+  const drafts = (await store.all('drafts')).sort((a, b) => b.updated - a.updated);
+  menu(anchor, [
+    { title: 'Saved on this device' },
+    ...drafts.map((d) => ({
+      label: d.subject || '(no subject)', icon: 'drafts', hint: shortDate(Math.floor(d.updated / 1000)),
+      onClick: () => compose({ ...d, restoreId: d.id }),
+    })),
+  ], { width: '18rem' });
+}
+
+/* ======================================================================== plugin API */
+const appApi = {
+  get state() { return S; },
+  get prefs() { return prefs(); },
+  on, emit, api, qs, toast, menu, closeMenu, icon, esc, store,
+  setPref, applyPrefs, themeMode, fontStep,
+  openMessage, step, next: () => step(1), prev: () => step(-1), closeReader,
+  reply, compose, archive: (items) => archive(items), trash: (items, o) => trash(items, o),
+  junk: (items) => junk(items, true), notJunk: (items) => junk(items, false), rowMenu, setSearch, showSource,
+  identities, signatures, signatureText, defaultIdentity, actionPrefs, actionFolderName, allFolders,
+  addNavSection(sec) { const i = navSections.findIndex((x) => x.id === sec.id); i >= 0 ? navSections.splice(i, 1, sec) : navSections.push(sec); if (S.me) renderSidebar(); },
+  addListTransform(fn) { listTransforms.push(fn); if (S.me && S.list.raw.length) { S.list.items = transform(S.list.raw); renderList(); } },
+  intercept(name, fn) { (interceptors[name] ||= []).push(fn); },
+  async runIntercept(name, ...args) {
+    for (const fn of interceptors[name] || []) {
+      try { if (await fn(...args) === false) return false; } catch (e) { console.error(`[halcyon] ${name} interceptor failed`, e); }
+    }
+    return true;
+  },
+  util: { textToHtml, displayName, shortDate, longDate, avatar, fileSize, debounce, hashIndex },
+  renderList, loadList, expand, moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
+  tagMenu: (a) => tagMenu(a || $('[data-act="tag"]') || el.list),
+  toggleRead: () => setFlag('\\Seen'), toggleFlag: () => setFlag('\\Flagged'), setFlag, tagItems,
+  toggleFocus, setViewMode, goRole, goFolder, selectAll, selection, toggleCheck, keyOf, itemByKey, refresh: () => { loadFolders(); loadList(); },
+  focusSearch: () => { el.search.focus(); el.search.select(); },
+  openSettings: (tab) => openSettings(appApi, tab),
+  addReaderAction(a) { readerActions.push(a); renderReaderBar(); },
+  addView(v) { views.push(v); if (S.me) renderSidebar(); },
+  addSettingsTab(t) { settingsTabs.push(t); },
+  get settingsTabs() { return settingsTabs; },
+  get composer() { return composer && !composer.closed ? composer : null; },
+  renderOutbox, flushOutbox, loadTags, renderSidebar,
+};
+
+window.Halcyon = {
+  get version() { return S.me?.app?.version; },
+  plugin(id, setup) { plugins[id] = setup; if (S.me) startPlugin(id); },
+  app: appApi,
+};
+
+function startPlugin(id) {
+  const meta = (S.me.plugins || []).find((p) => p.id === id);
+  if (!meta || meta.started) return;
+  meta.started = true;
+  try { plugins[id](appApi, meta.settings || {}); } catch (e) { console.error(`[halcyon] plugin ${id} failed`, e); }
+}
+
+function loadPluginAssets() {
+  for (const p of S.me.plugins || []) {
+    if (p.style) {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = p.style;
+      document.head.append(l);
+    }
+    if (p.script) {
+      const s = document.createElement('script');
+      s.src = p.script; s.defer = true;
+      s.onload = () => plugins[p.id] && startPlugin(p.id);
+      document.body.append(s);
+    }
+  }
+}
+
+/* ======================================================================== boot */
+async function boot() {
+  bind();
+  try {
+    S.me = await api('/api/me');
+    localStorage.setItem('halcyon.me', JSON.stringify(S.me));
+  } catch (e) {
+    const cached = localStorage.getItem('halcyon.me');
+    if (!e.offline || !cached) { if (!e.offline) toast(e.message, { error: true }); return; }
+    S.me = JSON.parse(cached);
+  }
+  localStorage.setItem('halcyon.prefs', JSON.stringify(S.me.prefs || {}));
+  localStorage.setItem('halcyon.themes', JSON.stringify(S.me.themes || []));
+  localStorage.setItem('halcyon.defaultTheme', S.me.app.default_theme || 'auto');
+  $('#brand-name').textContent = S.me.app.name;
+  $('#who').textContent = S.me.user.email;
+  applyPrefs();
+  loadPluginAssets();
+
+  await Promise.all([loadFolders(), loadTags()]);
+  renderSidebar();
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const [hf, ha] = hash.split('@');
+  const f = allFolders().find((x) => x.id === hf && (!ha || String(x.account) === ha)) || allFolders().find((x) => x.role === 'inbox');
+  if (f) goFolder({ account: f.account, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role });
+  else { S.cur.account = S.accounts[0]?.id; loadList(); }
+
+  setOnline(navigator.onLine);
+  const poll = Math.max(20, Number(S.me.app.poll_seconds || 60)) * 1000;
+  setInterval(() => {
+    if (!navigator.onLine || document.hidden) return;
+    loadFolders();
+    if (!S.list.q && !S.filters.size && !el.list.scrollTop && !S.checked.size) loadList({ silent: true });
+  }, poll);
+
+  if ('serviceWorker' in navigator && S.me.app.offline?.enabled !== false && window.isSecureContext) {
+    navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service worker not registered', e));
+  }
+  const drafts = await store.all('drafts').catch(() => []);
+  if (drafts.length) toast(drafts.length > 1 ? `${drafts.length} unsent drafts on this device` : 'You have an unsent draft', {
+    action: 'Open', onAction: () => compose({ ...drafts[0], restoreId: drafts[0].id }), timeout: 7000,
+  });
+  emit('ready', appApi);
+}
+
+boot();

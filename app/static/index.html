@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>__APP_NAME__</title>
+  <meta name="theme-color" content="#b9a7f5">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
+  <script src="/static/js/theme-boot.js?v=__VERSION__"></script>
+  <link rel="stylesheet" href="/static/css/base.css?v=__VERSION__">
+  <link rel="stylesheet" href="/static/css/app.css?v=__VERSION__">
+</head>
+<body>
+  <div class="app" id="app" data-view="list">
+    <aside class="sidebar" aria-label="Folders">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span id="brand-name">__APP_NAME__</span></div>
+      <button class="btn btn-primary compose-btn" id="compose-btn"><svg class="i"><use href="#i-pen"/></svg>New message</button>
+      <div class="net" id="net" hidden><svg class="i"><use href="#i-offline"/></svg><span>Offline</span></div>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot">
+        <span class="who" id="who"></span>
+        <button class="icon-btn" id="theme-toggle" aria-label="Light or dark" data-tip="Light / dark"><svg class="i"><use href="#i-moon"/></svg></button>
+        <button class="icon-btn" id="settings-btn" aria-label="Settings" data-tip="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
+      </div>
+    </aside>
+
+    <section class="list-pane" aria-label="Messages">
+      <header class="list-head">
+        <div class="title-row">
+          <button class="icon-btn only-narrow" id="drawer-btn" aria-label="Folders"><svg class="i"><use href="#i-menu"/></svg></button>
+          <h1 id="list-title">Inbox</h1>
+          <span class="sub" id="list-sub"></span>
+          <button class="btn btn-sm btn-ghost btn-danger empty-btn" id="empty-btn" hidden><svg class="i"><use href="#i-trash"/></svg><span></span></button>
+          <button class="icon-btn" id="refresh-btn" aria-label="Refresh" data-tip="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button>
+        </div>
+        <form class="search" id="search-form" role="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input class="input" id="search" type="search" placeholder="Search mail" autocomplete="off" aria-label="Search mail">
+          <button type="button" class="icon-btn clear" id="search-clear" aria-label="Clear search" hidden><svg class="i"><use href="#i-x"/></svg></button>
+        </form>
+        <div class="filters" id="filters">
+          <button class="filter" data-filter="is:unread" aria-pressed="false">Unread</button>
+          <button class="filter" data-filter="is:flagged" aria-pressed="false">Flagged</button>
+          <button class="filter" data-filter="has:attachment" aria-pressed="false">Attachments</button>
+          <button class="filter" data-filter="everywhere" aria-pressed="false" title="Search every folder you've opened">All folders</button>
+        </div>
+      </header>
+      <div class="bulk" id="bulk" hidden></div>
+      <ul class="msg-list" id="list" role="listbox" aria-label="Messages" tabindex="0"></ul>
+    </section>
+
+    <main class="reader" id="reader" aria-label="Message">
+      <div class="reader-empty" id="reader-empty">
+        <div>
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="78" fill="var(--p0-bg)"/>
+            <circle cx="138" cy="70" r="26" fill="var(--p2-bg)"/>
+            <circle cx="66" cy="136" r="18" fill="var(--p1-bg)"/>
+            <rect x="58" y="76" width="84" height="56" rx="10" fill="var(--surface)" stroke="var(--p0-fg)" stroke-width="3"/>
+            <polyline points="60,80 100,108 140,80" fill="none" stroke="var(--p0-fg)" stroke-width="3" stroke-linejoin="round"/>
+          </svg>
+          <h2>Nothing selected</h2>
+          <p>Choose a message to read. Enjoy the quiet.</p>
+        </div>
+      </div>
+      <div id="view-host" hidden></div>
+      <div id="message-host" hidden style="display:contents"></div>
+    </main>
+  </div>
+  <script type="module" src="/static/js/app.js?v=__VERSION__"></script>
+</body>
+</html>

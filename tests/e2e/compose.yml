@@ -1,0 +1,33 @@
+# End-to-end test stack: GreenMail (a fake IMAP/SMTP server) and Halcyon built from
+# this checkout. Started and removed by scripts/test.sh; nothing is published to
+# the host and all data lives in tmpfs.
+name: halcyon-e2e
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.3
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3143"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  halcyon:
+    build:
+      context: ../..
+    image: halcyon-webmail:e2e
+    env_file: test.env
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+    tmpfs:
+      - /data
+    depends_on:
+      greenmail:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8780/healthz', timeout=5).status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s

@@ -1,0 +1,2 @@
+/* Use the theme tokens so the plugin matches every theme. */
+.hello-banner { background: var(--p4-bg); color: var(--p4-fg); }

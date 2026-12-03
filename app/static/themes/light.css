@@ -1,0 +1,58 @@
+/*
+ * @name  Morning
+ * @mode  light
+ * @author Halcyon
+ * @description Warm paper, lavender accents, soft pastel tags.
+ *
+ * A theme only sets design tokens. Copy this file to data/themes/<name>.css,
+ * change the values, and pick it in Settings → Appearance. See docs/themes.md.
+ */
+:root {
+  color-scheme: light;
+
+  --bg: #f6f4f0;
+  --sidebar: #efece6;
+  --surface: #fffdf9;
+  --surface-2: #f6f3ed;
+  --surface-3: #ece7fb;
+  --border: #e7e2d9;
+  --border-strong: #d9d3c8;
+
+  --text: #2f2d38;
+  --text-2: #696676;
+  --text-3: #9b97a6;
+
+  --accent: #8b7fd6;
+  --accent-strong: #5b4bb7;
+  --accent-soft: #ebe6fb;
+  --accent-contrast: #ffffff;
+
+  --danger: #c85b6d;
+  --danger-soft: #fbe4e8;
+  --success: #3f8f70;
+  --success-soft: #dcf2e7;
+  --warn: #a97f1f;
+  --warn-soft: #fbf0d3;
+
+  --paper: #ffffff;
+  --paper-border: #ece8e1;
+  --scrim: rgba(47, 45, 56, 0.28);
+
+  --shadow-1: 0 1px 2px rgba(47, 45, 56, 0.04), 0 1px 3px rgba(47, 45, 56, 0.05);
+  --shadow-2: 0 18px 40px -16px rgba(47, 45, 56, 0.22), 0 2px 6px rgba(47, 45, 56, 0.05);
+  --ring: 0 0 0 3px rgba(139, 127, 214, 0.32);
+
+  /* Pastel palette: tags and avatars use pairs of background / text */
+  --p0-bg: #e7e0fc; --p0-fg: #5b4bb7;   /* lavender */
+  --p1-bg: #d5f0e2; --p1-fg: #2d7657;   /* mint */
+  --p2-bg: #fde0d2; --p2-fg: #9e4f34;   /* peach */
+  --p3-bg: #d8e8fa; --p3-fg: #30659a;   /* sky */
+  --p4-bg: #f7edc0; --p4-fg: #7f6410;   /* butter */
+  --p5-bg: #f9dae3; --p5-fg: #9f3c59;   /* rose */
+  --p6-bg: #e0e9d3; --p6-fg: #506a35;   /* sage */
+  --p7-bg: #efdcf5; --p7-fg: #78428f;   /* lilac */
+
+  --blob-1: #e9e1ff;
+  --blob-2: #ffe3d6;
+  --blob-3: #d9f1e6;
+}

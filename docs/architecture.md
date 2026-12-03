@@ -1,0 +1,125 @@
+# Architecture
+
+How Halcyon fits together, for people and AI agents changing it. Read this before a
+change that crosses more than one file.
+
+## Shape
+
+```
+browser (ES modules, no build)                    server (FastAPI, Python 3.13)
+┌──────────────────────────────┐   /api/*    ┌──────────────────────────────────────────┐
+│ app.js      state, list,     │ ──────────▶ │ api.py       HTTP routes, auth, CSRF      │
+│             reader, actions  │   JSON      │ service.py   everything a route does      │
+│ compose.js  writing          │             │ mcp.py       /mcp: same service, as tools │
+│ settings.js user settings    │             │ admin.py     /api/admin/*                 │
+│ admin.js    /admin           │             │ plugins.py   loader, hooks, routes, MCP   │
+│ store.js    IndexedDB cache  │             │ mail/        imap · pop3 · smtp · parse   │
+│ sw.js       offline shell    │             │              cache · query · accounts     │
+│ plugins/*/plugin.js          │             │ db.py        SQLite (WAL) + migrations    │
+└──────────────────────────────┘             └──────────────────────────────────────────┘
+                                                      │ IMAP/POP3/SMTP
+                                                      ▼
+                                                 your mail server
+```
+
+- **One service layer.** `api.py` (REST) and `mcp.py` (agents) are thin. Both call
+  `service.py`, so a feature added there is available to both. Put behaviour in
+  `service.py`, not in a route.
+- **Backends.** `mail/accounts.backend(acc)` returns an `ImapBackend` or `Pop3Backend`.
+  Both expose `folders()`, `role_folder(role)`, `list(folder, offset, limit, q)`,
+  `fetch_raw`, `set_flags`, `move`, `delete` and `append`. POP3 mail is stored in SQLite
+  (`local_messages`), so it acts like a single-folder IMAP account.
+- **Header cache.** Every listed message is upserted into `messages` (with
+  `messages_fts`). Search, unified folders, tags, conversations and Mail Wrapped all
+  read this cache, so they work across folders without asking the server.
+- **No build step.** The browser loads `static/js/*.js` as ES modules. Plugins'
+  `plugin.js` and `plugin.css` are served under `/plugins/<id>/`.
+
+## Data (SQLite, `data/halcyon.db`)
+
+| Table | Holds |
+| --- | --- |
+| `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET` |
+| `sessions`, `api_tokens` | Browser sessions and personal API/MCP tokens (hashed) |
+| `messages`, `messages_fts` | Header cache: one row per (account, folder, uid), plus `thread` |
+| `folder_state` | UIDVALIDITY and counters per folder |
+| `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
+| `local_messages` | POP3 mail |
+| `plugin_data` | `api.storage(user_id)` key/value store for plugins |
+| `kv` | Admin overrides on top of `config.yaml` |
+
+**Schema changes** go in `db.MIGRATIONS` (a list of SQL scripts). Each one runs once,
+in order, tracked with `PRAGMA user_version`. Never edit a migration that has shipped;
+add a new one. Plugins create their own tables with `CREATE TABLE IF NOT EXISTS`
+(see `local-index`).
+
+## User preferences
+
+Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
+
+| Key | Shape |
+| --- | --- |
+| `theme`, `theme_light`, `theme_dark` | Theme id; the moon/sun button switches between the last two |
+| `font_scale`, `density`, `reading_font`, `view_mode` | Reading settings |
+| `folder_actions` | `{account_id: {archive, junk, trash, delete: "trash"\|"permanent", junk_keywords}}` |
+| `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `prev` or `list` |
+| `identities` | `[{id, name, email, reply_to, signature, default}]` (From addresses) |
+| `signatures` | `[{id, name, text}]`; the legacy single `signature` is still read |
+| `plugin_prefs` | `{plugin_id: anything}` |
+
+## Search
+
+`mail/query.py` parses the expression language into a tree of `Term`s and `Node`s
+(`and`/`or`/`not`). It never raises: anything it doesn't understand becomes a word.
+
+- For an IMAP folder, `split_and` sends the part the server understands as an IMAP
+  SEARCH (`imap_criteria`) and intersects the rest (`tag:`, `in:`, ...) with the cache
+  (`sql_where`).
+- "All folders" and unified folders use only `sql_where` over the cache.
+- Plugins add full-text sources through the `fulltext_provider` hook (the
+  `local-index` plugin indexes message bodies and attachment names).
+
+## Message pipeline
+
+`service.get_message` fetches and parses the message (`mail/parse.py`), then runs the
+`message_view` hook. Each plugin's result goes into `msg.plugins[id]`.
+`service.message_body_html` sanitises the HTML (nh3), then passes it through the
+`transform_html` chain (for example, tracker removal). The browser shows it in a
+sandboxed iframe under a strict CSP.
+
+Sending (`service.send`) works like this:
+
+1. `identity()` picks the From address, checked against `mail.identities`.
+2. `smtp.build` creates the message.
+3. The `before_send` hook runs and can veto the send.
+4. The message goes out over SMTP, a copy is saved to Sent, and the `after_send` hook runs.
+
+## Frontend state
+
+`app.js` keeps one state object `S`:
+
+- `S.cur`: the current account, folder, role, query and view.
+- `S.list.raw`: what the server returned.
+- `S.list.items`: those rows after the plugin list transforms; a conversation row has `members`.
+- `S.open`: the message being read.
+
+Actions always call `expand(items)` to turn rows into real messages first. Plugins get
+`appApi` (documented in [plugins.md](plugins.md)), never `S` directly. They read
+`app.state`.
+
+## Testing
+
+```bash
+scripts/test.sh          # everything
+scripts/test.sh lint     # ruff, Python + JS syntax, shellcheck (seconds)
+scripts/test.sh unit     # pytest tests/unit inside the image
+scripts/test.sh e2e      # GreenMail + Halcyon, seeded, ~40 checks over HTTP
+```
+
+- `tests/unit/`: pure functions (query parser, threading, sanitising, tracker rules,
+  trust scores, From identities).
+- `tests/e2e/`: `seed.py` sends a known set of mails to GreenMail; `check_api.py`
+  exercises the REST API and MCP (search, actions, identities, plugins).
+
+When you add a feature, add a unit test for its logic and a line to `check_api.py`
+for its route.

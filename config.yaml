@@ -1,0 +1,84 @@
+# Halcyon configuration.
+#
+# This file is read at start-up (or with "Reload" in the admin area).
+# Anything you change in the admin interface is stored as an override on top of
+# this file, so this file is never rewritten. Secrets go in .env, not here.
+
+app:
+  name: Halcyon
+  # The address people use, e.g. https://mail.example.com. With https:// the
+  # browser can keep mail for offline reading and install Halcyon as an app.
+  base_url: ""
+  # auto (follow the device's light/dark setting), light, dark, sakura,
+  # or the id of one of your themes in data/themes/ (user-<file name>)
+  default_theme: auto
+  session_days: 30
+  max_attachment_mb: 25
+  poll_seconds: 60
+
+mail:
+  # The server people sign in to, with their own address and password.
+  imap:
+    enabled: true
+    host: ""            # e.g. imap.example.com
+    port: 993
+    security: ssl       # ssl | starttls | none
+  pop3:
+    enabled: false      # used when IMAP is off or has no host
+    host: ""
+    port: 995
+    security: ssl       # ssl | starttls | none
+    leave_on_server: true
+  smtp:
+    host: ""            # e.g. smtp.example.com
+    port: 587
+    security: starttls  # starttls (587) | ssl (465) | none
+    auth: true          # sign in with the same address and password
+  tls_verify: true      # set false only for self-signed certificates on your LAN
+  login_domain: ""      # e.g. example.com, so people can type just "ada"
+  username_format: email   # email | localpart | as_typed
+  allow_custom_servers: false  # let people type any server at sign-in
+  save_sent: true       # copy sent mail to the Sent folder (off for Gmail)
+  identities:           # extra "From" addresses people add in Settings → Writing
+    enabled: true
+    allowed_domains: [] # e.g. [example.com]; empty = any (your SMTP server still decides)
+
+offline:
+  enabled: true
+  prefetch_messages: 50  # newest messages per folder kept for offline reading
+
+search:
+  engine: sqlite        # SQLite FTS5; the local-index plugin adds message bodies
+
+api:
+  enabled: true         # personal API tokens (Settings → API & agents)
+
+mcp:
+  enabled: true         # Model Context Protocol endpoint at /mcp for AI agents
+  allow_send: false     # agents may only write drafts unless this is true
+
+admin:
+  enabled: true         # the /admin interface (password: ADMIN_PASSWORD in .env)
+
+# Plugins: switch on/off and configure here or in the admin area (Admin → Plugins
+# shows every setting). Built in: remote-images, sender-trust, tracker-blocker,
+# keyboard-shortcuts, conversations, unified-folders, search-plus, local-index,
+# rainbow-quotes, headers-view, list-unsubscribe, attachment-reminder, mail-wrapped.
+# A plugin not listed here uses its own default (all built-ins are on).
+plugins:
+  remote-images:
+    enabled: true
+    settings:
+      block_by_default: true
+      trusted_domains: []
+  sender-trust:
+    enabled: true
+    settings:
+      dns_checks: true
+  keyboard-shortcuts:
+    enabled: true
+  local-index:
+    enabled: true
+    settings:
+      interval_minutes: 15
+      skip_roles: [trash, junk]

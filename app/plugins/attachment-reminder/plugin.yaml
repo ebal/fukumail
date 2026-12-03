@@ -1,0 +1,14 @@
+id: attachment-reminder
+name: Forgotten attachment reminder
+description: >-
+  Before sending, asks "did you forget the attachment?" when your message mentions an
+  attachment (in several languages) but nothing is attached.
+version: 1.0.0
+author: Halcyon
+category: writing
+enabled_by_default: true
+settings:
+  - key: words
+    type: list
+    label: Extra words that mean "attached" (one per line)
+    default: []

@@ -1,0 +1,192 @@
+"""Secrets, sessions, API tokens and the small login rate limiter."""
+import base64
+import hashlib
+import hmac
+import os
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import HTTPException, Request
+
+from . import db
+from .config import config
+
+SESSION_COOKIE = "halcyon_session"
+ADMIN_COOKIE = "halcyon_admin"
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+_fernet = None
+
+
+def app_secret() -> str:
+    secret = os.environ.get("APP_SECRET", "")
+    if len(secret) < 32:
+        raise RuntimeError(
+            "APP_SECRET must be set to at least 32 characters (see .env.example). "
+            "It encrypts the stored mail passwords."
+        )
+    return secret
+
+
+def fernet() -> Fernet:
+    global _fernet
+    if _fernet is None:
+        digest = hashlib.sha256(b"halcyon-v1:" + app_secret().encode()).digest()
+        _fernet = Fernet(base64.urlsafe_b64encode(digest))
+    return _fernet
+
+
+def encrypt(text: str) -> bytes:
+    return fernet().encrypt(text.encode())
+
+
+def decrypt(blob: bytes) -> str:
+    try:
+        return fernet().decrypt(bytes(blob)).decode()
+    except InvalidToken as exc:
+        raise HTTPException(401, "Stored credentials can't be read (was APP_SECRET changed?). Sign in again.") from exc
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# --- sessions -------------------------------------------------------------------
+
+def create_session(user_id, kind="user", days=None, user_agent=""):
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    days = days or config.get("app.session_days", 30)
+    db.run(
+        "INSERT INTO sessions(token_hash, user_id, kind, created_at, expires_at, user_agent) VALUES(?,?,?,?,?,?)",
+        (token_hash(token), user_id, kind, now, now + int(days * 86400), user_agent[:200]),
+    )
+    db.run("DELETE FROM sessions WHERE expires_at < ?", (now,))
+    return token
+
+
+def drop_session(token):
+    if token:
+        db.run("DELETE FROM sessions WHERE token_hash=?", (token_hash(token),))
+
+
+def set_cookie(response, request: Request, name, token, days):
+    secure = request.url.scheme == "https"
+    response.set_cookie(
+        name, token, max_age=int(days * 86400), httponly=True, samesite="lax", secure=secure, path="/"
+    )
+
+
+@dataclass
+class User:
+    id: int
+    email: str
+    display_name: str
+    prefs: dict = field(default_factory=dict)
+    via: str = "cookie"
+
+
+def _session_user_id(token, kind):
+    if not token:
+        return None
+    row = db.one(
+        "SELECT user_id FROM sessions WHERE token_hash=? AND kind=? AND expires_at>?",
+        (token_hash(token), kind, int(time.time())),
+    )
+    return row["user_id"] if row else None
+
+
+def _load_user(user_id, via):
+    import json
+
+    row = db.one("SELECT * FROM users WHERE id=?", (user_id,))
+    if not row:
+        return None
+    return User(row["id"], row["email"], row["display_name"], json.loads(row["prefs"] or "{}"), via)
+
+
+def bearer_user(request: Request):
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        return None
+    token = auth[7:].strip()
+    row = db.one("SELECT id, user_id FROM api_tokens WHERE token_hash=?", (token_hash(token),))
+    if not row:
+        return None
+    db.run("UPDATE api_tokens SET last_used=? WHERE id=?", (int(time.time()), row["id"]))
+    return _load_user(row["user_id"], "token")
+
+
+def current_user(request: Request) -> User:
+    """FastAPI dependency: the signed-in user, by session cookie or API token."""
+    user = None
+    uid = _session_user_id(request.cookies.get(SESSION_COOKIE), "user")
+    if uid:
+        user = _load_user(uid, "cookie")
+        # Cookies are sent by the browser automatically, so a state-changing request
+        # must also carry a header that a cross-site form can't set.
+        if user and request.method not in SAFE_METHODS and request.headers.get("x-halcyon") != "1":
+            raise HTTPException(403, "Missing X-Halcyon header")
+    if not user:
+        if not config.get("api.enabled", True) and request.headers.get("authorization"):
+            raise HTTPException(403, "The API is disabled by the administrator")
+        user = bearer_user(request)
+    if not user:
+        raise HTTPException(401, "Not signed in")
+    return user
+
+
+def current_admin(request: Request):
+    if not config.get("admin.enabled", True):
+        raise HTTPException(404, "Admin interface is disabled")
+    if _session_user_id(request.cookies.get(ADMIN_COOKIE), "admin") is None:
+        raise HTTPException(401, "Admin sign-in required")
+    if request.method not in SAFE_METHODS and request.headers.get("x-halcyon") != "1":
+        raise HTTPException(403, "Missing X-Halcyon header")
+    return True
+
+
+def check_admin_password(password: str) -> bool:
+    expected = os.environ.get("ADMIN_PASSWORD", "")
+    if not expected:
+        return False
+    return hmac.compare_digest(password.encode(), expected.encode())
+
+
+# --- rate limiting --------------------------------------------------------------
+
+class RateLimiter:
+    """Slows down password guessing: after 5 failures from one address, wait."""
+
+    def __init__(self, max_failures=5, window=900):
+        self.max_failures = max_failures
+        self.window = window
+        self._fails = {}
+        self._lock = threading.Lock()
+
+    def check(self, key):
+        now = time.time()
+        with self._lock:
+            fails = [t for t in self._fails.get(key, []) if now - t < self.window]
+            self._fails[key] = fails
+            if len(fails) >= self.max_failures:
+                wait = int(self.window - (now - fails[0]))
+                raise HTTPException(429, f"Too many failed attempts. Try again in {wait // 60 + 1} minutes.")
+
+    def fail(self, key):
+        with self._lock:
+            self._fails.setdefault(key, []).append(time.time())
+
+    def ok(self, key):
+        with self._lock:
+            self._fails.pop(key, None)
+
+
+login_limiter = RateLimiter()
+
+
+def client_ip(request: Request):
+    return request.client.host if request.client else "unknown"

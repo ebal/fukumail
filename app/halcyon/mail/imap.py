@@ -1,0 +1,588 @@
+"""IMAP backend (SSL, STARTTLS or plain) with a small per-account connection pool."""
+import base64
+import imaplib
+import logging
+import re
+import socket
+import ssl
+import threading
+import time
+from email.utils import parsedate_to_datetime
+
+from . import cache, query
+from .parse import summary_from_headers
+
+log = logging.getLogger("halcyon.imap")
+
+HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID CONTENT-TYPE IN-REPLY-TO REFERENCES"
+NET_ERRORS = (imaplib.IMAP4.abort, OSError, ssl.SSLError, socket.timeout, EOFError)
+
+ROLE_NAMES = {
+    "drafts": {"drafts", "draft", "entwürfe", "brouillons", "borradores", "πρόχειρα"},
+    "sent": {"sent", "sent items", "sent mail", "sent messages", "gesendet", "envoyés", "enviados", "απεσταλμένα"},
+    "trash": {"trash", "deleted", "deleted items", "deleted messages", "bin", "papierkorb", "corbeille", "κάδος"},
+    "junk": {"junk", "spam", "junk e-mail", "bulk mail", "ανεπιθύμητα"},
+    "archive": {"archive", "archives", "all mail", "αρχείο"},
+}
+ROLE_ORDER = {"inbox": 0, "drafts": 1, "sent": 2, "archive": 3, None: 4, "junk": 5, "trash": 6}
+
+
+class MailError(Exception):
+    pass
+
+
+# --- modified UTF-7 (RFC 3501 folder names) ------------------------------------
+
+def utf7_decode(s: str) -> str:
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "&":
+            j = s.find("-", i)
+            if j == -1:
+                out.append(s[i:])
+                break
+            if j == i + 1:
+                out.append("&")
+            else:
+                b64 = s[i + 1:j].replace(",", "/")
+                b64 += "=" * (-len(b64) % 4)
+                try:
+                    out.append(base64.b64decode(b64).decode("utf-16-be"))
+                except Exception:
+                    out.append(s[i:j + 1])
+            i = j + 1
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+def utf7_encode(s: str) -> str:
+    out, buf = [], []
+
+    def flush():
+        if buf:
+            b = "".join(buf).encode("utf-16-be")
+            out.append("&" + base64.b64encode(b).decode().rstrip("=").replace("/", ",") + "-")
+            buf.clear()
+
+    for ch in s:
+        if 0x20 <= ord(ch) <= 0x7E:
+            flush()
+            out.append("&-" if ch == "&" else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return "".join(out)
+
+
+def quote(name: str) -> str:
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def tls_context(verify=True):
+    ctx = ssl.create_default_context()
+    if not verify:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def open_connection(server: dict, verify=True, timeout=20):
+    host, port, sec = server.get("host"), int(server.get("port") or 993), server.get("security", "ssl")
+    if not host:
+        raise MailError("No IMAP server configured. Ask your administrator to finish setup.")
+    try:
+        if sec == "ssl":
+            conn = imaplib.IMAP4_SSL(host, port, ssl_context=tls_context(verify), timeout=timeout)
+        else:
+            conn = imaplib.IMAP4(host, port, timeout=timeout)
+            if sec == "starttls":
+                conn.starttls(ssl_context=tls_context(verify))
+    except (OSError, imaplib.IMAP4.error) as exc:
+        raise MailError(f"Can't reach IMAP server {host}:{port} ({exc})") from exc
+    return conn
+
+
+def connect(server, username, password, verify=True):
+    conn = open_connection(server, verify)
+    try:
+        conn.login(username, password)
+    except imaplib.IMAP4.error as exc:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        raise MailError("Sign-in failed: wrong address or password") from exc
+    return conn
+
+
+# --- FETCH response parsing ----------------------------------------------------
+
+_START = re.compile(rb"^\d+ \(")
+
+
+def parse_fetch(data):
+    out, cur = [], None
+    for item in data or []:
+        if isinstance(item, tuple):
+            meta = item[0]
+            if _START.match(meta):
+                cur = {"meta": meta, "lits": [item[1]]}
+                out.append(cur)
+            elif cur is not None:
+                cur["meta"] += meta
+                cur["lits"].append(item[1])
+        elif isinstance(item, bytes):
+            if _START.match(item):
+                cur = {"meta": item, "lits": []}
+                out.append(cur)
+            elif cur is not None:
+                cur["meta"] += item
+    for rec in out:
+        meta = rec["meta"].decode("utf-8", "replace")
+        m = re.search(r"\bUID (\d+)", meta)
+        rec["uid"] = int(m.group(1)) if m else None
+        m = re.search(r"\bFLAGS \(([^)]*)\)", meta)
+        rec["flags"] = m.group(1).split() if m else []
+        m = re.search(r"\bRFC822\.SIZE (\d+)", meta)
+        rec["size"] = int(m.group(1)) if m else 0
+        m = re.search(r'\bINTERNALDATE "([^"]+)"', meta)
+        rec["internaldate"] = m.group(1) if m else None
+    return [r for r in out if r["uid"] is not None]
+
+
+def _internaldate_epoch(value):
+    if not value:
+        return 0
+    try:
+        return int(parsedate_to_datetime(value.replace("-", " ", 2)).timestamp())
+    except Exception:
+        return 0
+
+
+def _uidset(uids):
+    return ",".join(str(int(u)) for u in uids)
+
+
+# --- connection pool -----------------------------------------------------------
+
+class _Pooled:
+    def __init__(self):
+        self.conn = None
+        self.lock = threading.RLock()
+        self.selected = None
+        self.last_used = 0.0
+        self.caps = set()
+
+
+class Pool:
+    IDLE_SECONDS = 240
+
+    def __init__(self):
+        self._slots = {}
+        self._lock = threading.Lock()
+        threading.Thread(target=self._reaper, daemon=True).start()
+
+    def slot(self, account_id):
+        with self._lock:
+            return self._slots.setdefault(account_id, _Pooled())
+
+    def drop(self, account_id):
+        slot = self.slot(account_id)
+        with slot.lock:
+            self._close(slot)
+
+    @staticmethod
+    def _close(slot):
+        if slot.conn is not None:
+            try:
+                slot.conn.logout()
+            except Exception:
+                pass
+        slot.conn = None
+        slot.selected = None
+
+    def _reaper(self):
+        while True:
+            time.sleep(60)
+            now = time.time()
+            for slot in list(self._slots.values()):
+                if slot.conn is not None and now - slot.last_used > self.IDLE_SECONDS:
+                    if slot.lock.acquire(blocking=False):
+                        try:
+                            self._close(slot)
+                        finally:
+                            slot.lock.release()
+
+
+pool = Pool()
+
+
+class ImapBackend:
+    protocol = "imap"
+
+    def __init__(self, account):
+        self.account = account
+        self.slot = pool.slot(account.id)
+
+    # -- plumbing --
+    def _ensure(self):
+        s = self.slot
+        if s.conn is None:
+            s.conn = connect(self.account.incoming, self.account.username, self.account.password,
+                             self.account.tls_verify)
+            s.conn._encoding = "utf-8"
+            s.selected = None
+            try:
+                typ, data = s.conn.capability()
+                s.caps = set(data[0].decode().upper().split()) if typ == "OK" else set()
+            except Exception:
+                s.caps = set()
+        elif time.time() - s.last_used > 60:
+            s.conn.noop()
+        return s.conn
+
+    def run(self, fn):
+        with self.slot.lock:
+            for attempt in (1, 2):
+                try:
+                    conn = self._ensure()
+                    result = fn(conn)
+                    self.slot.last_used = time.time()
+                    return result
+                except NET_ERRORS as exc:
+                    log.info("IMAP connection for account %s dropped (%s), reconnecting", self.account.id, exc)
+                    Pool._close(self.slot)
+                    if attempt == 2:
+                        raise MailError(f"Lost connection to the mail server: {exc}") from exc
+                except imaplib.IMAP4.error as exc:
+                    raise MailError(str(exc)) from exc
+
+    def _select(self, conn, folder, force=False):
+        if force or self.slot.selected != folder:
+            typ, data = conn.select(quote(folder))
+            if typ != "OK":
+                self.slot.selected = None
+                raise MailError(f"Can't open folder {utf7_decode(folder)}")
+            self.slot.selected = folder
+            typ, val = conn.response("UIDVALIDITY")
+            uidvalidity = int(val[0]) if val and val[0] else None
+            self._check_uidvalidity(folder, uidvalidity)
+
+    def _check_uidvalidity(self, folder, uidvalidity):
+        from .. import db
+
+        if uidvalidity is None:
+            return
+        row = db.one("SELECT uidvalidity FROM folder_state WHERE account_id=? AND folder=?",
+                     (self.account.id, folder))
+        if row and row["uidvalidity"] != uidvalidity:
+            cache.forget(self.account.id, folder)
+        if not row or row["uidvalidity"] != uidvalidity:
+            db.run("INSERT INTO folder_state(account_id, folder, uidvalidity) VALUES(?,?,?) "
+                   "ON CONFLICT(account_id, folder) DO UPDATE SET uidvalidity=excluded.uidvalidity",
+                   (self.account.id, folder, uidvalidity))
+
+    # -- folders --
+    def folders(self):
+        def work(conn):
+            typ, data = conn.list()
+            if typ != "OK":
+                raise MailError("Can't list folders")
+            folders = []
+            items = list(data or [])
+            i = 0
+            while i < len(items):
+                item = items[i]
+                if isinstance(item, tuple):
+                    line, name = item[0].decode("utf-8", "replace"), item[1].decode("utf-8", "replace")
+                    m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) ', line)
+                elif item is None:
+                    i += 1
+                    continue
+                else:
+                    line = item.decode("utf-8", "replace")
+                    m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) (?P<name>.+)$', line)
+                    name = m.group("name") if m else None
+                i += 1
+                if not m or name is None:
+                    continue
+                name = name.strip()
+                if name.startswith('"') and name.endswith('"'):
+                    name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+                flags = m.group("flags").split()
+                delim = m.group("delim").strip('"') if m.group("delim") != "NIL" else ""
+                lower_flags = {f.lower() for f in flags}
+                if "\\noselect" in lower_flags or "\\nonexistent" in lower_flags:
+                    continue
+                decoded = utf7_decode(name)
+                parts = decoded.split(delim) if delim else [decoded]
+                folders.append({
+                    "id": name,
+                    "name": parts[-1],
+                    "path": decoded,
+                    "depth": len(parts) - 1,
+                    "role": self._role(name, decoded, lower_flags),
+                    "special_flags": flags,
+                })
+            # Only the first folder found gets a role, so there's one Sent, one Trash...
+            seen_roles = set()
+            for f in sorted(folders, key=lambda f: "\\" not in " ".join(f["special_flags"])):
+                if f["role"] in seen_roles:
+                    f["role"] = None
+                elif f["role"]:
+                    seen_roles.add(f["role"])
+            for f in folders:
+                f["unread"], f["total"] = self._status(conn, f["id"])
+                del f["special_flags"]
+            folders.sort(key=lambda f: (ROLE_ORDER.get(f["role"], 4), f["path"].lower()))
+            return folders
+
+        return self.run(work)
+
+    @staticmethod
+    def _role(raw, decoded, flags):
+        if raw.upper() == "INBOX":
+            return "inbox"
+        for role in ("drafts", "sent", "trash", "junk", "archive"):
+            if f"\\{role}" in flags:
+                return role
+        if "\\all" in flags:
+            return "archive"
+        leaf = re.split(r"[./]", decoded)[-1].lower()
+        for role, names in ROLE_NAMES.items():
+            if leaf in names:
+                return role
+        return None
+
+    @staticmethod
+    def _status(conn, folder):
+        try:
+            typ, data = conn.status(quote(folder), "(MESSAGES UNSEEN)")
+            if typ == "OK" and data and data[0]:
+                text = data[0].decode() if isinstance(data[0], bytes) else str(data[0])
+                total = re.search(r"MESSAGES (\d+)", text)
+                unseen = re.search(r"UNSEEN (\d+)", text)
+                return int(unseen.group(1)) if unseen else 0, int(total.group(1)) if total else 0
+        except imaplib.IMAP4.error:
+            pass
+        return 0, 0
+
+    def role_folder(self, role, create_name=None):
+        for f in self.folders():
+            if f["role"] == role:
+                return f["id"]
+        if create_name:
+            self.create_folder(create_name)
+            return utf7_encode(create_name)
+        return None
+
+    def create_folder(self, name):
+        def work(conn):
+            typ, data = conn.create(quote(utf7_encode(name)))
+            if typ != "OK":
+                raise MailError(f"Can't create folder: {data}")
+            conn.subscribe(quote(utf7_encode(name)))
+        self.run(work)
+
+    # -- listing and search --
+    def _search(self, conn, criteria):
+        """UID SEARCH; non-ASCII terms are sent as UTF-8 (Dovecot and most servers accept
+        that with CHARSET UTF-8). Returns None if the server rejects the search."""
+        ascii_only = all(c.isascii() for c in criteria)
+        saved = conn._encoding
+        try:
+            if not ascii_only:
+                conn._encoding = "utf-8"
+            try:
+                typ, data = conn.uid("SEARCH", "CHARSET", "UTF-8", *criteria)
+            except imaplib.IMAP4.error:
+                if not ascii_only:
+                    return None
+                typ, data = conn.uid("SEARCH", *criteria)
+        except imaplib.IMAP4.error:
+            return None
+        finally:
+            conn._encoding = saved
+        if typ != "OK":
+            return None
+        return [int(x) for x in (data[0] or b"").split()]
+
+    def _all_uids(self, conn):
+        uids = self._search(conn, ["ALL"])
+        if uids is None:
+            raise MailError("Search failed")
+        return uids
+
+    def list(self, folder, offset=0, limit=50, q="", fulltext=None):
+        tree = query.parse(q)
+
+        def work(conn):
+            self._select(conn, folder, force=True)
+            if tree is None:
+                uids = self._all_uids(conn)
+            else:
+                server_part, local_parts = query.split_and(tree)
+                everything = set(self._all_uids(conn))
+                found = self._search(conn, query.imap_criteria(server_part)) if server_part else None
+                uids = set(found) if found is not None else (everything if server_part is None else set())
+                if server_part is not None:
+                    # Servers differ (whole-address FROM, encoded headers); the local
+                    # cache adds matches for messages we've already seen.
+                    uids |= _cache_matches(self.account, folder, server_part, fulltext) & everything
+                for part in local_parts:
+                    uids &= _cache_matches(self.account, folder, part, fulltext)
+                uids = list(uids)
+            uids.sort(reverse=True)
+            if tree is None:
+                stale = cache.cached_uids(self.account.id, folder) - set(uids)
+                if stale:
+                    cache.forget(self.account.id, folder, stale)
+            page = uids[offset:offset + limit]
+            self._refresh(conn, folder, page)
+            rows = cache.get(self.account.id, folder, page)
+            items = [cache.row_to_item(rows[u], self.account.id) for u in page if u in rows]
+            return {"total": len(uids), "items": items}
+
+        return self.run(work)
+
+    def _refresh(self, conn, folder, uids):
+        if not uids:
+            return
+        known = cache.get(self.account.id, folder, uids)
+        # rows cached before threading existed get their headers fetched once more
+        missing = [u for u in uids if u not in known or not known[u]["thread"]]
+        # Flags for everything on the page, headers only for what we haven't seen.
+        if known:
+            typ, data = conn.uid("FETCH", _uidset(known.keys()), "(UID FLAGS)")
+            for rec in parse_fetch(data):
+                if rec["uid"] in known:
+                    cache.set_flags(self.account.id, folder, rec["uid"], rec["flags"])
+        if missing:
+            typ, data = conn.uid(
+                "FETCH", _uidset(missing),
+                f"(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])",
+            )
+            for rec in parse_fetch(data):
+                summary = summary_from_headers(rec["lits"][0] if rec["lits"] else b"")
+                if not summary["date"]:
+                    summary["date"] = _internaldate_epoch(rec["internaldate"])
+                cache.upsert(self.account.id, folder, rec["uid"], summary, rec["flags"], rec["size"])
+
+    # -- messages --
+    def fetch_raw(self, folder, uid):
+        def work(conn):
+            self._select(conn, folder)
+            typ, data = conn.uid("FETCH", str(int(uid)), "(UID FLAGS BODY.PEEK[])")
+            recs = parse_fetch(data)
+            if not recs or not recs[0]["lits"]:
+                raise MailError("Message not found (it may have been moved or deleted)")
+            if not cache.get(self.account.id, folder, [uid]):
+                self._refresh(conn, folder, [uid])
+            return recs[0]["lits"][0], recs[0]["flags"]
+
+        return self.run(work)
+
+    def set_flags(self, folder, uids, add=(), remove=()):
+        def work(conn):
+            self._select(conn, folder)
+            if add:
+                conn.uid("STORE", _uidset(uids), "+FLAGS.SILENT", "(" + " ".join(add) + ")")
+            if remove:
+                conn.uid("STORE", _uidset(uids), "-FLAGS.SILENT", "(" + " ".join(remove) + ")")
+            rows = cache.get(self.account.id, folder, uids)
+            for uid, row in rows.items():
+                flags = (set((row["flags"] or "").split()) | set(add)) - set(remove)
+                cache.set_flags(self.account.id, folder, uid, flags)
+
+        self.run(work)
+
+    def move(self, folder, uids, dest):
+        if folder == dest:
+            return
+
+        def work(conn):
+            self._select(conn, folder)
+            uidset = _uidset(uids)
+            if "MOVE" in self.slot.caps:
+                typ, data = conn.uid("MOVE", uidset, quote(dest))
+            else:
+                typ, data = conn.uid("COPY", uidset, quote(dest))
+                if typ == "OK":
+                    conn.uid("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)")
+                    if "UIDPLUS" in self.slot.caps:
+                        conn.uid("EXPUNGE", uidset)
+                    else:
+                        conn.expunge()
+            if typ != "OK":
+                raise MailError(f"Move failed: {data}")
+            cache.forget(self.account.id, folder, uids)
+
+        self.run(work)
+
+    def delete(self, folder, uids, trash=None):
+        trash = trash or self.role_folder("trash", create_name="Trash")
+        if trash and folder != trash:
+            return self.move(folder, uids, trash)
+
+        def work(conn):
+            self._select(conn, folder)
+            conn.uid("STORE", _uidset(uids), "+FLAGS.SILENT", "(\\Deleted)")
+            if "UIDPLUS" in self.slot.caps:
+                conn.uid("EXPUNGE", _uidset(uids))
+            else:
+                conn.expunge()
+            cache.forget(self.account.id, folder, uids)
+
+        self.run(work)
+
+    def empty(self, folder):
+        """Delete every message in a folder for good. Returns how many were removed."""
+        def work(conn):
+            self._select(conn, folder, force=True)
+            typ, data = conn.uid("SEARCH", "ALL")
+            count = len((data[0] or b"").split()) if typ == "OK" and data else 0
+            if count:
+                conn.store("1:*", "+FLAGS.SILENT", "(\\Deleted)")
+                conn.expunge()
+            cache.forget(self.account.id, folder)
+            return count
+
+        return self.run(work)
+
+    def append(self, folder, raw: bytes, flags=("\\Seen",)):
+        def work(conn):
+            typ, data = conn.append(quote(folder), "(" + " ".join(flags) + ")",
+                                    imaplib.Time2Internaldate(time.time()), raw)
+            if typ != "OK":
+                raise MailError(f"Can't save to {utf7_decode(folder)}: {data}")
+            m = re.search(rb"APPENDUID \d+ (\d+)", data[0] or b"") if data else None
+            self.slot.selected = None if self.slot.selected == folder else self.slot.selected
+            return int(m.group(1)) if m else None
+
+        return self.run(work)
+
+
+def _cache_matches(account, folder, tree, fulltext=None):
+    from .. import db
+
+    where, params = query.sql_where(tree, user_id=account.user_id, fulltext=fulltext)
+    rows = db.q(f"SELECT m.uid FROM messages m WHERE m.account_id=? AND m.folder=? AND {where}",
+                (account.id, folder, *params))
+    return {r["uid"] for r in rows}
+
+
+def probe(server, verify=True):
+    """Admin connection test: connect, negotiate TLS, read capabilities. No login."""
+    started = time.time()
+    conn = open_connection(server, verify, timeout=10)
+    try:
+        typ, data = conn.capability()
+        caps = data[0].decode() if typ == "OK" and data else ""
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+    return {"ok": True, "ms": int((time.time() - started) * 1000), "capabilities": caps}

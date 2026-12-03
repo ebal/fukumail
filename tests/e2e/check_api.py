@@ -1,0 +1,185 @@
+"""End-to-end API checks against GreenMail. Run by scripts/test.sh (after seed.py)."""
+import http.cookiejar
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://halcyon:8780"
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+fails = []
+
+
+def call(method, path, body=None, expect=200, raw=False):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json", "X-Halcyon": "1"})
+    try:
+        with opener.open(req, timeout=60) as r:
+            status, text = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read()
+    if status != expect:
+        fails.append(f"{method} {path}: {status} {text[:200]!r}")
+        print("FAIL", method, path, status, text[:300])
+    if raw:
+        return text.decode("utf-8", "replace")
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def check(name, ok, detail=""):
+    print(("ok  " if ok else "FAIL") + " " + name + (f"  [{detail}]" if detail and not ok else ""))
+    if not ok:
+        fails.append(name + " " + str(detail))
+
+
+call("POST", "/api/login", {"email": "me@example.com", "password": "pw"})
+me = call("GET", "/api/me")
+acc = me["accounts"][0]["id"]
+check("plugins loaded", len(me["plugins"]) >= 13, [p["id"] for p in me["plugins"]])
+check("themes include dracula + nord", {"dracula", "nord", "solarized-dark"} <= {t["id"] for t in me["themes"]})
+check("themes sorted: light, dark first", [t["id"] for t in me["themes"][:2]] == ["light", "dark"], [t["id"] for t in me["themes"][:3]])
+
+folders = call("GET", "/api/folders")["accounts"][0]["folders"]
+inbox = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")
+check("inbox lists 10", inbox["total"] == 10, inbox["total"])
+items = {i["subject"]: i for i in inbox["items"]}
+check("thread keys", items["Lunch on Thursday?"]["thread"] == [i for i in inbox["items"] if i["subject"] == "Re: Lunch on Thursday?"][0]["thread"])
+
+
+def q(query, folder="INBOX"):
+    from urllib.parse import quote
+    return call("GET", f"/api/messages?account={acc}&folder={folder}&q={quote(query)}")
+
+
+r = q("from:ada OR from:grace")
+check("OR search", {i["subject"] for i in r["items"]} == {"Notes on the Analytical Engine", "Report attached"}, [i["subject"] for i in r["items"]])
+r = q("from:alan -subject:Re")
+check("negation", [i["subject"] for i in r["items"]] == ["Lunch on Thursday?"], [i["subject"] for i in r["items"]])
+r = q("(from:linus | from:hedy) newer_than:1d")
+check("group + newer_than", [i["subject"] for i in r["items"]] == ["Frequency hopping"], [i["subject"] for i in r["items"]])
+r = q("has:attachment larger:100")
+check("has + larger", [i["subject"] for i in r["items"]] == ["Report attached"], [i["subject"] for i in r["items"]])
+r = q("καλημέρα")
+check("greek word", r["total"] == 1, r["total"])
+
+# --- conversations
+alan = [i for i in inbox["items"] if i["from"]["email"] == "alan@example.net"]
+t = call("GET", f"/api/plugins/conversations/thread?account={acc}&folder=INBOX&uid={alan[0]['uid']}")
+check("conversation has 3", len(t["messages"]) == 3, len(t["messages"]))
+
+# --- trackers, unsubscribe, headers
+news = items["Autumn sale 🍂 — 30% off"]
+m = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={news['uid']}")
+check("tracker count 2", m["plugins"]["tracker-blocker"]["count"] == 2, m["plugins"].get("tracker-blocker"))
+check("unsubscribe offered", m["plugins"]["list-unsubscribe"]["one_click"] is True, m["plugins"].get("list-unsubscribe"))
+check("headers present", any(k == "List-Unsubscribe-Post" for k, _ in m["plugins"]["headers-view"]["headers"]))
+st = m["plugins"]["sender-trust"]
+check("trust score low", st["auth_score"] is not None and st["auth_score"] < 35 and st["auth_level"] == "e", st)
+body = call("GET", f"/api/message/body?account={acc}&folder=INBOX&uid={news['uid']}&images=1", raw=True)
+check("pixel removed", "list-manage" not in body and "sendgrid" not in body)
+check("utm removed", "utm_source" not in body and "id=7" in body, body[body.find("href"):body.find("href") + 80])
+check("real image kept", "picsum.photos" in body)
+ada = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={items['Notes on the Analytical Engine']['uid']}")
+check("trust score 100", ada["plugins"]["sender-trust"]["auth_score"] == 100, ada["plugins"]["sender-trust"])
+u = call("POST", "/api/plugins/list-unsubscribe/unsubscribe", {"account": acc, "folder": "INBOX", "uid": news["uid"]}, expect=400)
+check("unsubscribe refuses non-public host", "public https" in str(u), u)
+
+# --- folder actions: archive into a chosen folder, junk keywords, permanent delete
+call("POST", "/api/folders", {"account": acc, "name": "Archive/2026"})
+folders = call("GET", "/api/folders")["accounts"][0]["folders"]
+arch = next(f["id"] for f in folders if f["path"] == "Archive/2026" or f["id"].endswith("2026"))
+call("PUT", "/api/me/prefs", {"folder_actions": {str(acc): {"archive": arch, "delete": "permanent"}}})
+res = call("POST", "/api/messages/archive", {"account": acc, "folder": "INBOX", "uids": [items["No Message-ID here"]["uid"]]})
+check("archive to chosen folder", res.get("folder") == arch, res)
+res = call("POST", "/api/messages/junk", {"account": acc, "folder": "INBOX", "uids": [news["uid"]]})
+junk = res.get("folder")
+check("junk moves", bool(junk), res)
+jl = call("GET", f"/api/messages?account={acc}&folder={junk}")
+check("junk keyword set", any("$Junk" in i["flags"] for i in jl["items"]), [i["flags"] for i in jl["items"]])
+res = call("POST", "/api/messages/notjunk", {"account": acc, "folder": junk, "uids": [jl["items"][0]["uid"]]})
+check("not junk back to inbox", res.get("folder") == "INBOX", res)
+greek = items["Ελληνικά: καλημέρα"]
+res = call("POST", "/api/messages/delete", {"account": acc, "folder": "INBOX", "uids": [greek["uid"]]})
+check("permanent delete per setting", res.get("permanent") is True, res)
+call("PUT", "/api/me/prefs", {"folder_actions": {str(acc): {"archive": arch}}})
+res = call("POST", "/api/messages/delete", {"account": acc, "folder": "INBOX", "uids": [items["Frequency hopping"]["uid"]]})
+check("delete to trash by default", res.get("permanent") is False and res.get("folder"), res)
+trash = res.get("folder")
+call("POST", "/api/folders/empty", {"account": acc, "folder": "INBOX"}, expect=400)
+res = call("POST", "/api/folders/empty", {"account": acc, "folder": trash})
+check("empty trash", res.get("deleted", 0) >= 1 and res.get("role") == "trash", res)
+from urllib.parse import quote  # noqa: E402
+r = call("GET", f"/api/messages?account={acc}&folder={quote(trash)}")
+check("trash is empty after", r["total"] == 0, r["total"])
+
+# --- identities
+call("PUT", "/api/me/prefs", {"identities": [
+    {"id": "a", "name": "Me", "email": "me@example.com", "default": True, "signature": "s1"},
+    {"id": "b", "name": "Hello desk", "email": "hello@example.com", "reply_to": "desk@example.com", "signature": "s2"}],
+    "signatures": [{"id": "s1", "name": "Personal", "text": "Me"}, {"id": "s2", "name": "Work", "text": "The desk"}]})
+boundary = "X"
+payload = {"account": acc, "identity": "b", "to": ["ada@example.org"], "subject": "From the alias", "text": "hi\n\n-- \nThe desk"}
+form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(payload)}\r\n--{boundary}--\r\n").encode()
+req = urllib.request.Request(BASE + "/api/send", data=form, method="POST",
+                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+with opener.open(req, timeout=60) as r:
+    sent = json.loads(r.read())
+check("send as alias", sent.get("ok"), sent)
+sentf = next(f["id"] for f in call("GET", "/api/folders")["accounts"][0]["folders"] if f["role"] == "sent")
+sl = call("GET", f"/api/messages?account={acc}&folder={sentf}")
+src = call("GET", f"/api/message/source?account={acc}&folder={sentf}&uid={sl['items'][0]['uid']}", raw=True)
+check("From is alias", "From: Hello desk <hello@example.com>" in src and "Reply-To: desk@example.com" in src, src[:300])
+call("PUT", "/api/me/prefs", {"identities": [{"id": "x", "email": "boss@evil.example"}]})
+payload["identity"] = "x"
+form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(payload)}\r\n--{boundary}--\r\n").encode()
+req = urllib.request.Request(BASE + "/api/send", data=form, method="POST",
+                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+try:
+    opener.open(req, timeout=60)
+    check("domain policy", True)  # allowed: no allowed_domains in test config
+except urllib.error.HTTPError as e:
+    check("domain policy", e.code == 403, e.code)
+
+# --- local index + stats
+call("POST", "/api/plugins/local-index/run", {})
+for _ in range(30):
+    s = call("GET", "/api/plugins/local-index/status")
+    if not s["running"] and s["indexed"] >= 5:
+        break
+    time.sleep(2)
+check("indexed", s["indexed"] >= 5, s)
+r = call("GET", "/api/messages?folder=__all__&q=zanzibarian")
+check("body search everywhere (index)", r["total"] >= 1, r["total"])
+r = call("GET", "/api/messages?folder=__all__&q=quarterly")
+check("attachment name search", r["total"] >= 1, r["total"])
+w = call("GET", "/api/plugins/mail-wrapped/stats?period=12m&tz=-120")
+check("wrapped stats", w["received"] >= 5 and len(w["months"]) == 12 and w["top_senders"], {k: w[k] for k in ("received", "sent", "senders")})
+check("wrapped months end now", w["months"][-1]["month"] == time.strftime("%Y-%m"), w["months"][-1])
+r = call("GET", "/api/messages?folder=__unified:sent")
+check("unified sent", r["total"] >= 1, r)
+
+# --- MCP
+tok = call("POST", "/api/tokens", {"name": "t"})["token"]
+
+
+def mcp(method, params=None):
+    req = urllib.request.Request(BASE + "/mcp", data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}",
+                                                         "Accept": "application/json, text/event-stream"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())
+
+
+names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
+check("mcp tools", {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain"} <= names, sorted(names))
+res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
+check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)
+
+print("\n" + ("ALL GOOD" if not fails else f"{len(fails)} FAILED"))
+sys.exit(1 if fails else 0)

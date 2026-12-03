@@ -1,0 +1,379 @@
+"""MIME parsing, HTML sanitising and HTML <-> text conversion."""
+import html as htmllib
+import re
+from email import policy
+from email.header import decode_header, make_header
+from email.parser import BytesHeaderParser, BytesParser
+from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from html.parser import HTMLParser
+
+import nh3
+
+# --- headers --------------------------------------------------------------------
+
+def decode_hdr(value) -> str:
+    if value is None:
+        return ""
+    value = str(value)
+    try:
+        return str(make_header(decode_header(value)))
+    except Exception:
+        return value
+
+
+def addresses(value):
+    if not value:
+        return []
+    out = []
+    for name, addr in getaddresses([decode_hdr(value)]):
+        if addr:
+            out.append({"name": name.strip(), "email": addr.strip()})
+    return out
+
+
+def first_address(value):
+    found = addresses(value)
+    if found:
+        return found[0]
+    name, addr = parseaddr(decode_hdr(value))
+    return {"name": name, "email": addr}
+
+
+def parse_date(value) -> int:
+    if not value:
+        return 0
+    try:
+        return int(parsedate_to_datetime(str(value)).timestamp())
+    except Exception:
+        return 0
+
+
+def summary_from_headers(raw_headers: bytes) -> dict:
+    """Summary fields for the message list, from just the header block."""
+    msg = BytesHeaderParser(policy=policy.compat32).parsebytes(raw_headers)
+    frm = first_address(msg.get("From"))
+    ctype = (msg.get("Content-Type") or "").lower()
+    return {
+        "msgid": (msg.get("Message-ID") or "").strip(),
+        "subject": decode_hdr(msg.get("Subject")).strip(),
+        "from_name": frm["name"],
+        "from_addr": frm["email"],
+        "to": addresses(msg.get("To")) + addresses(msg.get("Cc")),
+        "date": parse_date(msg.get("Date")),
+        "has_attachments": "multipart/mixed" in ctype,
+        "thread": thread_key(msg.get("Message-ID"), msg.get("In-Reply-To"), msg.get("References")),
+    }
+
+
+_MSGID = re.compile(r"<[^<>\s]+>")
+
+
+def thread_key(msgid, in_reply_to=None, references=None):
+    """The conversation a message belongs to: the first Message-ID in References (the
+    thread root), else In-Reply-To, else its own id."""
+    for value in (references, in_reply_to, msgid):
+        found = _MSGID.findall(str(value or ""))
+        if found:
+            return found[0]
+    return ""
+
+
+# --- body -----------------------------------------------------------------------
+
+def _content(part) -> str:
+    try:
+        return part.get_content()
+    except Exception:
+        payload = part.get_payload(decode=True) or b""
+        charset = part.get_content_charset() or "utf-8"
+        try:
+            return payload.decode(charset, errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
+
+
+def leaf_parts(msg):
+    """Leaf MIME parts in a stable order. A forwarded message (message/rfc822)
+    counts as one leaf, so it shows up as an attachment."""
+    out = []
+
+    def walk(part, top=False):
+        ctype = part.get_content_type()
+        if ctype == "message/rfc822" and not top:
+            out.append(part)
+        elif part.is_multipart():
+            for sub in part.get_payload():
+                walk(sub)
+        else:
+            out.append(part)
+
+    walk(msg, top=True)
+    return out
+
+
+def part_bytes(part) -> bytes:
+    if part.get_content_type() == "message/rfc822":
+        inner = part.get_payload()
+        if isinstance(inner, list) and inner:
+            return inner[0].as_bytes()
+    return part.get_payload(decode=True) or b""
+
+
+def parse_message(raw: bytes) -> dict:
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    text = html = None
+    attachments = []
+    for idx, part in enumerate(leaf_parts(msg)):
+        ctype = part.get_content_type()
+        disp = part.get_content_disposition()
+        try:
+            fname = part.get_filename()
+        except Exception:
+            fname = None
+        if ctype == "text/plain" and disp != "attachment" and not fname and text is None:
+            text = _content(part)
+            continue
+        if ctype == "text/html" and disp != "attachment" and not fname and html is None:
+            html = _content(part)
+            continue
+        cid = (part.get("Content-ID") or "").strip().strip("<>")
+        data = part_bytes(part)
+        attachments.append({
+            "part": idx,
+            "filename": decode_hdr(fname) if fname else _default_name(ctype, idx),
+            "content_type": ctype,
+            "size": len(data),
+            "cid": cid,
+            "inline": bool(cid) and disp != "attachment",
+        })
+
+    if text:
+        text = text.replace("\r\n", "\n")
+    derived = False
+    if text is None and html is not None:
+        text = html_to_text(html)
+        derived = True
+
+    frm = first_address(msg.get("From"))
+    dkim = []
+    for sig in msg.get_all("DKIM-Signature") or []:
+        tags = dict(re.findall(r"\b([a-z]+)=([^;\s]+)", str(sig)))
+        if tags.get("d"):
+            dkim.append({"d": tags.get("d", "").lower(), "s": tags.get("s", "")})
+
+    return {
+        "msgid": (msg.get("Message-ID") or "").strip(),
+        "subject": decode_hdr(msg.get("Subject")).strip(),
+        "from": frm,
+        "to": addresses(msg.get("To")),
+        "cc": addresses(msg.get("Cc")),
+        "reply_to": addresses(msg.get("Reply-To")),
+        "date": parse_date(msg.get("Date")),
+        "in_reply_to": (msg.get("In-Reply-To") or "").strip(),
+        "references": " ".join(str(msg.get("References") or "").split()),
+        "list_unsubscribe": decode_hdr(msg.get("List-Unsubscribe")),
+        "auth_results": [str(v) for v in (msg.get_all("Authentication-Results") or [])],
+        "received_spf": [str(v) for v in (msg.get_all("Received-SPF") or [])],
+        "dkim_signatures": dkim,
+        "text": text or "",
+        "text_derived": derived,
+        "html": html,
+        "attachments": attachments,
+        # every header, decoded, for plugins (not sent to the browser by default)
+        "headers": [(k, decode_hdr(v)) for k, v in list(msg.items())[:300]],
+    }
+
+
+def _default_name(ctype, idx):
+    ext = {"message/rfc822": "eml", "text/calendar": "ics", "image/png": "png", "image/jpeg": "jpg",
+           "application/pdf": "pdf"}.get(ctype, "bin")
+    return f"part-{idx}.{ext}"
+
+
+def get_part(raw: bytes, index: int):
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    parts = leaf_parts(msg)
+    if index < 0 or index >= len(parts):
+        return None
+    part = parts[index]
+    try:
+        fname = part.get_filename()
+    except Exception:
+        fname = None
+    ctype = part.get_content_type()
+    return {
+        "filename": decode_hdr(fname) if fname else _default_name(ctype, index),
+        "content_type": ctype,
+        "data": part_bytes(part),
+    }
+
+
+def snippet(text: str, length=180) -> str:
+    lines = [ln for ln in (text or "").splitlines() if not ln.lstrip().startswith(">")]
+    flat = re.sub(r"\s+", " ", " ".join(lines)).strip()
+    return flat[:length]
+
+
+# --- HTML sanitising ------------------------------------------------------------
+
+_TAGS = set(nh3.ALLOWED_TAGS) | {
+    "style", "font", "center", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption",
+    "col", "colgroup", "img", "span", "div", "u", "s", "strike", "hr", "br", "small", "big", "sup",
+    "sub", "section", "header", "footer", "article", "main", "figure", "figcaption", "picture",
+    "source", "blockquote", "pre", "code", "address",
+}
+_TAGS -= {"script", "iframe", "object", "embed", "form", "input", "button", "textarea", "select"}
+
+_GENERIC = {"style", "class", "id", "align", "valign", "width", "height", "bgcolor", "color", "dir",
+            "lang", "title", "border", "cellpadding", "cellspacing", "role", "face", "size"}
+_ATTRS = {
+    "*": _GENERIC,
+    "a": {"href", "name"},
+    "img": {"src", "alt", "srcset"},
+    "td": {"colspan", "rowspan", "background", "nowrap"},
+    "th": {"colspan", "rowspan", "background", "nowrap"},
+    "table": {"background", "summary"},
+    "col": {"span"},
+    "colgroup": {"span"},
+    "source": {"srcset", "media", "type"},
+    "ol": {"start", "type"},
+    "blockquote": {"cite", "type"},
+}
+_CLEAN_CONTENT = {"script", "noscript", "title", "head", "template", "svg", "math"}
+
+_REMOTE_RE = re.compile(
+    r"""(?:\b(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?//)|(?:url\(\s*["']?\s*(?:https?:)?//)""",
+    re.I,
+)
+
+
+def has_remote_content(html: str) -> bool:
+    return bool(html) and bool(_REMOTE_RE.search(html))
+
+
+def sanitize_html(html: str, cid_url=None) -> str:
+    clean = nh3.clean(
+        html or "",
+        tags=_TAGS,
+        clean_content_tags=_CLEAN_CONTENT,
+        attributes=_ATTRS,
+        url_schemes={"http", "https", "mailto", "cid", "data", "tel"},
+        link_rel="noopener noreferrer nofollow",
+        strip_comments=True,
+    )
+    if cid_url:
+        clean = re.sub(
+            r"""cid:([^"'\s)>]+)""",
+            lambda m: cid_url(htmllib.unescape(m.group(1))),
+            clean,
+        )
+    return clean
+
+
+EMAIL_FRAME = """<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_blank">
+<style>
+html,body{{margin:0;padding:0;background:#fff;}}
+body{{padding:20px 24px;font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+color:#2b2b33;word-wrap:break-word;overflow-wrap:anywhere;}}
+img{{max-width:100%;height:auto;}}
+table{{max-width:100%;}}
+pre{{white-space:pre-wrap;}}
+blockquote{{margin:0 0 0 .4em;padding-left:1em;border-left:3px solid #e4e0f2;color:#5c5a6b;}}
+a{{color:#5b4bb7;}}
+</style></head><body>{body}</body></html>"""
+
+
+# --- HTML -> text ---------------------------------------------------------------
+
+class _TextExtractor(HTMLParser):
+    BLOCK = {"p", "div", "section", "article", "header", "footer", "table", "tr", "ul", "ol",
+             "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "hr", "center", "address"}
+    SKIP = {"style", "script", "head", "title", "noscript", "template", "svg"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self.skip = 0
+        self.href = None
+        self.link_text = []
+        self.pre = 0
+        self.quote = 0
+
+    def _nl(self, n=1):
+        joined = "".join(self.out[-3:])
+        have = len(joined) - len(joined.rstrip("\n"))
+        if self.out and have < n:
+            self.out.append("\n" * (n - have))
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+            return
+        a = dict(attrs)
+        if tag == "br":
+            self.out.append("\n")
+        elif tag == "li":
+            self._nl()
+            self.out.append("• ")
+        elif tag in ("td", "th"):
+            self.out.append("  ")
+        elif tag in self.BLOCK:
+            self._nl(2 if tag in ("p", "h1", "h2", "h3", "table", "blockquote") else 1)
+            if tag == "hr":
+                self.out.append("—" * 20 + "\n")
+        if tag == "pre":
+            self.pre += 1
+        if tag == "blockquote":
+            self.quote += 1
+        if tag == "a":
+            self.href = a.get("href")
+            self.link_text = []
+        if tag == "img" and a.get("alt"):
+            self.out.append(f"[{a['alt']}]")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+            return
+        if tag == "a" and self.href:
+            label = "".join(self.link_text).strip()
+            href = self.href
+            if href.startswith(("http", "mailto:")) and href.replace("mailto:", "") != label:
+                self.out.append(f" <{href}>")
+            self.href = None
+        if tag == "pre":
+            self.pre = max(0, self.pre - 1)
+        if tag == "blockquote":
+            self.quote = max(0, self.quote - 1)
+        if tag in self.BLOCK or tag == "li":
+            self._nl(2 if tag in ("p", "h1", "h2", "h3", "table", "blockquote") else 1)
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        if not self.pre:
+            data = re.sub(r"\s+", " ", data)
+        if self.quote:
+            data = data.replace("\n", "\n> ")
+            if not self.out or self.out[-1].endswith("\n"):
+                data = "> " + data.lstrip()
+        if self.href is not None:
+            self.link_text.append(data)
+        self.out.append(data)
+
+
+def html_to_text(html: str) -> str:
+    parser = _TextExtractor()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:
+        return re.sub(r"<[^>]+>", " ", html or "")
+    text = "".join(parser.out)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n[ \t]+", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()

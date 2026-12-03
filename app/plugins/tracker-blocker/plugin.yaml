@@ -1,0 +1,19 @@
+id: tracker-blocker
+name: Tracker blocker
+description: >-
+  Removes tracking pixels (invisible images that tell the sender when and where you
+  opened a message) even when you allow images, strips click-tracking parameters such
+  as utm_* from links, and shows how many trackers were blocked and whose they were.
+version: 1.0.0
+author: Halcyon
+category: privacy
+enabled_by_default: true
+settings:
+  - key: clean_links
+    type: boolean
+    label: Remove tracking parameters (utm_*, fbclid, gclid, mc_eid, ...) from links
+    default: true
+  - key: extra_domains
+    type: list
+    label: Extra tracker domains to block (one per line)
+    default: []

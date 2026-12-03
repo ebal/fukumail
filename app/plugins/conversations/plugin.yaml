@@ -1,0 +1,18 @@
+id: conversations
+name: Conversations
+description: >-
+  Groups replies into one conversation in the list, and shows the earlier messages of a
+  conversation (from every folder, including Sent) above the one you're reading.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: group_by_default
+    type: boolean
+    label: Group conversations in the message list (people can change it for themselves)
+    default: true
+  - key: max_messages
+    type: number
+    label: Show at most this many earlier messages above the open one
+    default: 30

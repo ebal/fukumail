@@ -1,0 +1,12 @@
+id: mail-wrapped
+name: Mail Wrapped
+description: >-
+  Your year in mail, Wrapped-style: how much you received and sent, month by month, your
+  top senders and domains, the people you write to most, your busiest day and hour, and
+  a weekly rhythm heatmap. Built from the local index (turn on Fast local full-text
+  search for complete numbers).
+version: 1.0.0
+author: Halcyon
+category: fun
+enabled_by_default: true
+settings: []

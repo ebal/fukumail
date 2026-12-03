@@ -1,0 +1,359 @@
+// Settings dialog: appearance, reading, writing, offline, tags, API & agents.
+import { api } from './api.js';
+import { icon } from './icons.js';
+import { $, $$, esc, toast, shortDate } from './util.js';
+
+const TABS = [
+  { id: 'appearance', label: 'Appearance', icon: 'drop' },
+  { id: 'reading', label: 'Reading', icon: 'book' },
+  { id: 'actions', label: 'Folders & actions', icon: 'sliders' },
+  { id: 'writing', label: 'Writing', icon: 'pen' },
+  { id: 'offline', label: 'Offline', icon: 'cloud' },
+  { id: 'api', label: 'API & agents', icon: 'zap' },
+  { id: 'about', label: 'About', icon: 'info' },
+];
+
+const toggle = (key, checked) =>
+  `<label class="switch"><input type="checkbox" data-pref="${key}" ${checked ? 'checked' : ''}><span class="track"></span></label>`;
+
+const seg = (key, value, options) =>
+  `<div class="segmented" role="group">${options.map(([v, label]) =>
+    `<button type="button" data-pref="${key}" data-value="${v}" aria-pressed="${String(value) === String(v)}">${esc(label)}</button>`).join('')}</div>`;
+
+const setting = (title, hint, control) =>
+  `<div class="setting"><div class="text"><div>${esc(title)}</div>${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>${control}</div>`;
+
+function themeCard(t, current) {
+  return `<button class="theme-card" data-theme="${esc(t.id)}" aria-pressed="${t.id === current}">
+    <div class="preview" data-preview="${esc(t.url)}"><span></span><span></span></div>
+    <div class="name">${esc(t.name)}</div><div class="mode">${esc(t.mode)}${t.origin === 'user' ? ' · yours' : ''}</div></button>`;
+}
+
+/* Previews read each theme's tokens without applying the theme. */
+async function paintPreviews(root) {
+  for (const box of $$('[data-preview]', root)) {
+    try {
+      const css = await (await fetch(box.dataset.preview)).text();
+      const get = (name) => (css.match(new RegExp(`--${name}:\\s*([^;]+);`)) || [])[1];
+      const [a, b] = box.children;
+      a.style.background = get('sidebar') || '#eee';
+      b.style.background = `linear-gradient(${get('surface') || '#fff'} 0 35%, ${get('accent-soft') || '#ddd'} 35% 55%, ${get('surface') || '#fff'} 55%)`;
+      box.style.borderLeft = `6px solid ${get('accent') || '#999'}`;
+    } catch { /* ignore */ }
+  }
+}
+
+function render(app, tab, body) {
+  const p = app.prefs;
+  const me = app.state.me;
+  let html = `<button class="icon-btn close" data-close aria-label="Close">${icon('x')}</button>`;
+  if (tab === 'appearance') {
+    const cur = p.theme || me.app.default_theme || 'auto';
+    const all = me.themes || [];
+    const auto = { id: 'auto', name: 'Match system', mode: 'light + dark', url: '/static/themes/light.css' };
+    html += `<h3>Appearance</h3>
+      <div class="themes">${[auto, ...all.filter((t) => t.mode !== 'dark')].map((t) => themeCard(t, cur)).join('')}</div>
+      <h4>Dark</h4>
+      <div class="themes">${all.filter((t) => t.mode === 'dark').map((t) => themeCard(t, cur)).join('')}</div>
+      <h4>Text</h4>
+      ${setting('Text size', 'Also: the + and − buttons above a message', `<div class="row" style="min-width:14rem"><span class="faint">A</span><input type="range" min="0.85" max="1.6" step="0.05" value="${p.font_scale || 1}" data-pref="font_scale" class="grow" aria-label="Text size"><span style="font-size:1.3rem">A</span></div>`)}
+      ${setting('Message list', 'Compact hides previews and fits more on screen', seg('density', p.density || 'comfortable', [['comfortable', 'Comfortable'], ['compact', 'Compact']]))}
+      <p class="hint" style="margin-top:1.4rem">Make your own theme: copy <code>static/themes/light.css</code> into <code>data/themes/</code>, change the colours, and it appears here.</p>`;
+  } else if (tab === 'reading') {
+    html += `<h3>Reading</h3>
+      ${setting('Open messages as', 'Rich shows the sender\'s design; Text is calm and fast', seg('view_mode', p.view_mode || 'html', [['html', 'Rich'], ['text', 'Text']]))}
+      ${setting('Reading font', 'Used for plain-text messages and focus mode', seg('reading_font', p.reading_font || 'sans', [['sans', 'Sans'], ['serif', 'Serif']]))}
+      ${setting('Mark as read when opened', '', toggle('mark_read_open', p.mark_read !== 'never'))}`;
+  } else if (tab === 'actions') {
+    html += `<h3>Folders &amp; actions</h3>
+      <p class="muted">Choose what the Archive, Junk and Delete buttons do. “Automatic” uses the folder your mail server marks for it, and creates one if there isn't any.</p>
+      ${actionsHtml(app)}
+      <h4>After archiving or deleting</h4>
+      ${setting('Then show', '', seg('after_action', p.after_action || 'next', [['next', 'Next message'], ['previous', 'Previous'], ['list', 'The list']]))}
+      ${setting('Ask before deleting for good', 'Deleting in Trash, or with Shift held, skips the Trash folder', toggle('confirm_delete', p.confirm_delete !== false))}
+      <h4>Quick actions on hover</h4>
+      <p class="hint" style="margin:-.3rem 0 .6rem">Shown on a message in the list when you point at it. Right-click a message for every action.</p>
+      <div class="chips-select">${[['archive', 'Archive'], ['junk', 'Junk'], ['trash', 'Delete'], ['read', 'Read / unread'], ['flag', 'Flag']].map(([k, l]) =>
+        `<button type="button" class="filter" data-row-action="${k}" aria-pressed="${(p.row_actions || ['archive', 'trash', 'read', 'flag']).includes(k)}">${esc(l)}</button>`).join('')}</div>`;
+  } else if (tab === 'writing') {
+    html += `<h3>Writing</h3>
+      <div class="field"><label for="s-name">Your name</label><input id="s-name" class="input" data-pref-text="display_name" value="${esc(p.display_name || '')}" placeholder="How people see you"></div>
+      <h4>Send as</h4>
+      <p class="hint" style="margin:-.3rem 0 .6rem">Addresses you can pick in “From”. Replies use the address a message was sent to. Your mail server must allow sending as them (an alias).${me.app.identities?.enabled === false ? ' <strong>Your administrator turned extra addresses off.</strong>' : ''}${me.app.identities?.allowed_domains?.length ? ` Allowed domains: ${esc(me.app.identities.allowed_domains.join(', '))}.` : ''}</p>
+      <div class="list-rows" id="ident-list">${identRows(app)}</div>
+      <div class="row" style="margin-top:.6rem"><button class="btn btn-sm" data-ident-add>${icon('plus')}Add an address</button></div>
+      <h4>Signatures</h4>
+      <p class="hint" style="margin:-.3rem 0 .6rem">Pick one per address above, or switch while writing.</p>
+      <div id="sig-list">${sigRows(app)}</div>
+      <div class="row" style="margin-top:.6rem"><button class="btn btn-sm" data-sig-add>${icon('plus')}Add a signature</button></div>`;
+  } else if (tab === 'offline') {
+    const secure = window.isSecureContext;
+    html += `<h3>Offline</h3>
+      <p class="muted">Recently listed messages are saved on this device, so you can read them and write replies on a plane. Messages you send while offline wait in the Outbox and go out when you reconnect.</p>
+      ${secure ? '' : '<div class="banner">' + icon('lock') + '<span class="text">Offline mode needs HTTPS (or localhost). Ask your administrator to put Halcyon behind a TLS reverse proxy.</span></div>'}
+      ${setting('Messages to keep per folder', 'The newest ones in each folder you open', `<input type="number" class="input" style="width:6rem" min="0" max="500" step="10" data-pref-num="prefetch" value="${p.prefetch ?? me.app.offline?.prefetch_messages ?? 50}">`)}
+      ${setting('Saved data', '', '<button class="btn btn-sm" data-clear-cache>Clear saved data</button>')}`;
+  } else if (tab === 'api') {
+    const base = me.app.base_url || location.origin;
+    html += `<h3>API &amp; agents</h3>
+      <p class="muted">Let scripts and local AI agents read, search, tag and draft mail as you. Each token works like your password: keep it private, revoke it when done.</p>
+      ${me.app.api_enabled ? '' : '<div class="banner">The administrator turned the API off.</div>'}
+      <div class="row" style="margin:1rem 0"><input class="input grow" id="tok-name" placeholder="Token name, e.g. Claude on my laptop"><button class="btn btn-primary" data-new-token>${icon('key')}Create token</button></div>
+      <div id="tok-new"></div>
+      <div class="list-rows" id="tok-list"><div class="faint">Loading…</div></div>
+      <h4>Connect an AI agent (MCP)</h4>
+      ${me.app.mcp_enabled ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
+      <div class="code">claude mcp add --transport http ${esc(me.app.name.toLowerCase().replace(/\W+/g, '-'))} ${esc(base)}/mcp \\
+  --header "Authorization: Bearer YOUR_TOKEN"</div>
+      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft; sending is off unless your administrator allows it.</p>` : '<p class="muted">MCP is turned off by the administrator.</p>'}
+      <h4>REST API</h4>
+      <div class="code">curl -H "Authorization: Bearer YOUR_TOKEN" ${esc(base)}/api/messages?folder=INBOX&amp;limit=5</div>
+      <p class="hint" style="margin-top:.6rem">Every endpoint is described at <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a>.</p>`;
+  } else if (tab === 'about') {
+    html += `<h3>About</h3>
+      <p><strong>${esc(me.app.name)}</strong> <span class="faint">version ${esc(me.app.version)}</span></p>
+      <p class="muted">A calm, self-hosted webmail. Signed in as ${esc(me.user.email)}.</p>
+      <div class="list-rows">${(me.plugins || []).map((pl) => `<div>${icon('box')}<span class="grow">${esc(pl.name)}</span><span class="pill ok">on</span></div>`).join('') || '<div class="faint">No plugins enabled</div>'}</div>
+      <p class="hint" style="margin-top:.8rem">Plugins are switched on and configured by your administrator.</p>
+      <div class="row" style="margin-top:1.6rem"><button class="btn" data-logout>${icon('logout')}Sign out</button></div>`;
+  } else {
+    const custom = app.settingsTabs.find((t) => t.id === tab);
+    body.innerHTML = html;
+    if (custom) custom.render(body, app);
+    return;
+  }
+  body.innerHTML = html;
+  if (tab === 'appearance') paintPreviews(body);
+  if (tab === 'api') loadTokens(body);
+}
+
+/* ---- Folders & actions ---- */
+function folderSelect(acc, role, value) {
+  const opts = (acc.folders || []).filter((f) => f.role !== 'drafts' && f.role !== 'sent' && (role === 'trash' || f.role !== 'inbox'));
+  return `<select class="input select-sm" data-action-acc="${acc.id}" data-action-role="${role}" aria-label="${role} folder">
+    <option value="">Automatic${(() => { const f = (acc.folders || []).find((x) => x.role === role); return f ? ` (${esc(f.path)})` : ''; })()}</option>
+    ${opts.map((f) => `<option value="${esc(f.id)}"${f.id === value ? ' selected' : ''}>${esc(f.path)}</option>`).join('')}</select>`;
+}
+
+function actionsHtml(app) {
+  const all = app.prefs.folder_actions || {};
+  return app.state.accounts.map((acc) => {
+    const a = all[String(acc.id)] || {};
+    const multi = app.state.accounts.length > 1;
+    return `${multi ? `<h4>${esc(acc.email)}</h4>` : ''}
+      ${setting('Archive moves messages to', '', folderSelect(acc, 'archive', a.archive))}
+      ${setting('Junk moves messages to', 'Not junk moves them back to the Inbox', folderSelect(acc, 'junk', a.junk))}
+      ${setting('Teach the server’s spam filter', 'Marks messages $Junk / $NotJunk (Dovecot, rspamd and others learn from it)', `<label class="switch"><input type="checkbox" data-action-acc="${acc.id}" data-action-role="junk_keywords" ${a.junk_keywords !== false ? 'checked' : ''}><span class="track"></span></label>`)}
+      ${setting('Delete', '', `<div class="segmented" role="group">${[['trash', 'Move to Trash'], ['permanent', 'Delete for good']].map(([v, l]) =>
+        `<button type="button" data-action-acc="${acc.id}" data-action-role="delete" data-value="${v}" aria-pressed="${(a.delete || 'trash') === v}">${l}</button>`).join('')}</div>`)}
+      ${(a.delete || 'trash') === 'trash' ? setting('Trash folder', '', folderSelect(acc, 'trash', a.trash)) : ''}`;
+  }).join('') || '<p class="faint">No mail account yet.</p>';
+}
+
+function setAction(app, accId, role, value) {
+  const all = { ...(app.prefs.folder_actions || {}) };
+  const a = { ...(all[String(accId)] || {}) };
+  if (value === '' || value === undefined) delete a[role]; else a[role] = value;
+  all[String(accId)] = a;
+  app.setPref('folder_actions', all);
+}
+
+/* ---- Identities & signatures ---- */
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function identList(app) {
+  const p = app.prefs;
+  if (p.identities?.length) return p.identities;
+  return app.identities().map((i) => ({ ...i, id: i.id || uid() }));
+}
+
+function sigList(app) { return app.signatures().map((x) => ({ ...x })); }
+
+function identRows(app) {
+  const sigs = sigList(app);
+  return identList(app).map((i) => `<div class="ident-row" data-ident="${esc(i.id)}">
+    ${icon('user')}
+    <input class="input" data-ident-field="name" value="${esc(i.name || '')}" placeholder="Name" aria-label="Name">
+    <input class="input grow" data-ident-field="email" value="${esc(i.email || '')}" placeholder="you@example.com" aria-label="Email address">
+    <input class="input" data-ident-field="reply_to" value="${esc(i.reply_to || '')}" placeholder="Reply-To (optional)" aria-label="Reply-To">
+    <select class="input select-sm" data-ident-field="signature" aria-label="Signature"><option value="">No signature</option>${sigs.map((x) => `<option value="${esc(x.id)}"${x.id === i.signature ? ' selected' : ''}>${esc(x.name || 'Signature')}</option>`).join('')}</select>
+    <button class="btn btn-sm${i.default ? ' btn-primary' : ''}" data-ident-default="${esc(i.id)}" title="Use for new messages">${i.default ? 'Default' : 'Make default'}</button>
+    <button class="icon-btn danger" data-ident-del="${esc(i.id)}" aria-label="Remove">${icon('trash')}</button></div>`).join('');
+}
+
+function sigRows(app) {
+  const list = sigList(app);
+  if (!list.length) return '<p class="faint">No signatures yet.</p>';
+  return list.map((x) => `<div class="sig-row" data-sigid="${esc(x.id)}">
+    <div class="row"><input class="input" data-sig-field="name" value="${esc(x.name || '')}" placeholder="Name, e.g. Work" aria-label="Signature name">
+    <span class="grow"></span><button class="icon-btn danger" data-sig-del="${esc(x.id)}" aria-label="Remove signature">${icon('trash')}</button></div>
+    <textarea class="textarea" data-sig-field="text" placeholder="Your signature" aria-label="Signature text">${esc(x.text || '')}</textarea></div>`).join('');
+}
+
+function saveIdentities(app, body, mutate) {
+  const list = identList(app).map((i) => {
+    const row = body.querySelector(`[data-ident="${CSS.escape(i.id)}"]`);
+    if (!row) return i;
+    const v = (f) => row.querySelector(`[data-ident-field="${f}"]`)?.value ?? i[f];
+    return { ...i, name: v('name').trim(), email: v('email').trim(), reply_to: v('reply_to').trim(), signature: v('signature') };
+  });
+  const next = mutate ? mutate(list) : list;
+  if (next.length && !next.some((i) => i.default)) next[0].default = true;
+  app.setPref('identities', next);
+  return next;
+}
+
+function saveSignatures(app, body, mutate) {
+  const list = sigList(app).map((x) => {
+    const row = body.querySelector(`[data-sigid="${CSS.escape(x.id)}"]`);
+    if (!row) return x;
+    return { ...x, name: row.querySelector('[data-sig-field="name"]').value, text: row.querySelector('[data-sig-field="text"]').value };
+  });
+  const next = mutate ? mutate(list) : list;
+  app.setPref('signatures', next);
+  if (!next.length) app.setPref('signature', '');
+  return next;
+}
+
+async function loadTokens(body) {
+  const host = $('#tok-list', body);
+  try {
+    const { tokens } = await api('/api/tokens');
+    host.innerHTML = tokens.length ? tokens.map((t) => `<div>${icon('key')}<span class="grow">${esc(t.name)} <span class="faint">${esc(t.prefix)}…</span></span>
+      <span class="hint">${t.last_used ? 'used ' + shortDate(t.last_used) : 'never used'}</span>
+      <button class="btn btn-sm btn-danger" data-revoke="${t.id}">Revoke</button></div>`).join('') : '<div class="faint">No tokens yet</div>';
+  } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
+}
+
+export function openSettings(app, tab = 'appearance') {
+  let dlg = $('#settings');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'settings';
+    dlg.className = 'settings';
+    document.body.append(dlg);
+  }
+  const tabs = [...TABS.slice(0, -2), ...app.settingsTabs, ...TABS.slice(-2)];
+  dlg.innerHTML = `<div class="settings-wrap"><nav class="settings-nav"><h2>Settings</h2>
+    ${tabs.map((t) => `<button class="nav-item" data-tab="${esc(t.id)}">${icon(t.icon || 'box')}<span class="label">${esc(t.label)}</span></button>`).join('')}
+    </nav><div class="settings-body"></div></div>`;
+  const body = $('.settings-body', dlg);
+  const show = (id) => {
+    $$('[data-tab]', dlg).forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+    render(app, id, body);
+  };
+
+  dlg.onclick = async (e) => {
+    if (e.target === dlg) return dlg.close();
+    const t = e.target.closest('[data-tab]');
+    if (t) return show(t.dataset.tab);
+    if (e.target.closest('[data-close]')) return dlg.close();
+    const theme = e.target.closest('[data-theme]');
+    if (theme) {
+      app.setPref('theme', theme.dataset.theme);
+      const t = (app.state.me.themes || []).find((x) => x.id === theme.dataset.theme);
+      if (t) app.setPref(t.mode === 'dark' ? 'theme_dark' : 'theme_light', t.id);  // the light/dark toggle remembers it
+      $$('[data-theme]', dlg).forEach((b) => b.setAttribute('aria-pressed', b === theme));
+      return;
+    }
+    const actBtn = e.target.closest('button[data-action-role]');
+    if (actBtn) {
+      setAction(app, actBtn.dataset.actionAcc, actBtn.dataset.actionRole, actBtn.dataset.value === 'trash' ? '' : actBtn.dataset.value);
+      return render(app, 'actions', body);
+    }
+    const rowAct = e.target.closest('[data-row-action]');
+    if (rowAct) {
+      const cur = new Set(app.prefs.row_actions || ['archive', 'trash', 'read', 'flag']);
+      cur.has(rowAct.dataset.rowAction) ? cur.delete(rowAct.dataset.rowAction) : cur.add(rowAct.dataset.rowAction);
+      const order = ['archive', 'junk', 'trash', 'read', 'flag'];
+      app.setPref('row_actions', order.filter((k) => cur.has(k)));
+      rowAct.setAttribute('aria-pressed', cur.has(rowAct.dataset.rowAction));
+      app.renderList();
+      return;
+    }
+    if (e.target.closest('[data-ident-add]')) {
+      saveIdentities(app, body, (l) => [...l, { id: uid(), name: app.prefs.display_name || '', email: '', reply_to: '', signature: '', default: false }]);
+      $('#ident-list', body).innerHTML = identRows(app);
+      $$('#ident-list [data-ident-field="email"]', body).pop()?.focus();
+      return;
+    }
+    const idDel = e.target.closest('[data-ident-del]');
+    if (idDel) {
+      saveIdentities(app, body, (l) => l.filter((i) => i.id !== idDel.dataset.identDel));
+      $('#ident-list', body).innerHTML = identRows(app);
+      return;
+    }
+    const idDef = e.target.closest('[data-ident-default]');
+    if (idDef) {
+      saveIdentities(app, body, (l) => l.map((i) => ({ ...i, default: i.id === idDef.dataset.identDefault })));
+      $('#ident-list', body).innerHTML = identRows(app);
+      return;
+    }
+    if (e.target.closest('[data-sig-add]')) {
+      saveSignatures(app, body, (l) => [...l, { id: uid(), name: l.length ? '' : 'Signature', text: '' }]);
+      $('#sig-list', body).innerHTML = sigRows(app);
+      $('#ident-list', body).innerHTML = identRows(app);
+      $$('#sig-list textarea', body).pop()?.focus();
+      return;
+    }
+    const sgDel = e.target.closest('[data-sig-del]');
+    if (sgDel) {
+      saveSignatures(app, body, (l) => l.filter((x) => x.id !== sgDel.dataset.sigDel));
+      $('#sig-list', body).innerHTML = sigRows(app);
+      $('#ident-list', body).innerHTML = identRows(app);
+      return;
+    }
+    const segBtn = e.target.closest('button[data-pref]');
+    if (segBtn) {
+      app.setPref(segBtn.dataset.pref, segBtn.dataset.value);
+      $$(`button[data-pref="${segBtn.dataset.pref}"]`, dlg).forEach((b) => b.setAttribute('aria-pressed', b === segBtn));
+      return;
+    }
+    if (e.target.closest('[data-new-token]')) {
+      try {
+        const name = $('#tok-name', dlg).value || 'API token';
+        const { token } = await api('/api/tokens', { method: 'POST', body: { name } });
+        $('#tok-new', dlg).innerHTML = `<div class="token-new"><strong>Copy this token now</strong>, it won't be shown again:<div class="code" style="margin-top:.5rem">${esc(token)}</div></div>`;
+        navigator.clipboard?.writeText(token).then(() => toast('Token copied')).catch(() => {});
+        loadTokens(body);
+      } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
+    const rv = e.target.closest('[data-revoke]');
+    if (rv && confirm('Revoke this token? Anything using it stops working.')) {
+      await api(`/api/tokens/${rv.dataset.revoke}`, { method: 'DELETE' });
+      loadTokens(body);
+      return;
+    }
+    if (e.target.closest('[data-clear-cache]')) {
+      if ('caches' in window) for (const k of await caches.keys()) if (k.includes('api')) await caches.delete(k);
+      toast('Saved messages cleared from this device');
+      return;
+    }
+    if (e.target.closest('[data-logout]')) {
+      await api('/api/logout', { method: 'POST' }).catch(() => {});
+      if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+      localStorage.removeItem('halcyon.me');
+      location.href = '/login';
+    }
+  };
+  dlg.oninput = (e) => {
+    const t = e.target;
+    if (t.dataset.pref === 'font_scale') app.setPref('font_scale', Number(t.value));
+    if (t.dataset.prefText) app.setPref(t.dataset.prefText, t.value);
+    if (t.dataset.prefNum) app.setPref(t.dataset.prefNum, Number(t.value));
+    if (t.dataset.identField && t.tagName !== 'SELECT') saveIdentities(app, body);
+    if (t.dataset.sigField) saveSignatures(app, body);
+  };
+  dlg.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.pref === 'mark_read_open') app.setPref('mark_read', t.checked ? 'open' : 'never');
+    if (t.dataset.pref === 'confirm_delete') app.setPref('confirm_delete', t.checked);
+    if (t.dataset.actionRole === 'junk_keywords') setAction(app, t.dataset.actionAcc, 'junk_keywords', t.checked ? '' : false);
+    else if (t.dataset.actionRole) setAction(app, t.dataset.actionAcc, t.dataset.actionRole, t.value);
+    if (t.dataset.identField === 'signature') saveIdentities(app, body);
+    if (t.dataset.sigField === 'name') $('#ident-list', body).innerHTML = identRows(app);
+  };
+  show(tab);
+  if (!dlg.open) dlg.showModal();
+}

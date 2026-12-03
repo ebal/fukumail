@@ -1,0 +1,16 @@
+id: headers-view
+name: Compact & full headers
+description: >-
+  Choose how much of a message's header you see: compact (one quiet line), normal, or
+  full (every recipient, plus all raw headers on demand). Switch per message with one
+  button; each person picks their default.
+version: 1.0.0
+author: Halcyon
+category: reading
+enabled_by_default: true
+settings:
+  - key: default_mode
+    type: select
+    label: Default for people who haven't chosen
+    options: [compact, normal, full]
+    default: normal

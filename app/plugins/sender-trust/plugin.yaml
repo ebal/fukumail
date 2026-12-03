@@ -1,0 +1,23 @@
+id: sender-trust
+name: Sender trust (SPF · DKIM · DMARC)
+description: >-
+  Shows whether a message passed SPF, DKIM and DMARC checks, and grades the
+  sender's domain on mail best practices (SPF policy, DMARC policy, DKIM,
+  MTA-STS, TLS reporting, BIMI) from A to F.
+version: 1.1.0
+author: Halcyon
+category: security
+enabled_by_default: true
+settings:
+  - key: dns_checks
+    type: boolean
+    label: Look up the sender domain's DNS records to grade it
+    default: true
+  - key: cache_hours
+    type: number
+    label: Remember a domain's grade for (hours)
+    default: 24
+  - key: trusted_authserv
+    type: list
+    label: Only trust Authentication-Results from these servers (empty = the first header)
+    default: []

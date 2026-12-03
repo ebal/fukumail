@@ -1,0 +1,209 @@
+# Halcyon
+
+Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
+
+### Features
+
+- **Quiet design**: a pastel palette and 15 themes: Morning, Dusk, Sakura, Dracula, Solarized, Nord, Gruvbox, Catppuccin, Rosé Pine and Tokyo Night, in light and dark versions. Each theme is one CSS file of design tokens, and you can add your own.
+- **Easy to read**: focus mode, adjustable text size (also for HTML mail), a serif reading font, quoted replies folded away.
+- **Rich ⇄ text**: switch any message between its original HTML and clean text. Plain-text mail is shown with links and paragraphs.
+- **Actions without menus**: Reply, Reply all and Forward sit next to each other. Archive, Junk and a red Delete appear on hover over a row. Right-click any message for every action.
+- **Your folders, your rules**: choose which folder Archive and Junk use, and whether Delete moves to Trash or deletes for good. Settings are per account. Junk also teaches the server's spam filter.
+- **Several From addresses and signatures**: pick the sender while writing. Replies come from the address the mail was sent to.
+- **Drag and drop**: drag messages onto folders, tags, Junk or Trash, or files onto a message you're writing. Shift- or Ctrl-click to select several.
+- **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.
+- **Search** with expressions like `(from:ada OR from:grace) -is:read has:attachment newer_than:30d`. A search builder and saved searches come with it, and with the local index it finds words inside message bodies and attachment names across every folder.
+- **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
+- **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
+- **Unified folders**: all inboxes, sent and archives across accounts, plus smart folders such as Unread, Flagged, Today and Attachments.
+- **Privacy**: remote images are blocked by the browser's Content-Security-Policy. You can allow them once, or always for a message, a sender or a domain. Tracking pixels and `utm_` link parameters are removed even when images are allowed. Newsletters get a one-click Unsubscribe.
+- **Sender trust**: an SPF/DKIM/DMARC score in percent, coloured from green to red, plus an A–F grade of the sender domain's mail set-up.
+- **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
+- **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
+- **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
+- **Responsive** for phones and tablets, and installable as an app over HTTPS.
+
+## Installation
+
+### Requirements
+
+- Docker with Compose v2
+- An IMAP (or POP3) and SMTP server, for example Dovecot and Postfix, or your provider's
+
+### Steps
+
+```bash
+cd webmail
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```bash
+APP_SECRET=$(openssl rand -base64 48)   # paste the output; encrypts stored mail passwords
+ADMIN_PASSWORD=choose-something-long
+BIND_ADDR=127.0.0.1                     # or your LAN address to reach it from a phone
+PUID=1000                               # `id -u`
+PGID=1000                               # `id -g`
+```
+
+Put your servers in `config.yaml` (or skip this and use the admin interface):
+
+```yaml
+mail:
+  imap: { enabled: true, host: imap.example.com, port: 993, security: ssl }
+  smtp: { host: smtp.example.com, port: 587, security: starttls, auth: true }
+```
+
+Start it:
+
+```bash
+mkdir -p data
+docker compose up -d --build
+docker compose ps        # STATUS shows (healthy) after ~20 s
+```
+
+## Usage
+
+### First-time setup (5 minutes)
+
+1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`.
+2. **Mail servers**: check the IMAP/POP3 and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
+3. **Plugins**: switch on what you want.
+4. Open `http://<host>:8780/` and sign in with your normal email address and password. Halcyon checks them against your mail server and stores them encrypted with `APP_SECRET`.
+5. For offline mode and phone install, serve Halcyon over HTTPS and set **General → Public URL**.
+
+### HTTPS with Caddy
+
+```caddyfile
+mail.example.com {
+    reverse_proxy 127.0.0.1:8780
+}
+```
+
+Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatically behind TLS.
+
+### Everyday use
+
+| Action | How |
+| --- | --- |
+| Move or tag | Drag a message onto a folder or tag, or use the toolbar |
+| Select several | Click the avatar, or Shift/Ctrl-click |
+| Focus | The ⤢ button (or `z`): hides everything but the message |
+| Text size | The − and + buttons, or Settings → Appearance |
+| Rich / Text | The switch above each message (or `t`) |
+| Images | “Show once” or “Always…” on the banner above the message |
+| Every action | Right-click a message (Shift+right-click for the browser's own menu) |
+| Quick actions | Hover over a row: Archive, Junk, Delete, Read, Flag (choose which in Settings → Folders & actions) |
+| Delete for good | Shift+Delete, or set Delete to “Delete for good” in Settings → Folders & actions |
+| Empty Trash or Junk | Open the folder and press **Empty Trash** (or **Empty Junk**) next to its name |
+| Search | Type an expression, or use the filter button to build one; ⌘/Ctrl+S saves it to the sidebar |
+| Send as | The From line while writing, when you have more than one identity (Settings → Writing) |
+| Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
+
+With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive, `!` junk,
+`#` delete, `r`/`a`/`f` reply, reply all, forward).
+
+### Connect an AI agent (MCP)
+
+In the app: **Settings → API & agents → Create token**. Then, for Claude Code:
+
+```bash
+claude mcp add --transport http halcyon https://mail.example.com/mcp \
+  --header "Authorization: Bearer hal_…"
+```
+
+Agents get `list_folders`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
+
+### REST API
+
+```bash
+curl -H "Authorization: Bearer hal_…" "http://localhost:8780/api/messages?folder=INBOX&limit=5"
+```
+
+Interactive reference: `http://<host>:8780/api/docs`.
+
+### Configuration
+
+| Where | What |
+| --- | --- |
+| `.env` | Secrets and Docker settings: `APP_SECRET`, `ADMIN_PASSWORD`, `BIND_ADDR`, `PORT`, `PUID`, `PGID`, `LOG_LEVEL` |
+| `config.yaml` | Everything else, commented. Mounted read-only. |
+| Admin interface | Changes are stored as overrides in SQLite on top of `config.yaml`, which is never rewritten. **Configuration file → Clear all overrides** goes back to the file. |
+
+### Data and backups
+
+Everything Halcyon keeps is in `./data`:
+
+- `halcyon.db`: users, encrypted credentials, tags, header cache, plugin data and POP3 mail
+- `themes/`: your themes
+- `plugins/`: your plugins
+
+Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`. For POP3 users, `halcyon.db` holds their mail, so back it up like a mailbox.
+
+### Themes and plugins
+
+- Themes: [docs/themes.md](docs/themes.md). Copy a CSS file, change the colours, done.
+- Plugins: [docs/plugins.md](docs/plugins.md). A folder with `plugin.yaml`, plus optional `plugin.py` (server) and `plugin.js` (browser).
+
+Built-in plugins:
+
+| Plugin | What it does |
+| --- | --- |
+| `remote-images` | Blocks remote content; allow it per message, sender or domain |
+| `tracker-blocker` | Removes tracking pixels (Mailchimp, SendGrid, HubSpot and more) and tracking parameters from links |
+| `sender-trust` | SPF / DKIM / DMARC score in percent, coloured green → red, and an A–F domain grade (SPF, DMARC, DKIM, MTA-STS, TLS-RPT, BIMI) |
+| `list-unsubscribe` | One-click unsubscribe (RFC 8058), by mail or web link, with an optional archive afterwards |
+| `conversations` | Groups the list by thread and shows earlier messages above the one you read |
+| `unified-folders` | All inboxes / sent / archives across accounts, and smart folders (Unread, Today, Attachments, Large…) |
+| `search-plus` | Search builder, saved searches in the sidebar, “More from this sender” |
+| `local-index` | Background full-text index of message bodies and attachment names, for fast search across all folders |
+| `rainbow-quotes` | Each quote level in its own pastel colour |
+| `headers-view` | Compact, normal or full headers, with the raw header table |
+| `attachment-reminder` | Warns before sending when you mention an attachment but didn't add one (several languages) |
+| `keyboard-shortcuts` | Gmail/vim-style shortcuts, `?` for help |
+| `mail-wrapped` | Your year in mail: stats, top senders, heatmap |
+
+Every plugin can be switched off in Admin → Plugins, and most have settings there.
+
+## Security notes
+
+- Mail passwords are stored encrypted (Fernet, key derived from `APP_SECRET`) because the API, MCP and long sessions need them. Changing `APP_SECRET` signs everyone out.
+- HTML mail is sanitised server-side and shown in a sandboxed frame that can't run scripts. A strict CSP blocks remote loads unless allowed.
+- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection). Sign-in is rate-limited per IP.
+- Don't expose port 8780 to the internet without HTTPS in front of it.
+
+## Roadmap
+
+Planned as plugins, in rough order:
+
+- Out-of-office, filters and auto-reply (ManageSieve)
+- CalDAV calendar and CardDAV contacts
+- Snooze and send later
+- Smart triage: rule- and AI-assisted tagging
+- Meilisearch backend for very large mailboxes
+- IMAP IDLE push, multiple accounts per person, rich-text compose
+
+## Contributing
+
+The code is small and dependency-light:
+
+- `app/halcyon/`: FastAPI backend (`mail/` holds the IMAP, POP3 and SMTP backends)
+- `app/static/`: frontend (ES modules, no build step)
+- `app/plugins/`: built-in plugins; `examples/plugins/hello/` is a minimal one to copy
+
+Start with [AGENTS.md](AGENTS.md) and [docs/architecture.md](docs/architecture.md). Both are written for people and AI coding agents alike. Run the checks with:
+
+```bash
+scripts/test.sh    # ruff + syntax + shellcheck, pytest unit tests, and an end-to-end run against GreenMail
+```
+
+It needs only Docker. Rebuild with `docker compose up -d --build`. Branch and commit names follow Conventional Commits; releases follow SemVer and are recorded in [CHANGELOG.md](CHANGELOG.md).
+
+## Acknowledgements
+
+Line icons adapted from [Feather Icons](https://feathericons.com/) (MIT).
+
+## License
+
+No licence has been chosen yet. Add a `LICENSE` file (for example [MIT](https://choosealicense.com/licenses/mit/) or [AGPL-3.0](https://choosealicense.com/licenses/agpl-3.0/)) before publishing.

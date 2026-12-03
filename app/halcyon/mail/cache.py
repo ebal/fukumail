@@ -1,0 +1,94 @@
+"""The local header cache shared by every backend (list index, offline search, stats)."""
+import json
+
+from .. import db
+
+
+def stable_msgid(account_id, folder, uid, msgid):
+    """Tags are keyed by Message-ID so they follow a message between folders. The rare
+    message without one gets a local id."""
+    return msgid or f"<{account_id}.{folder}.{uid}@halcyon.local>"
+
+
+def upsert(account_id, folder, uid, summary, flags, size):
+    summary = dict(summary, msgid=stable_msgid(account_id, folder, uid, summary.get("msgid")))
+    thread = summary.get("thread") or summary["msgid"]
+    db.run(
+        """INSERT INTO messages(account_id, folder, uid, msgid, subject, from_name, from_addr, to_addrs,
+                                date, flags, size, has_attachments, thread)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(account_id, folder, uid) DO UPDATE SET
+               msgid=excluded.msgid, subject=excluded.subject, from_name=excluded.from_name,
+               from_addr=excluded.from_addr, to_addrs=excluded.to_addrs, date=excluded.date,
+               flags=excluded.flags, size=excluded.size, has_attachments=excluded.has_attachments,
+               thread=excluded.thread""",
+        (account_id, folder, uid, summary["msgid"], summary["subject"], summary["from_name"],
+         summary["from_addr"], json.dumps(summary["to"]), summary["date"], " ".join(flags), size,
+         1 if summary["has_attachments"] else 0, thread),
+    )
+
+
+def set_snippet(account_id, folder, uid, snippet, has_attachments=None):
+    if has_attachments is None:
+        db.run("UPDATE messages SET snippet=? WHERE account_id=? AND folder=? AND uid=?",
+               (snippet, account_id, folder, uid))
+    else:
+        db.run("UPDATE messages SET snippet=?, has_attachments=? WHERE account_id=? AND folder=? AND uid=?",
+               (snippet, 1 if has_attachments else 0, account_id, folder, uid))
+
+
+def set_flags(account_id, folder, uid, flags):
+    db.run("UPDATE messages SET flags=? WHERE account_id=? AND folder=? AND uid=?",
+           (" ".join(sorted(set(flags))), account_id, folder, uid))
+
+
+def get(account_id, folder, uids):
+    if not uids:
+        return {}
+    marks = ",".join("?" * len(uids))
+    rows = db.q(f"SELECT * FROM messages WHERE account_id=? AND folder=? AND uid IN ({marks})",
+                (account_id, folder, *uids))
+    return {r["uid"]: r for r in rows}
+
+
+def forget(account_id, folder, uids=None):
+    if uids is None:
+        db.run("DELETE FROM messages WHERE account_id=? AND folder=?", (account_id, folder))
+        return
+    for chunk in _chunks(list(uids), 500):
+        marks = ",".join("?" * len(chunk))
+        db.run(f"DELETE FROM messages WHERE account_id=? AND folder=? AND uid IN ({marks})",
+               (account_id, folder, *chunk))
+
+
+def cached_uids(account_id, folder):
+    return {r["uid"] for r in db.q("SELECT uid FROM messages WHERE account_id=? AND folder=?",
+                                    (account_id, folder))}
+
+
+def row_to_item(row, account_id=None):
+    flags = (row["flags"] or "").split()
+    return {
+        "account": account_id if account_id is not None else row["account_id"],
+        "folder": row["folder"],
+        "uid": row["uid"],
+        "msgid": row["msgid"],
+        "subject": row["subject"],
+        "from": {"name": row["from_name"], "email": row["from_addr"]},
+        "to": json.loads(row["to_addrs"] or "[]"),
+        "date": row["date"],
+        "flags": flags,
+        "seen": "\\Seen" in flags,
+        "flagged": "\\Flagged" in flags,
+        "answered": "\\Answered" in flags,
+        "draft": "\\Draft" in flags,
+        "size": row["size"],
+        "snippet": row["snippet"],
+        "has_attachments": bool(row["has_attachments"]),
+        "thread": row["thread"] or row["msgid"],
+    }
+
+
+def _chunks(items, n):
+    for i in range(0, len(items), n):
+        yield items[i:i + n]

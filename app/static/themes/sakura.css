@@ -1,0 +1,23 @@
+/*
+ * @name  Sakura
+ * @mode  light
+ * @author Halcyon
+ * @description An example theme: blossom pink on cream. Copy it to start your own.
+ */
+@import url("/static/themes/light.css");
+
+:root {
+  --bg: #fbf6f4;
+  --sidebar: #f7eeec;
+  --surface: #fffcfb;
+  --surface-2: #f8efed;
+  --surface-3: #fbe1e7;
+  --border: #f0e1de;
+  --accent: #e08aa3;
+  --accent-strong: #b2496b;
+  --accent-soft: #fbe3ea;
+  --ring: 0 0 0 3px rgba(224, 138, 163, 0.3);
+  --blob-1: #fde1ea;
+  --blob-2: #fff0d9;
+  --blob-3: #e9f3e3;
+}

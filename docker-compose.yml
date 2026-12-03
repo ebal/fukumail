@@ -1,0 +1,48 @@
+name: webmail
+
+# Halcyon: a calm, self-hosted webmail.
+#   1. cp .env.example .env   and set APP_SECRET and ADMIN_PASSWORD
+#   2. edit config.yaml       (your IMAP/SMTP servers), or use /admin later
+#   3. docker compose up -d --build
+#   4. open http://<host>:8780/admin, then http://<host>:8780/
+# See README.md.
+
+services:
+  halcyon:
+    build: .
+    image: halcyon-webmail:${VERSION:-0.3.0}
+    container_name: halcyon
+    restart: unless-stopped
+
+    # Runs as your user so ./data stays yours on the host.
+    user: "${PUID:-1000}:${PGID:-1000}"
+
+    env_file:
+      - path: ./.env
+        required: true
+
+    ports:
+      # Bind to 127.0.0.1 when a reverse proxy on this host serves it over HTTPS.
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8780}:8780"
+
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      # SQLite database, your own themes (data/themes) and plugins (data/plugins).
+      - ./data:/data
+
+    # The image ships Python but no curl/wget, so the probe uses urllib.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8780/healthz', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

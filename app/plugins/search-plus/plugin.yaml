@@ -1,0 +1,12 @@
+id: search-plus
+name: Expression search
+description: >-
+  Gmail-style search made easy: a search builder (from, to, words, dates, size, tags),
+  saved searches in the sidebar, search suggestions while you type, and one-click
+  "more from this sender / about this subject". The search language itself (OR, -not,
+  brackets, older_than:, larger:, ...) works everywhere, also for agents.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings: []

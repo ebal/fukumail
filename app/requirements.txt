@@ -1,0 +1,7 @@
+fastapi>=0.115,<1
+uvicorn>=0.30
+python-multipart>=0.0.9
+PyYAML>=6.0
+nh3>=0.2.18
+cryptography>=42
+dnspython>=2.6

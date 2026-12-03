@@ -1,0 +1,388 @@
+"""REST API used by the web UI. Also usable by scripts with an API token:
+    Authorization: Bearer hal_...
+Interactive docs: /api/docs
+"""
+import json
+import re
+import secrets
+import time
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+
+from . import __version__, db, service, themes
+from .config import config
+from .mail import accounts
+from .mail import imap as imapmod
+from .mail import pop3 as pop3mod
+from .mail.imap import MailError
+from .plugins import plugins
+from .security import (SESSION_COOKIE, User, client_ip, create_session, current_user, drop_session,
+                       login_limiter, set_cookie, token_hash)
+
+router = APIRouter(prefix="/api")
+
+
+# --- sign in --------------------------------------------------------------------
+
+class Server(BaseModel):
+    host: str = ""
+    port: int = 0
+    security: str = "ssl"
+
+
+class LoginBody(BaseModel):
+    email: str
+    password: str
+    protocol: Optional[str] = None
+    incoming: Optional[Server] = None
+    smtp: Optional[Server] = None
+
+
+@router.post("/login")
+def login(body: LoginBody, request: Request, response: Response):
+    ip = client_ip(request)
+    login_limiter.check(ip)
+    email, username = accounts.normalise_login(body.email)
+    if not email or not body.password:
+        raise HTTPException(400, "Enter your email address and password")
+    protocol = accounts.default_protocol()
+    incoming, smtp_cfg = {}, {}
+    if config.get("mail.allow_custom_servers") and body.incoming and body.incoming.host:
+        protocol = body.protocol if body.protocol in ("imap", "pop3") else "imap"
+        incoming = body.incoming.model_dump()
+        smtp_cfg = body.smtp.model_dump() if body.smtp and body.smtp.host else {}
+    server = incoming or dict(config.get(f"mail.{protocol}", {}))
+    verify = bool(config.get("mail.tls_verify", True))
+    try:
+        if protocol == "imap":
+            imapmod.connect(server, username, body.password, verify).logout()
+        else:
+            pop3mod.connect(server, username, body.password, verify).quit()
+    except MailError as exc:
+        login_limiter.fail(ip)
+        raise HTTPException(401, str(exc)) from exc
+    login_limiter.ok(ip)
+
+    now = int(time.time())
+    db.run("INSERT INTO users(email, created_at, last_login) VALUES(?,?,?) "
+           "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
+    user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
+    accounts.save(user_id, email, username, protocol, body.password, incoming, smtp_cfg)
+    imapmod.pool.drop(db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"])
+    days = config.get("app.session_days", 30)
+    token = create_session(user_id, "user", days, request.headers.get("user-agent", ""))
+    set_cookie(response, request, SESSION_COOKIE, token, days)
+    return {"ok": True}
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response):
+    drop_session(request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.get("/public-config")
+def public_config():
+    """What the sign-in page needs before anyone is signed in."""
+    return {
+        "name": config.get("app.name"),
+        "version": __version__,
+        "default_theme": config.get("app.default_theme"),
+        "login_domain": config.get("mail.login_domain"),
+        "allow_custom_servers": bool(config.get("mail.allow_custom_servers")),
+        "configured": bool(config.get("mail.imap.host") or config.get("mail.pop3.host")),
+    }
+
+
+# --- me -------------------------------------------------------------------------
+
+@router.get("/me")
+def me(user: User = Depends(current_user)):
+    return {
+        "user": {"id": user.id, "email": user.email, "display_name": user.prefs.get("display_name") or ""},
+        "prefs": user.prefs,
+        "accounts": [a.public() for a in accounts.for_user(user.id)],
+        "app": {
+            "name": config.get("app.name"), "version": __version__,
+            "default_theme": config.get("app.default_theme"),
+            "poll_seconds": config.get("app.poll_seconds", 60),
+            "max_attachment_mb": config.get("app.max_attachment_mb", 25),
+            "offline": config.get("offline"),
+            "api_enabled": bool(config.get("api.enabled")),
+            "mcp_enabled": bool(config.get("mcp.enabled")),
+            "base_url": config.get("app.base_url") or "",
+            "identities": config.get("mail.identities") or {"enabled": True, "allowed_domains": []},
+        },
+        "plugins": plugins.frontend_assets(),
+        "themes": themes.list_themes(),
+    }
+
+
+# What the browser may store per person. Keep in step with docs/architecture.md.
+PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "signature", "reading_font",
+             "mark_read", "prefetch", "plugin_prefs",
+             "folder_actions",      # {account_id: {archive, junk, trash, delete, junk_keywords}}
+             "confirm_delete",      # ask before deleting for good
+             "identities",          # [{id, name, email, reply_to, signature, default}]
+             "signatures",          # [{id, name, text}]
+             "row_actions",         # quick actions on list rows (hover)
+             "after_action",        # "next" | "previous" | "list"
+             "theme_light", "theme_dark",  # what the light/dark toggle switches between
+             }
+
+
+@router.put("/me/prefs")
+def update_prefs(body: dict, user: User = Depends(current_user)):
+    prefs = dict(user.prefs)
+    for key, value in body.items():
+        if key in PREF_KEYS:
+            prefs[key] = value
+    blob = json.dumps(prefs)
+    if len(blob) > 64_000:
+        raise HTTPException(413, "Preferences too large")
+    db.run("UPDATE users SET prefs=? WHERE id=?", (blob, user.id))
+    return {"ok": True, "prefs": prefs}
+
+
+# --- folders & messages ---------------------------------------------------------
+
+@router.get("/folders")
+def get_folders(user: User = Depends(current_user)):
+    return {"accounts": service.folders(user)}
+
+
+class FolderBody(BaseModel):
+    account: int
+    name: str
+
+
+@router.post("/folders")
+def create_folder(body: FolderBody, user: User = Depends(current_user)):
+    return service.create_folder(user, body.account, body.name)
+
+
+class EmptyBody(BaseModel):
+    account: int
+    folder: str
+
+
+@router.post("/folders/empty")
+def empty_folder(body: EmptyBody, user: User = Depends(current_user)):
+    """Delete every message in the Trash or Junk folder for good. Returns `deleted`."""
+    return service.empty_folder(user, body.account, body.folder)
+
+
+@router.get("/messages")
+def list_messages(folder: str = "INBOX", account: Optional[int] = None, offset: int = 0, limit: int = 50,
+                  q: str = "", user: User = Depends(current_user)):
+    if account is None and not folder.startswith("__"):
+        accs = accounts.for_user(user.id)
+        if not accs:
+            raise HTTPException(404, "No mail account")
+        account = accs[0].id
+    return service.list_messages(user, account, folder, offset, limit, q)
+
+
+@router.get("/message")
+def get_message(account: int, folder: str, uid: int, user: User = Depends(current_user)):
+    return service.get_message(user, account, folder, uid)
+
+
+@router.get("/message/body")
+def message_body(account: int, folder: str, uid: int, images: int = 0, user: User = Depends(current_user)):
+    html, csp = service.message_body_html(user, account, folder, uid, bool(images))
+    return Response(html, media_type="text/html; charset=utf-8", headers={
+        "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-cache",
+    })
+
+
+@router.get("/message/source")
+def message_source(account: int, folder: str, uid: int, user: User = Depends(current_user)):
+    raw = service.raw_source(user, account, folder, uid)
+    return Response(raw, media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f'inline; filename="message-{uid}.eml"'})
+
+
+SAFE_INLINE = {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain"}
+
+
+@router.get("/attachment")
+def get_attachment(account: int, folder: str, uid: int, part: int, inline: int = 0,
+                   user: User = Depends(current_user)):
+    found = service.attachment(user, account, folder, uid, part)
+    ctype = found["content_type"]
+    name = re.sub(r'[\r\n"\\]', "_", found["filename"])
+    show_inline = inline and ctype in SAFE_INLINE
+    from urllib.parse import quote as urlquote
+    disposition = ("inline" if show_inline else "attachment") + f"; filename*=UTF-8''{urlquote(name)}"
+    media = ctype if show_inline or ctype.startswith("image/") else "application/octet-stream"
+    return Response(found["data"], media_type=media,
+                    headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff",
+                             "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; sandbox",
+                             "Cache-Control": "private, max-age=86400"})
+
+
+class Selection(BaseModel):
+    account: int
+    folder: str
+    uids: List[int] = Field(min_length=1, max_length=5000)
+
+
+class FlagBody(Selection):
+    add: List[str] = []
+    remove: List[str] = []
+
+
+class MoveBody(Selection):
+    dest: str
+
+
+class TagBody(Selection):
+    add: List[str] = []
+    remove: List[str] = []
+
+
+@router.post("/messages/flags")
+def flags(body: FlagBody, user: User = Depends(current_user)):
+    return service.set_flags(user, body.account, body.folder, body.uids, body.add, body.remove)
+
+
+@router.post("/messages/move")
+def move(body: MoveBody, user: User = Depends(current_user)):
+    return service.move(user, body.account, body.folder, body.uids, body.dest)
+
+
+class DeleteBody(Selection):
+    permanent: Optional[bool] = None   # None = the person's setting
+
+
+@router.post("/messages/delete")
+def delete(body: DeleteBody, user: User = Depends(current_user)):
+    """Move to the Trash folder, or delete for good (per setting, `permanent`, or when
+    already in Trash)."""
+    return service.delete(user, body.account, body.folder, body.uids, body.permanent)
+
+
+@router.post("/messages/junk")
+def junk(body: Selection, user: User = Depends(current_user)):
+    """Report as junk: moves to the chosen junk folder and sets the $Junk keyword."""
+    return service.junk(user, body.account, body.folder, body.uids, True)
+
+
+@router.post("/messages/notjunk")
+def not_junk(body: Selection, user: User = Depends(current_user)):
+    """Not junk: moves back to the inbox and sets $NotJunk."""
+    return service.junk(user, body.account, body.folder, body.uids, False)
+
+
+@router.post("/messages/archive")
+def archive(body: Selection, user: User = Depends(current_user)):
+    return service.archive(user, body.account, body.folder, body.uids)
+
+
+@router.post("/messages/tags")
+def tag(body: TagBody, user: User = Depends(current_user)):
+    return service.tag_messages(user, body.account, body.folder, body.uids, body.add, body.remove)
+
+
+# --- tags -----------------------------------------------------------------------
+
+class TagDef(BaseModel):
+    name: str
+    color: Optional[int] = None
+
+
+@router.get("/tags")
+def get_tags(user: User = Depends(current_user)):
+    return {"tags": service.list_tags(user)}
+
+
+@router.post("/tags")
+def new_tag(body: TagDef, user: User = Depends(current_user)):
+    return service.create_tag(user, body.name, body.color)
+
+
+@router.put("/tags/{tag_id}")
+def edit_tag(tag_id: int, body: TagDef, user: User = Depends(current_user)):
+    db.run("UPDATE tags SET name=?, color=COALESCE(?, color) WHERE id=? AND user_id=?",
+           (body.name.strip()[:40], body.color, tag_id, user.id))
+    return {"ok": True}
+
+
+@router.delete("/tags/{tag_id}")
+def remove_tag(tag_id: int, user: User = Depends(current_user)):
+    db.run("DELETE FROM tags WHERE id=? AND user_id=?", (tag_id, user.id))
+    return {"ok": True}
+
+
+# --- compose --------------------------------------------------------------------
+
+async def _compose_form(request: Request):
+    form = await request.form()
+    try:
+        payload = json.loads(form.get("message") or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Invalid message JSON") from exc
+    uploads = []
+    for key, value in form.multi_items():
+        if key == "attachments" and hasattr(value, "read"):
+            uploads.append((value.filename or "attachment", value.content_type or "application/octet-stream",
+                            await value.read()))
+    return payload, uploads
+
+
+@router.post("/send")
+async def send(request: Request, user: User = Depends(current_user)):
+    payload, uploads = await _compose_form(request)
+    return await run_in_threadpool(service.send, user, payload, uploads)
+
+
+@router.post("/drafts")
+async def draft(request: Request, user: User = Depends(current_user)):
+    payload, uploads = await _compose_form(request)
+    return await run_in_threadpool(service.save_draft, user, payload, uploads)
+
+
+@router.get("/contacts/suggest")
+def suggest(q: str = "", user: User = Depends(current_user)):
+    return {"contacts": service.suggest_contacts(user, q)}
+
+
+# --- API tokens -----------------------------------------------------------------
+
+class TokenBody(BaseModel):
+    name: str = "API token"
+
+
+@router.get("/tokens")
+def tokens(user: User = Depends(current_user)):
+    rows = db.q("SELECT id, name, prefix, created_at, last_used FROM api_tokens WHERE user_id=? ORDER BY id",
+                (user.id,))
+    return {"tokens": [dict(r) for r in rows]}
+
+
+@router.post("/tokens")
+def new_token(body: TokenBody, user: User = Depends(current_user)):
+    if user.via != "cookie":
+        raise HTTPException(403, "Create tokens from the web interface")
+    token = "hal_" + secrets.token_urlsafe(32)
+    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(?,?,?,?,?)",
+           (user.id, body.name.strip()[:60] or "API token", token_hash(token), token[:10], int(time.time())))
+    return {"token": token}
+
+
+@router.delete("/tokens/{token_id}")
+def revoke_token(token_id: int, user: User = Depends(current_user)):
+    db.run("DELETE FROM api_tokens WHERE id=? AND user_id=?", (token_id, user.id))
+    return {"ok": True}
+
+
+@router.get("/themes")
+def get_themes():
+    return {"themes": themes.list_themes()}
+

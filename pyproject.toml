@@ -1,0 +1,22 @@
+# Tooling only: Halcyon is not packaged. The app runs from app/ inside the Docker
+# image (see Dockerfile); tests run through scripts/test.sh.
+[project]
+name = "halcyon-webmail"
+dynamic = ["version"]
+requires-python = ">=3.13"
+
+[tool.ruff]
+line-length = 160
+target-version = "py313"
+src = ["app", "tests/unit"]
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+# Correctness first. Broad `except Exception` is deliberate around mail parsing and
+# network calls (a malformed message must never break the inbox), so BLE is off.
+select = ["E", "F", "W", "B"]
+ignore = ["E701", "E702", "B008"]   # one-line ifs are used deliberately; FastAPI uses Depends() defaults
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["app", "tests/unit"]
