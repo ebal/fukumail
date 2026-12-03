@@ -5,3 +5,5 @@ PyYAML>=6.0
 nh3>=0.2.18
 cryptography>=42
 dnspython>=2.6
+icalendar>=6.1,<8
+recurring-ical-events>=3.3,<4

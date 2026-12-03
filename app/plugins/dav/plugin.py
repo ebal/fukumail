@@ -1,0 +1,588 @@
+"""Calendars and contacts over CalDAV and CardDAV.
+
+Each person adds one or more DAV accounts (URL, username, password or app password).
+Halcyon discovers every calendar and address book in them; the person picks which to
+show and a colour for each. Events are read from the server for the range on screen
+(cached for a minute); contacts are copied locally and kept in step by ETag, so
+address suggestions in the composer are instant.
+
+The protocol pieces are in davlib.py. Passwords are encrypted with APP_SECRET.
+"""
+import base64
+import datetime as dt
+import importlib.util
+import logging
+import os
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi import Body, Depends, HTTPException
+
+from halcyon.security import current_user, decrypt, encrypt
+
+_spec = importlib.util.spec_from_file_location("halcyon_dav_lib", os.path.join(os.path.dirname(__file__), "davlib.py"))
+davlib = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(davlib)
+DavError = davlib.DavError
+
+log = logging.getLogger("halcyon.plugin.dav")
+COLOURS = 8
+CONTACTS_FRESH = 300        # seconds before contacts are checked again
+EVENTS_FRESH = 60
+pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="dav")
+
+
+def _fail(exc):
+    if isinstance(exc, DavError):
+        raise HTTPException(401 if exc.status == 401 else 409 if exc.status == 412 else 502, str(exc)) from exc
+    raise exc
+
+
+def _day(value, name):
+    try:
+        d = dt.datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, f"{name} must be a date like 2027-01-31") from exc
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def register(api):
+    events_cache, cache_lock, syncing = {}, threading.Lock(), set()
+
+    def store(user):
+        return api.storage(user.id)
+
+    def load(user):
+        return store(user).get("accounts", [])
+
+    def save(user, accs):
+        store(user).set("accounts", accs)
+
+    def public(acc):
+        return {k: v for k, v in acc.items() if k not in ("secret",)}
+
+    def find(user, acc_id):
+        for a in load(user):
+            if a["id"] == acc_id:
+                return a
+        raise HTTPException(404, "That account isn't there any more")
+
+    def client(acc, password=None):
+        s = api.settings
+        if password is None:
+            password = decrypt(base64.b64decode(acc["secret"])) if acc.get("secret") else ""
+        return davlib.Client(acc["url"], acc.get("username", ""), password,
+                             allow_private=bool(s.get("allow_private")), verify=s.get("tls_verify", True) is not False)
+
+    def merge(old, found):
+        """New discovery results, keeping the person's choices (shown, colour, name)."""
+        prev = {c["href"]: c for c in old}
+        out, used = [], {c.get("colour") for c in old}
+        for i, c in enumerate(found):
+            p = prev.get(c["href"])
+            if p:
+                c.update(enabled=p.get("enabled", True), colour=p.get("colour", i % COLOURS), label=p.get("label", ""))
+            else:
+                free = [n for n in range(COLOURS) if n not in used] or [i % COLOURS]
+                c.update(enabled=True, colour=free[0], label="")
+                used.add(free[0])
+            c.pop("color", None)
+            out.append(c)
+        return out
+
+    def forget_events(user_id, acc_id=None):
+        with cache_lock:
+            for k in [k for k in events_cache if k[0] == user_id and (acc_id is None or k[1] == acc_id)]:
+                events_cache.pop(k, None)
+
+    # --- accounts ----------------------------------------------------------------------
+
+    def add_account(user, url, username, password, label=""):
+        url = (url or "").strip()
+        if not url:
+            raise HTTPException(400, "Enter the server address")
+        acc = {"id": uuid.uuid4().hex[:10], "url": url, "username": (username or "").strip(),
+               "label": (label or "").strip(), "collections": []}
+        try:
+            c = client(acc, password or "")
+            found = davlib.discover(c)
+        except DavError as exc:
+            host = davlib.urlsplit(acc["url"] if "://" in acc["url"] else "https://" + acc["url"]).hostname
+            log.warning("Adding a CalDAV/CardDAV account at %s failed: %s", host, exc)
+            _fail(exc)
+        acc["url"] = c.base
+        acc["homes"] = found["homes"]
+        acc["collections"] = merge([], found["collections"])
+        acc["secret"] = base64.b64encode(encrypt(password or "")).decode()
+        acc["label"] = acc["label"] or (davlib.urlsplit(c.base).hostname or "Account")
+        accs = load(user)
+        accs.append(acc)
+        save(user, accs)
+        threading.Thread(target=sync_contacts, args=(user, acc["id"]), daemon=True).start()
+        return public(acc)
+
+    def refresh_account(user, acc_id, changes=None):
+        accs = load(user)
+        acc = next((a for a in accs if a["id"] == acc_id), None)
+        if acc is None:
+            raise HTTPException(404, "That account isn't there any more")
+        password = None
+        for key in ("url", "username", "label"):
+            if changes and changes.get(key) is not None:
+                acc[key] = str(changes[key]).strip()
+        if changes and changes.get("password"):
+            password = changes["password"]
+        try:
+            c = client(acc, password)
+            found = davlib.discover(c)
+        except DavError as exc:
+            log.warning("Checking the CalDAV/CardDAV account %s failed: %s", acc.get("label"), exc)
+            acc["error"] = str(exc)
+            save(user, accs)
+            _fail(exc)
+        acc.pop("error", None)
+        if password is not None:
+            acc["secret"] = base64.b64encode(encrypt(password)).decode()
+        acc["homes"] = found["homes"]
+        acc["collections"] = merge(acc.get("collections", []), found["collections"])
+        save(user, accs)
+        forget_events(user.id, acc_id)
+        return public(acc)
+
+    def set_collection(user, acc_id, href, enabled=None, colour=None, label=None):
+        accs = load(user)
+        for a in accs:
+            if a["id"] != acc_id:
+                continue
+            for c in a["collections"]:
+                if c["href"] == href:
+                    if enabled is not None:
+                        c["enabled"] = bool(enabled)
+                    if colour is not None:
+                        c["colour"] = int(colour) % COLOURS
+                    if label is not None:
+                        c["label"] = str(label).strip()[:80]
+                    save(user, accs)
+                    forget_events(user.id, acc_id)
+                    if c["kind"] == "addressbook":
+                        threading.Thread(target=sync_contacts, args=(user, acc_id), daemon=True).start()
+                    return c
+        raise HTTPException(404, "That calendar or address book isn't there any more")
+
+    def new_collection(user, acc_id, kind, name, colour=None):
+        if kind not in ("calendar", "addressbook"):
+            raise HTTPException(400, "kind is calendar or addressbook")
+        name = (name or "").strip()
+        if not name:
+            raise HTTPException(400, "Give it a name")
+        acc = find(user, acc_id)
+        homes = acc.get("homes", {}).get(kind) or []
+        if not homes:
+            raise HTTPException(400, "This server doesn't say where new ones go, so make it on the server itself")
+        try:
+            href = davlib.make_collection(client(acc), homes[0], kind, name)
+        except DavError as exc:
+            _fail(exc)
+        out = refresh_account(user, acc_id)
+        if colour is not None:
+            set_collection(user, acc_id, href, colour=colour)
+        return out
+
+    def calendars(user, writable=False):
+        out = []
+        for a in load(user):
+            for c in a.get("collections", []):
+                if c["kind"] == "calendar" and c.get("enabled", True) and not (writable and c.get("readonly")):
+                    out.append((a, c))
+        return out
+
+    def calendar_of(user, acc_id, href):
+        acc = find(user, acc_id)
+        col = next((c for c in acc["collections"] if c["href"] == href and c["kind"] == "calendar"), None)
+        if col is None:
+            raise HTTPException(404, "That calendar isn't there any more")
+        if col.get("readonly"):
+            raise HTTPException(403, "That calendar is read-only")
+        return acc, col
+
+    # --- events --------------------------------------------------------------------------
+
+    def events(user, start, end):
+        s, e = _day(start, "start"), _day(end, "end")
+        if e <= s or e - s > dt.timedelta(days=400):
+            raise HTTPException(400, "Ask for at most 400 days at a time")
+
+        def one(acc, col):
+            key = (user.id, acc["id"], col["href"], s.isoformat(), e.isoformat())
+            with cache_lock:
+                hit = events_cache.get(key)
+            if hit and time.time() - hit[0] < EVENTS_FRESH:
+                return hit[1], None
+            try:
+                rows = davlib.calendar_query(client(acc), col["href"], s, e)
+            except (DavError, HTTPException) as exc:
+                return [], f"{col.get('label') or col['name']}: {getattr(exc, 'detail', None) or exc}"
+            out = []
+            for href, etag, ics in rows:
+                for ev in davlib.occurrences(ics, s, e):
+                    out.append({**ev, "href": href, "etag": etag, "account": acc["id"], "calendar": col["href"],
+                                "colour": col.get("colour", 0), "readonly": bool(col.get("readonly"))})
+            with cache_lock:
+                events_cache[key] = (time.time(), out)
+                if len(events_cache) > 400:
+                    events_cache.pop(next(iter(events_cache)))
+            return out, None
+
+        jobs = [pool.submit(one, a, c) for a, c in calendars(user)]
+        out, errors = [], []
+        for j in jobs:
+            evs, err = j.result()
+            out += evs
+            if err:
+                errors.append(err)
+        out.sort(key=lambda x: (x["start"][:10], not x["all_day"], x["start"]))
+        return {"events": out, "errors": errors}
+
+    def get_event(user, acc_id, href):
+        acc = find(user, acc_id)
+        try:
+            _, headers, body, _ = client(acc).request("GET", href, ok=(200,))
+            fields = davlib.master_fields(body.decode("utf-8", "replace"))
+        except DavError as exc:
+            _fail(exc)
+        return {**fields, "etag": headers.get("etag", ""), "href": href, "account": acc_id}
+
+    def save_event(user, acc_id, calendar, fields, href=None, etag=None, occurrence_start=None, from_account=None):
+        acc, col = calendar_of(user, acc_id, calendar)
+        c = client(acc)
+        existing, moving = None, False
+        try:
+            if href:
+                src_acc = find(user, from_account or acc_id)
+                _, headers, body, _ = client(src_acc).request("GET", href, ok=(200,))
+                existing, etag = body.decode("utf-8", "replace"), etag or headers.get("etag")
+                moving = (from_account or acc_id) != acc_id or not href.startswith(calendar)
+            ics, uid = davlib.build_event(fields, existing, occurrence_start)
+            if href and not moving:
+                c.request("PUT", href, ics, headers={"Content-Type": "text/calendar; charset=utf-8",
+                                                     **({"If-Match": etag} if etag else {})}, ok=(200, 201, 204))
+                target = href
+            else:
+                target = calendar.rstrip("/") + "/" + uuid.uuid4().hex + ".ics"
+                c.request("PUT", target, ics, headers={"Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"},
+                          ok=(200, 201, 204))
+                if moving:
+                    try:
+                        client(src_acc).request("DELETE", href, headers={"If-Match": etag} if etag else {}, ok=(200, 204, 404))
+                    except DavError:
+                        c.request("DELETE", target, ok=(200, 204, 404))     # don't leave a copy behind
+                        raise
+        except DavError as exc:
+            if exc.status == 412:
+                raise HTTPException(409, "Someone changed this event meanwhile. Open it again to see the new version.") from exc
+            _fail(exc)
+        forget_events(user.id)
+        return {"href": target, "uid": uid, "account": acc_id, "calendar": calendar}
+
+    def delete_event(user, acc_id, href, etag=None, occurrence_start=None):
+        acc = find(user, acc_id)
+        c = client(acc)
+        try:
+            if occurrence_start:
+                _, headers, body, _ = c.request("GET", href, ok=(200,))
+                ics = davlib.exclude_occurrence(body.decode("utf-8", "replace"), occurrence_start)
+                hdrs = {"Content-Type": "text/calendar; charset=utf-8"}
+                if headers.get("etag"):
+                    hdrs["If-Match"] = headers["etag"]
+                c.request("PUT", href, ics, headers=hdrs, ok=(200, 201, 204))
+            else:
+                c.request("DELETE", href, headers={"If-Match": etag} if etag else {}, ok=(200, 204, 404))
+        except DavError as exc:
+            if exc.status == 412:
+                raise HTTPException(409, "Someone changed this event meanwhile. Reload and try again.") from exc
+            _fail(exc)
+        forget_events(user.id)
+        return {"ok": True}
+
+    # --- contacts -----------------------------------------------------------------------
+
+    def books(user):
+        return [(a, c) for a in load(user) for c in a.get("collections", [])
+                if c["kind"] == "addressbook" and c.get("enabled", True)]
+
+    def sync_contacts(user, acc_id=None):
+        """Bring the local copy of every shown address book up to date (by ETag)."""
+        key = (user.id, acc_id)
+        if key in syncing:
+            return
+        syncing.add(key)
+        try:
+            st = store(user)
+            for acc in load(user):
+                if acc_id and acc["id"] != acc_id:
+                    continue
+                cards = st.get(f"cards:{acc['id']}", {})
+                shown = {c["href"] for c in acc.get("collections", []) if c["kind"] == "addressbook" and c.get("enabled", True)}
+                cards = {h: v for h, v in cards.items() if v.get("book") in shown}
+                try:
+                    c = client(acc)
+                    for book in shown:
+                        remote = davlib.list_etags(c, book)
+                        mine = {h for h, v in cards.items() if v["book"] == book}
+                        for h in mine - set(remote):
+                            cards.pop(h, None)
+                        stale = [h for h, etag in remote.items() if h not in cards or cards[h]["etag"] != etag]
+                        for h, (etag, vcard) in davlib.multiget(c, book, stale).items():
+                            cards[h] = {"etag": etag, "book": book, "card": davlib.parse_vcard(vcard)}
+                except (DavError, HTTPException) as exc:
+                    log.warning("Contacts sync of %s failed: %s", acc.get("label"), getattr(exc, "detail", exc))
+                    continue
+                st.set(f"cards:{acc['id']}", cards)
+                st.set(f"synced:{acc['id']}", time.time())
+        finally:
+            syncing.discard(key)
+
+    def all_cards(user):
+        st = store(user)
+        out = []
+        for acc in load(user):
+            names = {c["href"]: c.get("label") or c["name"] for c in acc.get("collections", [])}
+            for h, v in st.get(f"cards:{acc['id']}", {}).items():
+                out.append({**v["card"], "href": h, "etag": v["etag"], "account": acc["id"], "book": v["book"],
+                            "book_name": names.get(v["book"], ""),
+                            "readonly": any(c.get("readonly") for c in acc["collections"] if c["href"] == v["book"])})
+        return out
+
+    def stale(user):
+        st = store(user)
+        return any(time.time() - (st.get(f"synced:{a['id']}") or 0) > CONTACTS_FRESH for a in load(user))
+
+    def contacts(user, q="", refresh=False):
+        if refresh:
+            sync_contacts(user)
+        elif stale(user):
+            threading.Thread(target=sync_contacts, args=(user,), daemon=True).start()
+        q = (q or "").strip().lower()
+        out = all_cards(user)
+        if q:
+            out = [c for c in out if q in c["fn"].lower() or q in c["org"].lower()
+                   or any(q in e["value"].lower() for e in c["emails"]) or any(q in p["value"] for p in c["phones"])]
+        out.sort(key=lambda c: (c["fn"] or "~").lower())
+        return out
+
+    def save_contact(user, acc_id, book, fields, href=None, etag=None):
+        acc = find(user, acc_id)
+        col = next((c for c in acc["collections"] if c["href"] == book and c["kind"] == "addressbook"), None)
+        if col is None:
+            raise HTTPException(404, "That address book isn't there any more")
+        if col.get("readonly"):
+            raise HTTPException(403, "That address book is read-only")
+        c = client(acc)
+        try:
+            existing = None
+            if href:
+                _, headers, body, _ = c.request("GET", href, ok=(200,))
+                existing, etag = body.decode("utf-8", "replace"), etag or headers.get("etag")
+            vcard, uid = davlib.build_vcard(fields, existing)
+            target = href or book.rstrip("/") + "/" + uuid.uuid4().hex + ".vcf"
+            hdrs = {"Content-Type": "text/vcard; charset=utf-8"}
+            hdrs.update({"If-Match": etag} if href and etag else {} if href else {"If-None-Match": "*"})
+            c.request("PUT", target, vcard, headers=hdrs, ok=(200, 201, 204))
+        except DavError as exc:
+            if exc.status == 412:
+                raise HTTPException(409, "Someone changed this contact meanwhile. Reload and try again.") from exc
+            _fail(exc)
+        sync_contacts(user, acc_id)
+        return next((x for x in all_cards(user) if x["href"] == target), {"href": target, "uid": uid})
+
+    def delete_contact(user, acc_id, href, etag=None):
+        acc = find(user, acc_id)
+        try:
+            client(acc).request("DELETE", href, headers={"If-Match": etag} if etag else {}, ok=(200, 204, 404))
+        except DavError as exc:
+            _fail(exc)
+        st = store(user)
+        cards = st.get(f"cards:{acc_id}", {})
+        cards.pop(href, None)
+        st.set(f"cards:{acc_id}", cards)
+        return {"ok": True}
+
+    # --- hooks --------------------------------------------------------------------------
+
+    @api.hook("contact_suggestions")
+    def suggest(ctx, q, limit):
+        if not load(ctx.user):
+            return []
+        if stale(ctx.user):
+            threading.Thread(target=sync_contacts, args=(ctx.user,), daemon=True).start()
+        q = q.lower()
+        out = []
+        for c in all_cards(ctx.user):
+            for e in c["emails"]:
+                if q in e["value"].lower() or q in c["fn"].lower():
+                    out.append({"name": c["fn"], "email": e["value"]})
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    @api.hook("message_view")
+    def invitation(ctx, parsed, msg):
+        part = next((a for a in parsed.get("attachments", [])
+                     if a["content_type"] in ("text/calendar", "application/ics")
+                     or a["filename"].lower().endswith(".ics")), None)
+        if part is None or part["size"] > 512 * 1024:
+            return None
+        from halcyon import service
+        try:
+            found = service.attachment(ctx.user, msg["account"], msg["folder"], msg["uid"], part["part"])
+            info = davlib.invite_summary(found["data"].decode("utf-8", "replace"))
+        except Exception:  # noqa: BLE001 - a broken invitation just gets no banner
+            log.debug("Invitation not readable", exc_info=True)
+            return None
+        if not info:
+            return None
+        return {"invite": {**info, "part": part["part"]}, "has_calendars": bool(calendars(ctx.user, writable=True))}
+
+    def add_invitation(user, account, folder, uid, part, acc_id, calendar):
+        from halcyon import service
+        acc, col = calendar_of(user, acc_id, calendar)
+        found = service.attachment(user, account, folder, uid, part)
+        try:
+            ics, ev_uid = davlib.event_only(found["data"].decode("utf-8", "replace"))
+        except (ValueError, StopIteration) as exc:
+            raise HTTPException(400, "This invitation can't be read") from exc
+        c = client(acc)
+        name = "".join(ch for ch in ev_uid if ch.isalnum() or ch in "-_.")[:80] or uuid.uuid4().hex
+        target = calendar.rstrip("/") + "/" + name + ".ics"
+        try:
+            c.request("PUT", target, ics, headers={"Content-Type": "text/calendar; charset=utf-8"}, ok=(200, 201, 204))
+        except DavError as exc:
+            _fail(exc)
+        forget_events(user.id)
+        return {"href": target, "calendar": col.get("label") or col["name"]}
+
+    # --- routes ---------------------------------------------------------------------------
+
+    r = api.router
+
+    @r.get("/accounts")
+    def r_accounts(user=Depends(current_user)):
+        return {"accounts": [public(a) for a in load(user)], "allow_private": bool(api.settings.get("allow_private"))}
+
+    @r.post("/accounts")
+    def r_add(body: dict = Body(...), user=Depends(current_user)):
+        return add_account(user, body.get("url"), body.get("username"), body.get("password"), body.get("label"))
+
+    @r.put("/accounts/{acc_id}")
+    def r_edit(acc_id: str, body: dict = Body(...), user=Depends(current_user)):
+        return refresh_account(user, acc_id, body)
+
+    @r.post("/accounts/{acc_id}/refresh")
+    def r_refresh(acc_id: str, user=Depends(current_user)):
+        out = refresh_account(user, acc_id)
+        sync_contacts(user, acc_id)
+        return out
+
+    @r.delete("/accounts/{acc_id}")
+    def r_remove(acc_id: str, user=Depends(current_user)):
+        save(user, [a for a in load(user) if a["id"] != acc_id])
+        st = store(user)
+        st.delete(f"cards:{acc_id}")
+        st.delete(f"synced:{acc_id}")
+        forget_events(user.id, acc_id)
+        return {"ok": True}
+
+    @r.put("/collections")
+    def r_collection(body: dict = Body(...), user=Depends(current_user)):
+        return set_collection(user, body.get("account"), body.get("href"), body.get("enabled"), body.get("colour"),
+                              body.get("label"))
+
+    @r.post("/collections")
+    def r_new_collection(body: dict = Body(...), user=Depends(current_user)):
+        return new_collection(user, body.get("account"), body.get("kind"), body.get("name"), body.get("colour"))
+
+    @r.get("/events")
+    def r_events(start: str, end: str, user=Depends(current_user)):
+        return events(user, start, end)
+
+    @r.get("/event")
+    def r_event(account: str, href: str, user=Depends(current_user)):
+        return get_event(user, account, href)
+
+    @r.put("/event")
+    def r_save_event(body: dict = Body(...), user=Depends(current_user)):
+        try:
+            return save_event(user, body.get("account"), body.get("calendar"), body.get("fields") or {}, body.get("href"),
+                              body.get("etag"), body.get("occurrence_start"), body.get("from_account"))
+        except DavError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @r.post("/event/delete")
+    def r_delete_event(body: dict = Body(...), user=Depends(current_user)):
+        try:
+            return delete_event(user, body.get("account"), body.get("href"), body.get("etag"), body.get("occurrence_start"))
+        except DavError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @r.get("/contacts")
+    def r_contacts(q: str = "", refresh: bool = False, user=Depends(current_user)):
+        return {"contacts": contacts(user, q, refresh), "syncing": any(k[0] == user.id for k in syncing)}
+
+    @r.put("/contact")
+    def r_save_contact(body: dict = Body(...), user=Depends(current_user)):
+        try:
+            return save_contact(user, body.get("account"), body.get("book"), body.get("fields") or {}, body.get("href"),
+                                body.get("etag"))
+        except DavError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @r.post("/contact/delete")
+    def r_delete_contact(body: dict = Body(...), user=Depends(current_user)):
+        return delete_contact(user, body.get("account"), body.get("href"), body.get("etag"))
+
+    @r.post("/invitation")
+    def r_invitation(body: dict = Body(...), user=Depends(current_user)):
+        return add_invitation(user, int(body.get("mail_account")), body.get("folder"), int(body.get("uid")),
+                              int(body.get("part")), body.get("account"), body.get("calendar"))
+
+    # --- MCP --------------------------------------------------------------------------------
+
+    @api.mcp_tool("list_calendars", "List the user's calendars and address books (CalDAV/CardDAV).")
+    def mcp_calendars(user, args):
+        return {"collections": [{"account": a["id"], "account_label": a.get("label"), "href": c["href"], "kind": c["kind"],
+                                 "name": c.get("label") or c["name"], "shown": c.get("enabled", True),
+                                 "readonly": bool(c.get("readonly"))} for a in load(user) for c in a.get("collections", [])]}
+
+    @api.mcp_tool("list_events", "Events in the user's shown calendars between two ISO dates (end exclusive).", {
+        "type": "object", "properties": {"start": {"type": "string"}, "end": {"type": "string"}}, "required": ["start", "end"]})
+    def mcp_events(user, args):
+        return events(user, args["start"], args["end"])
+
+    @api.mcp_tool("create_event",
+                  "Add an event. start/end are ISO date-times in the user's zone (or dates with all_day). "
+                  "calendar is an href from list_calendars; without it the first writable calendar is used.", {
+                      "type": "object", "properties": {
+                          "title": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
+                          "all_day": {"type": "boolean"}, "location": {"type": "string"}, "description": {"type": "string"},
+                          "tz": {"type": "string", "description": "IANA zone, e.g. Europe/Athens"},
+                          "repeat": {"type": "string", "enum": ["", "DAILY", "WEEKLY", "MONTHLY", "YEARLY"]},
+                          "account": {"type": "string"}, "calendar": {"type": "string"}},
+                      "required": ["title", "start"]})
+    def mcp_create(user, args):
+        cals = calendars(user, writable=True)
+        pick = next(((a, c) for a, c in cals if c["href"] == args.get("calendar")
+                     and (not args.get("account") or a["id"] == args["account"])), cals[0] if cals else None)
+        if pick is None:
+            raise HTTPException(400, "No writable calendar is set up")
+        try:
+            return save_event(user, pick[0]["id"], pick[1]["href"], args)
+        except DavError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @api.mcp_tool("search_contacts", "Search the user's contacts (CardDAV) by name, email, phone or company.", {
+        "type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]})
+    def mcp_contacts(user, args):
+        return {"contacts": [{k: c[k] for k in ("fn", "emails", "phones", "org", "title")}
+                             for c in contacts(user, args.get("query", ""))[:50]]}

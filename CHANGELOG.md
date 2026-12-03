@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- Calendars & contacts plugin (`dav`), for any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud and others):
+  - Several accounts per person. Halcyon finds every calendar and address book in them; show or hide each one and give it a colour. Make new calendars and address books from Settings.
+  - A Calendar page with month, week and agenda views. Add, edit and delete events, move them to another calendar, and make them repeat. For a repeating event, delete one occurrence or the whole series. Read-only calendars are shown but not editable.
+  - A Contacts page with search: view, add, edit and delete contacts. Photos and fields Halcyon doesn't edit are kept. "Add sender to contacts" above a message.
+  - Invitations (`.ics` in a message) get a banner with an "Add to calendar" button.
+  - Address book contacts come first in the composer's address suggestions.
+  - Edits are guarded by ETags, so a change made elsewhere meanwhile isn't overwritten.
+  - MCP tools `list_calendars`, `list_events`, `create_event` and `search_contacts`.
+  - Passwords are stored encrypted with `APP_SECRET`. Servers on private networks are refused unless the administrator turns on `allow_private`.
+  - Basic and Digest sign-in (Baïkal uses Digest). Besides the address given and `/.well-known/`, Halcyon looks in `/dav.php/`, `/html/dav.php/`, `/remote.php/dav/` and `/dav/`, so a Baïkal installed with its folder as the web root is found too.
+  - A failed connection is logged with the server name and the reason (never the password).
+- `contact_suggestions` plugin hook.
+- The end-to-end test stack now also runs Radicale, to test calendars and contacts against a real CalDAV/CardDAV server.
+
+### Changed
+
+- Address suggestions merge plugin results with people you've had mail from, without duplicates.
+- New dependencies: `icalendar` and `recurring-ical-events`.
+- `docker-compose.yml` gives the Halcyon container its own DNS servers (8.8.8.8, 9.9.9.9), since the Docker daemon's resolver failed for some domains.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

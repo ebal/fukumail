@@ -73,9 +73,16 @@ admin:
 # shows every setting). Built in: remote-images, sender-trust, tracker-blocker,
 # keyboard-shortcuts, conversations, unified-folders, search-plus, local-index,
 # rainbow-quotes, headers-view, list-unsubscribe, attachment-reminder, mail-wrapped,
-# sieve.
+# sieve, dav.
 # A plugin not listed here uses its own default (all built-ins are on).
 plugins:
+  # Calendars & contacts over CalDAV/CardDAV. Each person adds their own accounts in
+  # Settings. allow_private lets them use a server at home or on the LAN.
+  dav:
+    enabled: true
+    settings:
+      allow_private: false
+      tls_verify: true
   # Filters & vacation reply over ManageSieve. Empty host = the IMAP server. The
   # standard port is 4190; the official dovecot/dovecot image listens on 34190.
   sieve:

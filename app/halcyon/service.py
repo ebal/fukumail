@@ -653,13 +653,27 @@ def save_draft(user, payload, uploads=()):
 
 
 def suggest_contacts(user, q, limit=8):
-    ids = [a.id for a in accounts.for_user(user.id)]
-    if not ids or not q:
+    """Address suggestions: plugins' address books first (contact_suggestions hook),
+    then people you've had mail from, most frequent first."""
+    if not q:
         return []
+    out, seen = [], set()
+    for _, found in plugins.call("contact_suggestions", Context(user, None), q, limit):
+        for c in found or []:
+            if c.get("email") and c["email"].lower() not in seen:
+                seen.add(c["email"].lower())
+                out.append({"name": c.get("name") or "", "email": c["email"]})
+    ids = [a.id for a in accounts.for_user(user.id)]
+    if not ids or len(out) >= limit:
+        return out[:limit]
     marks = ",".join("?" * len(ids))
     rows = db.q(
         f"""SELECT from_name AS name, from_addr AS email, COUNT(*) AS n FROM messages
             WHERE account_id IN ({marks}) AND from_addr != '' AND (from_addr LIKE ? OR from_name LIKE ?)
             GROUP BY lower(from_addr) ORDER BY n DESC LIMIT ?""",
         (*ids, f"%{q}%", f"%{q}%", limit))
-    return [{"name": r["name"], "email": r["email"]} for r in rows]
+    for r in rows:
+        if r["email"].lower() not in seen and len(out) < limit:
+            seen.add(r["email"].lower())
+            out.append({"name": r["name"], "email": r["email"]})
+    return out

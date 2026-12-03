@@ -10,7 +10,7 @@ name: webmail
 services:
   halcyon:
     build: .
-    image: halcyon-webmail:${VERSION:-0.6.0}
+    image: halcyon-webmail:${VERSION:-0.7.0}
     container_name: halcyon
     restart: unless-stopped
 
@@ -24,6 +24,13 @@ services:
     ports:
       # Bind to 127.0.0.1 when a reverse proxy on this host serves it over HTTPS.
       - "${BIND_ADDR:-127.0.0.1}:${PORT:-8780}:8780"
+
+    # Public resolvers for this container only: the Docker daemon's DNS server
+    # answers SERVFAIL for some domains (e.g. a CalDAV server's), so Halcyon
+    # couldn't reach them.
+    dns:
+      - 8.8.8.8
+      - 9.9.9.9
 
     volumes:
       - ./config.yaml:/config/config.yaml:ro

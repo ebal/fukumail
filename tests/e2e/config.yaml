@@ -8,4 +8,5 @@ mail:
   tls_verify: false   # the Dovecot test container has a self-signed certificate
 plugins:
   sieve: {enabled: true, settings: {host: dovecot, port: 34190, security: starttls}}
+  dav: {enabled: true, settings: {allow_private: true}}   # Radicale is on the test network
   sender-trust: {enabled: true, settings: {dns_checks: false}}

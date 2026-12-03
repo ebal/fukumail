@@ -1,0 +1,18 @@
+id: dav
+name: Calendars & contacts
+description: Your calendars and address books from any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…). Several accounts and calendars, invitations from mail, and contacts in address suggestions.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: allow_private
+    label: Allow servers on private networks
+    type: boolean
+    default: false
+    help: Turn on if your CalDAV/CardDAV server runs at home or on your LAN (192.168.x.x, 10.x.x.x, a docker network). Off, Halcyon only connects to public addresses.
+  - key: tls_verify
+    label: Check server certificates
+    type: boolean
+    default: true
+    help: Turn off only for a self-signed certificate on your own server.

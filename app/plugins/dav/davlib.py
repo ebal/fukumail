@@ -1,0 +1,688 @@
+"""CalDAV (RFC 4791) and CardDAV (RFC 6352) client pieces for the dav plugin.
+
+* `Client` speaks WebDAV over HTTP(S) with http.client. It resolves the host once and
+  connects to that address (so a DNS answer can't change between the private-address
+  check and the connection), follows redirects itself, and sends Basic or Bearer auth.
+* `discover` finds the principal, the calendar and address book homes, and every
+  collection in them.
+* Events: `calendar_query`, `occurrences` (recurring events expanded), `build_event`.
+* Contacts: `list_etags`, `multiget`, `parse_vcard`, `build_vcard`.
+
+Nothing here touches the database or Halcyon users; plugin.py does that.
+"""
+import base64
+import datetime as dt
+import hashlib
+import http.client
+import ipaddress
+import re
+import socket
+import ssl
+import uuid
+import xml.etree.ElementTree as ET
+from urllib.parse import quote, unquote, urljoin, urlsplit
+
+import icalendar
+import recurring_ical_events
+
+D, C, CARD, CS, ICAL = "DAV:", "urn:ietf:params:xml:ns:caldav", "urn:ietf:params:xml:ns:carddav", \
+    "http://calendarserver.org/ns/", "http://apple.com/ns/ical/"
+XMLNS = f'xmlns:d="{D}" xmlns:c="{C}" xmlns:card="{CARD}" xmlns:cs="{CS}" xmlns:ical="{ICAL}"'
+USER_AGENT = "Halcyon Webmail (CalDAV/CardDAV)"
+
+
+class DavError(Exception):
+    def __init__(self, message, status=0):
+        super().__init__(message)
+        self.status = status
+
+
+def tag(ns, name):
+    return f"{{{ns}}}{name}"
+
+
+# --- HTTP -------------------------------------------------------------------------------
+
+def _blocked(ip):
+    ip = ipaddress.ip_address(ip)
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+
+
+class _Pinned(http.client.HTTPConnection):
+    def __init__(self, host, port, ip, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._ip = ip
+
+    def connect(self):
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
+
+
+class _PinnedTLS(http.client.HTTPSConnection):
+    def __init__(self, host, port, ip, timeout, context):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def parse_challenge(header):
+    """The parameters of a Digest WWW-Authenticate challenge, or None."""
+    m = re.search(r"\bDigest\s+(.*)", header or "", re.I | re.S)
+    if not m:
+        return None
+    params = {k.lower(): (q if q or v.startswith('"') else v)
+              for k, q, v in re.findall(r'([\w-]+)\s*=\s*(?:"([^"]*)"|([^,\s]*))', m.group(1))}
+    return params if params.get("nonce") else None
+
+
+def digest_header(ch, username, password, method, uri, nc=1, cnonce=None):
+    """An Authorization header for a Digest challenge (RFC 7616: MD5, SHA-256, -sess, qop=auth)."""
+    algo = (ch.get("algorithm") or "MD5").upper()
+    hname = "sha256" if algo.startswith("SHA-256") else "md5"
+    h = lambda s: hashlib.new(hname, s.encode()).hexdigest()  # noqa: E731
+    cnonce = cnonce or uuid.uuid4().hex[:16]
+    realm, nonce = ch.get("realm", ""), ch["nonce"]
+    ha1 = h(f"{username}:{realm}:{password}")
+    if algo.endswith("-SESS"):
+        ha1 = h(f"{ha1}:{nonce}:{cnonce}")
+    ha2 = h(f"{method}:{uri}")
+    qops = [q.strip() for q in (ch.get("qop") or "").split(",") if q.strip()]
+    ncs = f"{nc:08x}"
+    if "auth" in qops:
+        response = h(f"{ha1}:{nonce}:{ncs}:{cnonce}:auth:{ha2}")
+    else:
+        response = h(f"{ha1}:{nonce}:{ha2}")
+    esc = lambda s: str(s).replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
+    parts = [f'username="{esc(username)}"', f'realm="{esc(realm)}"', f'nonce="{nonce}"', f'uri="{uri}"',
+             f"algorithm={ch.get('algorithm') or 'MD5'}", f'response="{response}"']
+    if "auth" in qops:
+        parts += ["qop=auth", f"nc={ncs}", f'cnonce="{cnonce}"']
+    if ch.get("opaque"):
+        parts.append(f'opaque="{ch["opaque"]}"')
+    return "Digest " + ", ".join(parts)
+
+
+class Client:
+    def __init__(self, url, username="", password="", token=None, allow_private=False, verify=True, timeout=20):
+        if not re.match(r"^https?://", url or "", re.I):
+            url = "https://" + (url or "").lstrip("/")
+        self.base = url if url.endswith("/") else url + "/"
+        self.username, self.password, self.token = username, password, token
+        self.allow_private, self.timeout = allow_private, timeout
+        self.digest, self.nc = None, 0       # the server's Digest challenge, once it sent one
+        self.ctx = ssl.create_default_context()
+        if not verify:
+            self.ctx.check_hostname = False
+            self.ctx.verify_mode = ssl.CERT_NONE
+
+    def url(self, href):
+        return urljoin(self.base, href)
+
+    def _connection(self, parts):
+        host, port = parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+        if not host:
+            raise DavError("That server address isn't valid")
+        try:
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except OSError as exc:
+            raise DavError(f"Can't find the server {host}") from exc
+        ip = infos[0][4][0]
+        if not self.allow_private and any(_blocked(i[4][0]) for i in infos):
+            raise DavError(f"{host} is on a private network. Ask your administrator to allow private servers.")
+        if parts.scheme == "https":
+            return _PinnedTLS(host, port, ip, self.timeout, self.ctx)
+        return _Pinned(host, port, ip, self.timeout)
+
+    def request(self, method, href, body=None, headers=None, depth=None, ok=(200, 201, 204, 207)):
+        url = self.url(href)
+        hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
+        send_auth, retried = True, False
+        if depth is not None:
+            hdrs["Depth"] = str(depth)
+        data = body.encode() if isinstance(body, str) else body
+        if data is not None and "Content-Type" not in hdrs:
+            hdrs["Content-Type"] = "application/xml; charset=utf-8"
+        for _ in range(6):
+            parts = urlsplit(url)
+            conn = self._connection(parts)
+            path = parts.path or "/"
+            if parts.query:
+                path += "?" + parts.query
+            auth = self._auth(method, path) if send_auth else None
+            try:
+                conn.request(method, path, body=data, headers={**hdrs, **({"Authorization": auth} if auth else {})})
+                res = conn.getresponse()
+                payload = res.read(20 * 1024 * 1024)
+            except (OSError, http.client.HTTPException) as exc:
+                raise DavError(f"Can't reach {parts.hostname} ({exc})") from exc
+            finally:
+                conn.close()
+            if res.status in (301, 302, 303, 307, 308) and res.getheader("Location"):
+                new = urljoin(url, res.getheader("Location"))
+                if urlsplit(new).hostname != parts.hostname:
+                    send_auth = False                   # never send the password to another host
+                url = new
+                if res.status == 303:
+                    method, data = "GET", None
+                continue
+            if res.status == 401:
+                # Baïkal and some others use Digest: answer the challenge once (or again when the nonce went stale).
+                ch = parse_challenge(", ".join(res.headers.get_all("WWW-Authenticate") or []))
+                if send_auth and ch and not self.token and (not retried or ch.get("stale", "").lower() == "true"):
+                    self.digest, self.nc, retried = ch, 0, True
+                    continue
+                raise DavError("The server didn't accept the username or password", 401)
+            if res.status not in ok:
+                raise DavError(f"The server answered {res.status} {res.reason} for {method} {urlsplit(url).path}", res.status)
+            return res.status, {k.lower(): v for k, v in res.getheaders()}, payload, url
+        raise DavError("Too many redirects")
+
+    def _auth(self, method, path):
+        if self.token:
+            return f"Bearer {self.token}"
+        if not (self.username or self.password):
+            return None
+        if self.digest:
+            self.nc += 1
+            return digest_header(self.digest, self.username, self.password, method, path, self.nc)
+        return "Basic " + base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
+
+    # WebDAV
+    def propfind(self, href, props, depth=0):
+        body = f'<?xml version="1.0" encoding="utf-8"?><d:propfind {XMLNS}><d:prop>{props}</d:prop></d:propfind>'
+        _, _, payload, final = self.request("PROPFIND", href, body, depth=depth, ok=(207,))
+        return multistatus(payload, final)
+
+    def report(self, href, body, depth=1):
+        _, _, payload, final = self.request("REPORT", href, body, depth=depth, ok=(207,))
+        return multistatus(payload, final)
+
+
+def multistatus(payload, base):
+    """[{href (absolute path), status, props: {tag: element}}] from a 207 answer."""
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError as exc:
+        raise DavError("The server sent something that isn't WebDAV") from exc
+    out = []
+    for resp in root.iter(tag(D, "response")):
+        href = resp.findtext(tag(D, "href")) or ""
+        props, status = {}, resp.findtext(tag(D, "status")) or ""
+        for ps in resp.findall(tag(D, "propstat")):
+            if " 200 " not in (ps.findtext(tag(D, "status")) or "") + " ":
+                continue
+            found = ps.find(tag(D, "prop"))
+            for prop in (found if found is not None else []):
+                props[prop.tag] = prop
+        out.append({"href": unquote(urlsplit(urljoin(base, href)).path), "status": status, "props": props})
+    return out
+
+
+def _text(props, ns, name):
+    el = props.get(tag(ns, name))
+    return (el.text or "").strip() if el is not None and el.text else ""
+
+
+def _href(props, ns, name):
+    el = props.get(tag(ns, name))
+    h = el.find(tag(D, "href")) if el is not None else None
+    return unquote(h.text.strip()) if h is not None and h.text else ""
+
+
+# --- discovery ------------------------------------------------------------------------------
+
+def discover(client):
+    """Find calendars and address books starting from whatever URL the person gave:
+    a server root, a /.well-known address, a principal or a collection."""
+    principal = None
+    # The address given, the well-known redirects, then where common servers keep DAV:
+    # Baïkal (/dav.php/, or /html/dav.php/ when the web root is the install folder),
+    # Nextcloud/ownCloud (/remote.php/dav/), SOGo and others (/dav/).
+    for start in ("", "/.well-known/caldav", "/.well-known/carddav", "/dav.php/", "/html/dav.php/", "/remote.php/dav/", "/dav/"):
+        try:
+            res = client.propfind(start or client.base, "<d:current-user-principal/><d:resourcetype/>")
+        except DavError as exc:
+            if exc.status == 401:
+                raise
+            continue
+        for r in res:
+            principal = _href(r["props"], D, "current-user-principal") or principal
+        if principal:
+            break
+    homes = {"calendar": [], "addressbook": []}
+    if principal:
+        res = client.propfind(principal, "<c:calendar-home-set/><card:addressbook-home-set/>")
+        for r in res:
+            for kind, ns, name in (("calendar", C, "calendar-home-set"), ("addressbook", CARD, "addressbook-home-set")):
+                el = r["props"].get(tag(ns, name))
+                if el is not None:
+                    homes[kind] += [unquote(h.text.strip()) for h in el.findall(tag(D, "href")) if h.text]
+    found, seen = [], set()
+    starts = {h for v in homes.values() for h in v} or {urlsplit(client.base).path}
+    starts.add(urlsplit(client.base).path)
+    for home in sorted(starts):
+        try:
+            rows = client.propfind(home, COLLECTION_PROPS, depth=1)
+        except DavError as exc:
+            if exc.status == 401:
+                raise
+            continue
+        for r in rows:
+            col = collection(r)
+            if col and col["href"] not in seen:
+                seen.add(col["href"])
+                found.append(col)
+    if not found and not principal:
+        raise DavError("No calendars or address books found there. Check the address: it's often "
+                       "https://server/remote.php/dav (Nextcloud), https://server/dav.php (Baïkal) or https://server/ (Radicale).")
+    return {"principal": principal, "homes": homes, "collections": found}
+
+
+COLLECTION_PROPS = ("<d:resourcetype/><d:displayname/><ical:calendar-color/><c:supported-calendar-component-set/>"
+                    "<cs:getctag/><d:sync-token/><d:current-user-privilege-set/><c:calendar-description/>")
+
+
+def collection(r):
+    rt = r["props"].get(tag(D, "resourcetype"))
+    if rt is None:
+        return None
+    if rt.find(tag(C, "calendar")) is not None:
+        kind = "calendar"
+        comps = r["props"].get(tag(C, "supported-calendar-component-set"))
+        names = {c.get("name", "").upper() for c in comps} if comps is not None else {"VEVENT"}
+        if "VEVENT" not in names:
+            return None     # task lists and journals
+    elif rt.find(tag(CARD, "addressbook")) is not None:
+        kind = "addressbook"
+    else:
+        return None
+    privs = r["props"].get(tag(D, "current-user-privilege-set"))
+    readonly = False
+    if privs is not None:
+        granted = {p.tag for priv in privs.findall(tag(D, "privilege")) for p in priv}
+        readonly = not granted & {tag(D, "write"), tag(D, "write-content"), tag(D, "all"), tag(D, "bind")}
+    color = _text(r["props"], ICAL, "calendar-color")[:7]
+    href = r["href"] if r["href"].endswith("/") else r["href"] + "/"
+    name = _text(r["props"], D, "displayname") or href.rstrip("/").rsplit("/", 1)[-1]
+    return {"href": href, "kind": kind, "name": name, "color": color if re.match(r"^#[0-9a-fA-F]{6}$", color) else "",
+            "readonly": readonly, "ctag": _text(r["props"], CS, "getctag") or _text(r["props"], D, "sync-token")}
+
+
+def make_collection(client, home, kind, name, color=""):
+    """Create a calendar (MKCALENDAR) or address book (extended MKCOL) under `home`."""
+    href = home.rstrip("/") + "/" + uuid.uuid4().hex[:12] + "/"
+    esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;")  # noqa: E731
+    if kind == "calendar":
+        body = (f'<?xml version="1.0" encoding="utf-8"?><c:mkcalendar {XMLNS}><d:set><d:prop>'
+                f"<d:displayname>{esc(name)}</d:displayname>"
+                + (f"<ical:calendar-color>{esc(color)}</ical:calendar-color>" if color else "")
+                + '<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>'
+                "</d:prop></d:set></c:mkcalendar>")
+        client.request("MKCALENDAR", href, body, ok=(201,))
+    else:
+        body = (f'<?xml version="1.0" encoding="utf-8"?><d:mkcol {XMLNS}><d:set><d:prop>'
+                f"<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype>"
+                f"<d:displayname>{esc(name)}</d:displayname></d:prop></d:set></d:mkcol>")
+        client.request("MKCOL", href, body, ok=(201,))
+    return href
+
+
+# --- events --------------------------------------------------------------------------------
+
+def _utc(t):
+    return t.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def calendar_query(client, href, start, end):
+    """[(href, etag, ics)] of events in [start, end) (aware datetimes)."""
+    body = (f'<?xml version="1.0" encoding="utf-8"?><c:calendar-query {XMLNS}><d:prop><d:getetag/><c:calendar-data/>'
+            f'</d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'
+            f'<c:time-range start="{_utc(start)}" end="{_utc(end)}"/></c:comp-filter></c:comp-filter></c:filter>'
+            "</c:calendar-query>")
+    out = []
+    for r in client.report(href, body):
+        data = _text(r["props"], C, "calendar-data")
+        if data:
+            out.append((r["href"], _text(r["props"], D, "getetag"), data))
+    return out
+
+
+def _iso(value):
+    if isinstance(value, dt.datetime):
+        return value.isoformat()
+    if isinstance(value, dt.date):
+        return value.isoformat()
+    return None
+
+
+def occurrences(ics, start, end):
+    """Expanded occurrences of the events in one .ics resource within [start, end)."""
+    try:
+        cal = icalendar.Calendar.from_ical(ics)
+    except ValueError:
+        return []
+    # recurring_ical_events stamps every occurrence with a RECURRENCE-ID, so whether an
+    # event repeats is read from the source components.
+    series = {str(c.get("UID")) for c in cal.walk("VEVENT")
+              if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID") is not None}
+    out = []
+    try:
+        events = recurring_ical_events.of(cal).between(start, end)
+    except Exception:  # noqa: BLE001 - a broken RRULE: show what we can
+        events = [c for c in cal.walk("VEVENT")]
+    for ev in events:
+        s = ev.get("DTSTART")
+        if s is None:
+            continue
+        s = s.dt
+        e = ev.get("DTEND").dt if ev.get("DTEND") is not None else None
+        if e is None:
+            dur = ev.get("DURATION")
+            e = s + (dur.dt if dur is not None else (dt.timedelta(days=1) if not isinstance(s, dt.datetime) else dt.timedelta()))
+        uid = str(ev.get("UID") or "")
+        out.append({
+            "uid": uid,
+            "title": str(ev.get("SUMMARY") or ""),
+            "start": _iso(s), "end": _iso(e),
+            "all_day": not isinstance(s, dt.datetime),
+            "location": str(ev.get("LOCATION") or ""),
+            "description": str(ev.get("DESCRIPTION") or ""),
+            "recurring": uid in series,
+            "status": str(ev.get("STATUS") or ""),
+            "organizer": str(ev.get("ORGANIZER") or "").replace("mailto:", "").replace("MAILTO:", ""),
+        })
+    return out
+
+
+FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
+
+
+def _when(value, all_day, tz):
+    if all_day:
+        return dt.date.fromisoformat(value[:10])
+    t = dt.datetime.fromisoformat(value)
+    if t.tzinfo is None:
+        try:
+            from zoneinfo import ZoneInfo
+            t = t.replace(tzinfo=ZoneInfo(tz or "UTC"))
+        except Exception:  # noqa: BLE001 - unknown zone name
+            t = t.replace(tzinfo=dt.timezone.utc)
+    return t
+
+
+def master_fields(ics):
+    """The editable fields of the main event in a resource (for the editor)."""
+    cal = icalendar.Calendar.from_ical(ics)
+    ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
+    if ev is None:
+        raise DavError("This event can't be edited here")
+    s = ev.get("DTSTART").dt
+    e = ev.get("DTEND").dt if ev.get("DTEND") is not None else s
+    rrule = ev.get("RRULE")
+    freq = ""
+    if rrule:
+        freq = (rrule.get("FREQ") or [""])[0]
+        if set(rrule) - {"FREQ"}:
+            freq = "CUSTOM"     # BYDAY, COUNT, UNTIL...: kept as it is unless changed
+    tzname = getattr(getattr(s, "tzinfo", None), "key", "") or ""
+    return {"uid": str(ev.get("UID") or ""), "title": str(ev.get("SUMMARY") or ""), "start": _iso(s), "end": _iso(e),
+            "all_day": not isinstance(s, dt.datetime), "location": str(ev.get("LOCATION") or ""),
+            "description": str(ev.get("DESCRIPTION") or ""), "repeat": freq, "tz": tzname}
+
+
+def build_event(fields, existing=None, occurrence_start=None):
+    """An .ics for a new event, or `existing` changed. With `occurrence_start` (one
+    occurrence of a repeating event was edited), a change of time moves the whole series
+    by the same amount."""
+    now = dt.datetime.now(dt.timezone.utc)
+    if existing:
+        cal = icalendar.Calendar.from_ical(existing)
+        ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
+        if ev is None:
+            raise DavError("This event can't be edited here")
+    else:
+        cal = icalendar.Calendar()
+        cal.add("prodid", "-//Halcyon Webmail//EN")
+        cal.add("version", "2.0")
+        ev = icalendar.Event()
+        ev.add("uid", fields.get("uid") or f"{uuid.uuid4()}@halcyon")
+        ev.add("created", now)
+        cal.add_component(ev)
+    title = str(fields.get("title") or "").strip()
+    if not title:
+        raise DavError("Give the event a title")
+    for key, prop in (("title", "SUMMARY"), ("location", "LOCATION"), ("description", "DESCRIPTION")):
+        if key in fields:
+            ev.pop(prop, None)
+            if str(fields[key] or "").strip():
+                ev.add(prop, str(fields[key]).strip() if key != "description" else str(fields[key]))
+    if fields.get("start"):
+        all_day = bool(fields.get("all_day"))
+        start = _when(fields["start"], all_day, fields.get("tz"))
+        end = _when(fields.get("end") or fields["start"], all_day, fields.get("tz"))
+        if all_day and end <= start:
+            end = start + dt.timedelta(days=1)
+        if not all_day and end < start:
+            raise DavError("The event ends before it starts")
+        if existing and occurrence_start and ev.get("RRULE"):
+            # One occurrence of a series was edited: move the whole series by the same amount.
+            base = ev.get("DTSTART").dt
+            old = _when(occurrence_start, all_day, fields.get("tz"))
+            if isinstance(base, dt.datetime) == (not all_day):
+                if isinstance(base, dt.datetime) and base.tzinfo is None:   # floating time
+                    old, start, end = (t.replace(tzinfo=None) for t in (old, start, end))
+                length = end - start
+                start = base + (start - old)
+                end = start + length
+        for prop in ("DTSTART", "DTEND", "DURATION"):
+            ev.pop(prop, None)
+        ev.add("dtstart", start)
+        ev.add("dtend", end)
+    repeat = fields.get("repeat")
+    if repeat is not None and repeat != "CUSTOM":
+        ev.pop("RRULE", None)
+        if repeat in FREQS:
+            ev.add("rrule", {"FREQ": repeat})
+    for prop in ("DTSTAMP", "LAST-MODIFIED"):
+        ev.pop(prop, None)
+    ev.add("dtstamp", now)
+    ev.add("last-modified", now)
+    seq = int(ev.get("SEQUENCE") or 0)
+    ev.pop("SEQUENCE", None)
+    ev.add("sequence", seq + 1 if existing else 0)
+    if hasattr(cal, "add_missing_timezones"):
+        try:
+            cal.add_missing_timezones()
+        except Exception:  # noqa: BLE001 - VTIMEZONE is a nicety; servers accept TZID alone
+            pass
+    return cal.to_ical().decode(), str(ev.get("UID"))
+
+
+def exclude_occurrence(ics, occurrence_start):
+    """Delete one occurrence of a repeating event (adds an EXDATE)."""
+    cal = icalendar.Calendar.from_ical(ics)
+    ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
+    if ev is None or not ev.get("RRULE"):
+        raise DavError("Not a repeating event")
+    base = ev.get("DTSTART").dt
+    when = _when(occurrence_start, not isinstance(base, dt.datetime), "")
+    if isinstance(when, dt.datetime) and getattr(base, "tzinfo", None):
+        when = when.astimezone(base.tzinfo)
+    ev.add("exdate", when)
+    return cal.to_ical().decode()
+
+
+def invite_summary(ics):
+    """What an invitation (.ics attached to a mail) is about, for a banner."""
+    try:
+        cal = icalendar.Calendar.from_ical(ics)
+    except ValueError:
+        return None
+    ev = next(iter(cal.walk("VEVENT")), None)
+    if ev is None or ev.get("DTSTART") is None:
+        return None
+    s = ev.get("DTSTART").dt
+    e = ev.get("DTEND").dt if ev.get("DTEND") is not None else None
+    return {"uid": str(ev.get("UID") or ""), "title": str(ev.get("SUMMARY") or "(no title)"), "start": _iso(s),
+            "end": _iso(e) if e else None, "all_day": not isinstance(s, dt.datetime),
+            "location": str(ev.get("LOCATION") or ""), "method": str(cal.get("METHOD") or "PUBLISH").upper(),
+            "organizer": str(ev.get("ORGANIZER") or "").replace("mailto:", "").replace("MAILTO:", ""),
+            "recurring": bool(ev.get("RRULE"))}
+
+
+def event_only(ics):
+    """An invitation stripped of METHOD, ready to store in a calendar."""
+    cal = icalendar.Calendar.from_ical(ics)
+    cal.pop("METHOD", None)
+    return cal.to_ical().decode(), str(next(iter(cal.walk("VEVENT"))).get("UID"))
+
+
+# --- contacts -----------------------------------------------------------------------------
+
+def list_etags(client, href):
+    """{href: etag} of the resources in a collection."""
+    rows = client.propfind(href, "<d:getetag/><d:resourcetype/>", depth=1)
+    base = unquote(urlsplit(client.url(href)).path).rstrip("/") + "/"
+    return {r["href"]: _text(r["props"], D, "getetag") for r in rows if r["href"].rstrip("/") + "/" != base}
+
+
+def multiget(client, href, hrefs):
+    """{href: (etag, vcard)} fetched 50 at a time."""
+    out = {}
+    hrefs = list(hrefs)
+    for i in range(0, len(hrefs), 50):
+        items = "".join(f"<d:href>{quote(h)}</d:href>" for h in hrefs[i:i + 50])
+        body = (f'<?xml version="1.0" encoding="utf-8"?><card:addressbook-multiget {XMLNS}>'
+                f"<d:prop><d:getetag/><card:address-data/></d:prop>{items}</card:addressbook-multiget>")
+        for r in client.report(href, body):
+            data = _text(r["props"], CARD, "address-data")
+            if data:
+                out[r["href"]] = (_text(r["props"], D, "getetag"), data)
+    return out
+
+
+def _unfold(text):
+    return re.sub(r"\r?\n[ \t]", "", text.replace("\r\n", "\n")).split("\n")
+
+
+def _unescape(v):
+    return re.sub(r"\\([nN,;\\])", lambda m: "\n" if m.group(1) in "nN" else m.group(1), v)
+
+
+def _escape(v):
+    return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
+
+
+def _lines(text):
+    """[(name, params, value)] of a vCard, unfolded; group prefixes dropped."""
+    out = []
+    for line in _unfold(text):
+        if ":" not in line:
+            continue
+        head, value = line.split(":", 1)
+        name, *params = head.split(";")
+        out.append((name.split(".")[-1].upper(), params, value))
+    return out
+
+
+def _types(params):
+    t = []
+    for p in params:
+        k, _, v = p.partition("=")
+        if k.upper() == "TYPE":
+            t += [x.lower() for x in v.strip('"').split(",")]
+        elif not v:
+            t.append(k.lower())
+    return [x for x in t if x not in ("internet", "pref", "voice")]
+
+
+def parse_vcard(text):
+    c = {"uid": "", "fn": "", "n": "", "emails": [], "phones": [], "org": "", "title": "", "note": "", "bday": "",
+         "adr": "", "url": ""}
+    for name, params, value in _lines(text):
+        if name == "UID":
+            c["uid"] = value.strip()
+        elif name == "FN":
+            c["fn"] = _unescape(value).strip()
+        elif name == "N":
+            parts = [_unescape(x) for x in re.split(r"(?<!\\);", value)] + [""] * 5
+            c["n"] = " ".join(x for x in (parts[3], parts[1], parts[2], parts[0], parts[4]) if x).strip()
+        elif name == "EMAIL":
+            c["emails"].append({"value": _unescape(value).strip(), "type": ",".join(_types(params))})
+        elif name == "TEL":
+            c["phones"].append({"value": _unescape(value).replace("tel:", "").strip(), "type": ",".join(_types(params))})
+        elif name == "ORG":
+            c["org"] = ", ".join(x for x in (_unescape(p) for p in re.split(r"(?<!\\);", value)) if x)
+        elif name in ("TITLE", "NOTE", "BDAY", "URL"):
+            c[name.lower()] = _unescape(value).strip()
+        elif name == "ADR" and not c["adr"]:
+            parts = [_unescape(x).strip() for x in re.split(r"(?<!\\);", value)]
+            c["adr"] = ", ".join(x for x in parts if x)
+    if not c["fn"]:
+        c["fn"] = c["n"] or (c["emails"][0]["value"] if c["emails"] else "") or c["org"]
+    return c
+
+
+MANAGED = {"FN", "N", "EMAIL", "TEL", "ORG", "TITLE", "NOTE", "BDAY", "URL", "ADR", "REV", "PRODID", "VERSION", "UID",
+           "BEGIN", "END"}
+
+
+def build_vcard(fields, existing=None):
+    """A vCard 3.0 with these fields. Properties Halcyon doesn't edit (photos, custom
+    fields) are kept from `existing`."""
+    fn = str(fields.get("fn") or "").strip()
+    emails = [e for e in (fields.get("emails") or []) if str(e.get("value", "")).strip()]
+    if not fn and not emails:
+        raise DavError("Give the contact a name or an email address")
+    keep, uid, adr_kept = [], str(fields.get("uid") or ""), None
+    if existing:
+        for line in _unfold(existing):
+            if ":" not in line:
+                continue
+            name = line.split(":", 1)[0].split(";")[0].split(".")[-1].upper()
+            if name == "UID":
+                uid = uid or line.split(":", 1)[1].strip()
+            elif name == "ADR" and adr_kept is None:
+                adr_kept = line
+            elif name not in MANAGED:
+                keep.append(line)
+    uid = uid or str(uuid.uuid4())
+    first, _, last = fn.rpartition(" ") if " " in fn else ("", "", fn)
+    out = ["BEGIN:VCARD", "VERSION:3.0", "PRODID:-//Halcyon Webmail//EN", f"UID:{uid}",
+           f"FN:{_escape(fn or emails[0]['value'])}", f"N:{_escape(last)};{_escape(first)};;;"]
+    for e in emails:
+        t = str(e.get("type") or "").strip().upper()
+        out.append(f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{_escape(e['value'].strip())}")
+    for p in fields.get("phones") or []:
+        if str(p.get("value", "")).strip():
+            t = str(p.get("type") or "").strip().upper()
+            out.append(f"TEL{';TYPE=' + t if t else ''}:{_escape(p['value'].strip())}")
+    for key, prop in (("org", "ORG"), ("title", "TITLE"), ("note", "NOTE"), ("bday", "BDAY"), ("url", "URL")):
+        v = str(fields.get(key) or "").strip()
+        if v:
+            out.append(f"{prop}:{_escape(v) if prop != 'URL' else v}")
+    adr = str(fields.get("adr") or "").strip()
+    if adr:
+        out.append(f"ADR:;;{_escape(adr)};;;;")
+    out += keep
+    out.append("REV:" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    out.append("END:VCARD")
+    return "\r\n".join(_fold(x) for x in out) + "\r\n", uid
+
+
+def _fold(line):
+    """Fold long lines at 75 octets without splitting a UTF-8 character."""
+    raw = line.encode()
+    if len(raw) <= 75:
+        return line
+    parts, cur = [], b""
+    for ch in line:
+        b = ch.encode()
+        if len(cur) + len(b) > (75 if not parts else 74):
+            parts.append(cur.decode())
+            cur = b""
+        cur += b
+    parts.append(cur.decode())
+    return "\r\n ".join(parts)

@@ -1,0 +1,237 @@
+"""The dav plugin's protocol pieces: WebDAV answers, events, recurrences and vCards."""
+import datetime as dt
+import importlib.util
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from conftest import ROOT
+
+_spec = importlib.util.spec_from_file_location("davlib", ROOT / "plugins" / "dav" / "davlib.py")
+dl = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dl)
+
+UTC = dt.timezone.utc
+ATH = ZoneInfo("Europe/Athens")
+
+MULTISTATUS = b"""<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:card="urn:ietf:params:xml:ns:carddav"
+   xmlns:ical="http://apple.com/ns/ical/">
+ <d:response><d:href>/dav/calendars/me/</d:href>
+  <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+ <d:response><d:href>/dav/calendars/me/work%20stuff/</d:href>
+  <d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Work</d:displayname>
+   <ical:calendar-color>#FF8800FF</ical:calendar-color>
+   <d:current-user-privilege-set><d:privilege><d:read/></d:privilege><d:privilege><d:write/></d:privilege></d:current-user-privilege-set>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  <d:propstat><d:prop><d:sync-token/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>
+ <d:response><d:href>/dav/calendars/me/holidays/</d:href>
+  <d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+   <d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+ <d:response><d:href>/dav/calendars/me/tasks/</d:href>
+  <d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+   <c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+ <d:response><d:href>/dav/addressbooks/me/contacts/</d:href>
+  <d:propstat><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Contacts</d:displayname></d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+</d:multistatus>"""
+
+
+def test_collections_from_a_propfind():
+    rows = dl.multistatus(MULTISTATUS, "https://dav.example.org/dav/")
+    cols = [c for c in (dl.collection(r) for r in rows) if c]
+    assert [(c["kind"], c["name"], c["readonly"]) for c in cols] == [
+        ("calendar", "Work", False), ("calendar", "holidays", True), ("addressbook", "Contacts", False)]
+    assert cols[0]["href"] == "/dav/calendars/me/work stuff/"     # decoded; task lists skipped
+
+
+def test_private_servers_are_refused_unless_allowed():
+    with pytest.raises(dl.DavError, match="private network"):
+        dl.Client("http://127.0.0.1:5232/").request("PROPFIND", "")
+    assert dl.Client("radicale.lan", allow_private=True).base == "https://radicale.lan/"
+
+
+def test_new_timed_event_round_trip():
+    ics, uid = dl.build_event({"title": "Dentist", "start": "2027-01-12T09:30", "end": "2027-01-12T10:15",
+                               "tz": "Europe/Athens", "location": "Kifisias 1", "repeat": ""})
+    assert "TZID=Europe/Athens" in ics and "SUMMARY:Dentist" in ics
+    f = dl.master_fields(ics)
+    assert f["uid"] == uid and f["title"] == "Dentist" and not f["all_day"]
+    assert f["start"].startswith("2027-01-12T09:30") and f["tz"] == "Europe/Athens"
+    occ = dl.occurrences(ics, dt.datetime(2027, 1, 1, tzinfo=UTC), dt.datetime(2027, 2, 1, tzinfo=UTC))
+    assert len(occ) == 1 and occ[0]["location"] == "Kifisias 1" and not occ[0]["recurring"]
+
+
+def test_all_day_and_validation():
+    ics, _ = dl.build_event({"title": "Holiday", "start": "2027-08-01", "end": "2027-08-01", "all_day": True})
+    f = dl.master_fields(ics)
+    assert f["all_day"] and f["start"] == "2027-08-01" and f["end"] == "2027-08-02"    # end is exclusive
+    with pytest.raises(dl.DavError, match="title"):
+        dl.build_event({"title": " ", "start": "2027-08-01"})
+    with pytest.raises(dl.DavError, match="ends before"):
+        dl.build_event({"title": "x", "start": "2027-08-01T10:00", "end": "2027-08-01T09:00", "tz": "UTC"})
+
+
+def test_weekly_series_expands_and_one_can_be_removed():
+    ics, _ = dl.build_event({"title": "Standup", "start": "2027-01-04T09:00", "end": "2027-01-04T09:15",
+                             "tz": "Europe/Athens", "repeat": "WEEKLY"})
+    jan = (dt.datetime(2027, 1, 1, tzinfo=UTC), dt.datetime(2027, 2, 1, tzinfo=UTC))
+    occ = dl.occurrences(ics, *jan)
+    assert [o["start"][:10] for o in occ] == ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]
+    assert all(o["recurring"] for o in occ)
+    fewer = dl.exclude_occurrence(ics, "2027-01-11T09:00:00+02:00")
+    assert [o["start"][:10] for o in dl.occurrences(fewer, *jan)] == ["2027-01-04", "2027-01-18", "2027-01-25"]
+
+
+def test_moving_one_occurrence_moves_the_series():
+    ics, _ = dl.build_event({"title": "Standup", "start": "2027-01-04T09:00", "end": "2027-01-04T09:15",
+                             "tz": "Europe/Athens", "repeat": "WEEKLY"})
+    # The person opened the 18 January one and moved it an hour later.
+    moved, _ = dl.build_event({"title": "Standup", "start": "2027-01-18T10:00", "end": "2027-01-18T10:30",
+                               "tz": "Europe/Athens"}, ics, occurrence_start="2027-01-18T09:00")
+    f = dl.master_fields(moved)
+    assert f["start"].startswith("2027-01-04T10:00") and f["end"].startswith("2027-01-04T10:30")
+    assert f["repeat"] == "WEEKLY"
+    assert "SEQUENCE:1" in moved
+
+
+def test_custom_rules_are_kept_unless_changed():
+    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VEVENT\r\nUID:a@b\r\nDTSTAMP:20270101T000000Z\r\n"
+           "DTSTART:20270104T080000Z\r\nDTEND:20270104T090000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE\r\nSUMMARY:Gym\r\n"
+           "X-CUSTOM:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    assert dl.master_fields(ics)["repeat"] == "CUSTOM"
+    out, uid = dl.build_event({"title": "Gym!", "repeat": "CUSTOM"}, ics)
+    assert uid == "a@b" and "BYDAY=MO,WE" in out and "X-CUSTOM:keep me" in out and "SUMMARY:Gym!" in out
+
+
+INVITE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:inv-1@example.org\r\n"
+          "DTSTAMP:20270101T000000Z\r\nDTSTART:20270210T140000Z\r\nDTEND:20270210T150000Z\r\nSUMMARY:Planning\r\n"
+          "ORGANIZER:mailto:boss@example.org\r\nLOCATION:Room 2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+
+def test_invitations():
+    info = dl.invite_summary(INVITE)
+    assert info["method"] == "REQUEST" and info["title"] == "Planning" and info["organizer"] == "boss@example.org"
+    ics, uid = dl.event_only(INVITE)
+    assert "METHOD" not in ics and uid == "inv-1@example.org"
+    assert dl.invite_summary("not a calendar") is None
+
+
+VCARD = ("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c1\r\nFN:Ada Lovelace\r\nN:Lovelace;Ada;;;\r\n"
+         "item1.EMAIL;TYPE=INTERNET,WORK,pref:ada@example.org\r\nEMAIL;TYPE=HOME:ada@home.example\r\n"
+         "TEL;TYPE=CELL,VOICE:+44 20 7946 0000\r\nORG:Analytical Engines\\, Ltd;Research\r\n"
+         "NOTE:Line one\\nLine two with a very long text that has to be folded somewhere around here so th\r\n"
+         " at the parser unfolds it\r\nPHOTO;ENCODING=b;TYPE=JPEG:AAAA\r\nX-SOCIAL:@ada\r\nEND:VCARD\r\n")
+
+
+def test_parse_vcard():
+    c = dl.parse_vcard(VCARD)
+    assert c["fn"] == "Ada Lovelace" and c["uid"] == "c1"
+    assert c["emails"] == [{"value": "ada@example.org", "type": "work"}, {"value": "ada@home.example", "type": "home"}]
+    assert c["phones"] == [{"value": "+44 20 7946 0000", "type": "cell"}]
+    assert c["org"] == "Analytical Engines, Ltd, Research"
+    assert c["note"].startswith("Line one\nLine two") and c["note"].endswith("so that the parser unfolds it")
+    assert dl.parse_vcard("BEGIN:VCARD\r\nN:Doe;Jane;;;\r\nEND:VCARD")["fn"] == "Jane Doe"
+
+
+def test_build_vcard_keeps_what_it_does_not_edit():
+    out, uid = dl.build_vcard({"fn": "Ada King", "emails": [{"value": "ada@example.org", "type": "work"}],
+                               "phones": [], "note": "Ελληνικά, και; άλλα\nδεύτερη"}, VCARD)
+    assert uid == "c1"
+    assert "PHOTO;ENCODING=b;TYPE=JPEG:AAAA" in out and "X-SOCIAL:@ada" in out
+    assert "ada@home.example" not in out and "TEL" not in out
+    back = dl.parse_vcard(out)
+    assert back["fn"] == "Ada King" and back["note"] == "Ελληνικά, και; άλλα\nδεύτερη"
+    assert all(len(line.encode()) <= 75 for line in out.split("\r\n"))
+    with pytest.raises(dl.DavError, match="name or an email"):
+        dl.build_vcard({"fn": "", "emails": []})
+
+
+def test_folding_keeps_characters_whole():
+    line = "NOTE:" + "αβγ" * 40
+    folded = dl._fold(line)
+    assert folded.replace("\r\n ", "") == line
+    assert all(len(p.encode()) <= 75 for p in folded.split("\r\n"))
+
+
+def test_digest_matches_the_rfc_example():
+    ch = dl.parse_challenge('Digest realm="testrealm@host.com", qop="auth,auth-int", '
+                            'nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41"')
+    hdr = dl.digest_header(ch, "Mufasa", "Circle Of Life", "GET", "/dir/index.html", nc=1, cnonce="0a4f113b")
+    assert 'response="6629fae49393a05397450978507c4ef1"' in hdr and "qop=auth" in hdr and "nc=00000001" in hdr
+    assert dl.parse_challenge('Basic realm="x"') is None
+
+
+def test_discovers_a_baikal_behind_digest_in_a_subfolder():
+    """Like a Baïkal whose web root is its install folder: DAV only under /html/dav.php/,
+    the well-known address redirects to a 404, and only Digest is accepted."""
+    import hashlib
+    import http.server
+    import re
+    import threading
+
+    nonce = "abc123"
+    base = "/html/dav.php"
+
+    def valid(handler):
+        auth = handler.headers.get("Authorization", "")
+        if not auth.startswith("Digest "):
+            return False
+        p = dict(re.findall(r'(\w+)="?([^",]*)"?', auth[7:]))
+        md5 = lambda s: hashlib.md5(s.encode()).hexdigest()  # noqa: E731
+        ha1, ha2 = md5("me:BaikalDAV:pw"), md5(f"{handler.command}:{p['uri']}")
+        return p["uri"] == handler.path and p["response"] == md5(f"{ha1}:{nonce}:{p['nc']}:{p['cnonce']}:auth:{ha2}")
+
+    def ms(*responses):
+        return ('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" '
+                f'xmlns:card="urn:ietf:params:xml:ns:carddav">{"".join(responses)}</d:multistatus>').encode()
+
+    def resp(href, props):
+        return f"<d:response><d:href>{href}</d:href><d:propstat><d:prop>{props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body=b"", **hdr):
+            self.send_response(code)
+            for k, v in hdr.items():
+                self.send_header(k.replace("_", "-"), v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_PROPFIND(self):  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path.startswith("/.well-known/"):
+                return self.send(302, Location="/dav.php")
+            if not self.path.startswith(base):
+                return self.send(404)
+            if not valid(self):
+                return self.send(401, WWW_Authenticate=f'Digest realm="BaikalDAV",qop="auth",nonce="{nonce}",opaque="o"')
+            if self.path == base + "/":
+                return self.send(207, ms(resp(self.path, f"<d:current-user-principal><d:href>{base}/principals/me/</d:href></d:current-user-principal>")))
+            if self.path == base + "/principals/me/":
+                return self.send(207, ms(resp(self.path, f"<c:calendar-home-set><d:href>{base}/calendars/me/</d:href></c:calendar-home-set>"
+                                                         f"<card:addressbook-home-set><d:href>{base}/addressbooks/me/</d:href></card:addressbook-home-set>")))
+            if self.path == base + "/calendars/me/":
+                return self.send(207, ms(resp(self.path, "<d:resourcetype><d:collection/></d:resourcetype>"),
+                                         resp(self.path + "default/", "<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>"
+                                                                      "<d:displayname>Default</d:displayname>")))
+            if self.path == base + "/addressbooks/me/":
+                return self.send(207, ms(resp(self.path + "default/", "<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype>")))
+            return self.send(404)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}/"
+        found = dl.discover(dl.Client(url, "me", "pw", allow_private=True))
+        assert sorted((c["kind"], c["name"]) for c in found["collections"]) == [("addressbook", "default"), ("calendar", "Default")]
+        assert found["homes"]["calendar"] == [base + "/calendars/me/"]
+        with pytest.raises(dl.DavError, match="username or password"):
+            dl.discover(dl.Client(url, "me", "wrong", allow_private=True))
+    finally:
+        srv.shutdown()

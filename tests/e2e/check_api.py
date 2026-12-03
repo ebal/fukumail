@@ -178,7 +178,7 @@ def mcp(method, params=None):
 
 names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
 want = {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain",
-        "get_mail_filters", "set_vacation_reply"}
+        "get_mail_filters", "set_vacation_reply", "list_calendars", "list_events", "create_event", "search_contacts"}
 check("mcp tools", want <= names, sorted(names))
 res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
 check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)
@@ -254,6 +254,90 @@ check("filters read back", st["model"]["rules"][0]["name"] == "Newsletters" and 
 call("PUT", "/api/plugins/sieve/state", {"rules": [{"name": "x", "conditions": [], "actions": []}]}, expect=400)
 pv = call("POST", "/api/plugins/sieve/preview", model)
 check("sieve preview", 'fileinto "Newsletters"' in pv.get("script", "") and "vacation" in pv.get("script", ""), pv)
+
+# --- calendars & contacts against Radicale ---------------------------------------------
+D = "/api/plugins/dav"
+call("POST", f"{D}/accounts", {"url": "http://radicale:5232/", "username": "me", "password": "wrong"}, expect=401)
+dav = call("POST", f"{D}/accounts", {"url": "http://radicale:5232/", "username": "me", "password": "pw", "label": "Radicale"})
+check("dav account added", dav.get("label") == "Radicale" and dav.get("homes", {}).get("calendar"), dav)
+check("dav password never sent back", "secret" not in dav and "password" not in json.dumps(dav))
+aid = dav["id"]
+for kind, name in (("calendar", "Home"), ("calendar", "Work"), ("addressbook", "Friends")):
+    dav = call("POST", f"{D}/collections", {"account": aid, "kind": kind, "name": name})
+cols = {c["name"]: c for c in dav["collections"]}
+check("several calendars and an address book", {"Home", "Work", "Friends"} <= set(cols), sorted(cols))
+check("each calendar its own colour", cols["Home"]["colour"] != cols["Work"]["colour"], cols)
+home, work, friends = cols["Home"]["href"], cols["Work"]["href"], cols["Friends"]["href"]
+
+ev = call("PUT", f"{D}/event", {"account": aid, "calendar": home, "fields": {
+    "title": "Dentist", "start": "2027-01-12T09:30", "end": "2027-01-12T10:15", "tz": "Europe/Athens", "location": "Kifisias 1"}})
+call("PUT", f"{D}/event", {"account": aid, "calendar": work, "fields": {
+    "title": "Standup", "start": "2027-01-04T09:00", "end": "2027-01-04T09:15", "tz": "Europe/Athens", "repeat": "WEEKLY"}})
+call("PUT", f"{D}/event", {"account": aid, "calendar": home, "fields": {
+    "title": "Holiday", "start": "2027-01-20", "end": "2027-01-22", "all_day": True}})
+JAN = "start=2027-01-01T00:00:00Z&end=2027-02-01T00:00:00Z"
+evs = call("GET", f"{D}/events?{JAN}")["events"]
+titles = [e["title"] for e in evs]
+check("events from both calendars", titles.count("Standup") == 4 and "Dentist" in titles and "Holiday" in titles, titles)
+check("all-day event", next(e for e in evs if e["title"] == "Holiday")["all_day"])
+call("PUT", f"{D}/collections", {"account": aid, "href": work, "enabled": False})
+check("hidden calendar left out", "Standup" not in [e["title"] for e in call("GET", f"{D}/events?{JAN}")["events"]])
+call("PUT", f"{D}/collections", {"account": aid, "href": work, "enabled": True})
+
+full = call("GET", f"{D}/event?account={aid}&href={ev['href']}")
+check("event read back", full.get("title") == "Dentist" and full.get("tz") == "Europe/Athens", full)
+moved = call("PUT", f"{D}/event", {"account": aid, "calendar": work, "href": ev["href"], "etag": full["etag"], "from_account": aid,
+                                   "fields": {"title": "Dentist (moved)", "start": "2027-01-13T11:00", "end": "2027-01-13T11:45",
+                                              "tz": "Europe/Athens", "location": "Kifisias 1"}})
+evs = call("GET", f"{D}/events?{JAN}")["events"]
+dent = [e for e in evs if e["title"].startswith("Dentist")]
+check("event moved to the other calendar", len(dent) == 1 and dent[0]["calendar"] == work and dent[0]["start"].startswith("2027-01-13T11:00"), dent)
+call("PUT", f"{D}/event", {"account": aid, "calendar": work, "href": moved["href"], "etag": '"stale"', "fields": {"title": "x"}}, expect=409)
+stand = [e for e in evs if e["title"] == "Standup"]
+call("POST", f"{D}/event/delete", {"account": aid, "href": stand[1]["href"], "occurrence_start": stand[1]["start"]})
+left = [e["start"][:10] for e in call("GET", f"{D}/events?{JAN}")["events"] if e["title"] == "Standup"]
+check("one occurrence removed", left == ["2027-01-04", "2027-01-18", "2027-01-25"], left)
+
+c = call("PUT", f"{D}/contact", {"account": aid, "book": friends, "fields": {
+    "fn": "Zelda Contact", "emails": [{"value": "zelda@friends.example", "type": "home"}], "phones": [{"value": "+30 210 1234567", "type": "cell"}],
+    "org": "Hyrule, Inc", "note": "Met at FOSDEM"}})
+check("contact saved", c.get("fn") == "Zelda Contact" and c.get("org") == "Hyrule, Inc", c)
+found = call("GET", f"{D}/contacts?q=hyrule")["contacts"]
+check("contact search", [x["fn"] for x in found] == ["Zelda Contact"], found)
+sug = call("GET", "/api/contacts/suggest?q=zel")["contacts"]
+check("address book in suggestions", sug and sug[0]["email"] == "zelda@friends.example", sug)
+call("PUT", f"{D}/contact", {"account": aid, "book": friends, "href": c["href"], "etag": c["etag"],
+                             "fields": {**c, "fn": "Zelda Renamed"}})
+check("contact edited", [x["fn"] for x in call("GET", f"{D}/contacts?q=zelda")["contacts"]] == ["Zelda Renamed"])
+
+import email.message  # noqa: E402
+import smtplib  # noqa: E402
+
+inv = email.message.EmailMessage()
+inv["From"], inv["To"], inv["Subject"] = "Boss <boss@example.org>", "me@example.com", "Invitation: Planning"
+inv.set_content("You're invited.")
+inv.add_attachment(("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:plan-1@example.org\r\n"
+                    "DTSTAMP:20270101T000000Z\r\nDTSTART:20270115T140000Z\r\nDTEND:20270115T150000Z\r\nSUMMARY:Planning\r\n"
+                    "ORGANIZER:mailto:boss@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode(),
+                   maintype="text", subtype="calendar", filename="invite.ics", params={"method": "REQUEST"})
+with smtplib.SMTP("greenmail", 3025) as s:
+    s.send_message(inv)
+hit = None
+for _ in range(20):
+    hit = next((i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=20")["items"] if i["subject"] == "Invitation: Planning"), None)
+    if hit:
+        break
+    time.sleep(1)
+msg = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={hit['uid']}") if hit else {}
+invite = msg.get("plugins", {}).get("dav", {}).get("invite") or {}
+check("invitation recognised", invite.get("title") == "Planning" and invite.get("method") == "REQUEST", msg.get("plugins"))
+if invite:
+    call("POST", f"{D}/invitation", {"mail_account": acc, "folder": "INBOX", "uid": hit["uid"], "part": invite["part"],
+                                     "account": aid, "calendar": home})
+check("invitation added to the calendar", "Planning" in [e["title"] for e in call("GET", f"{D}/events?{JAN}")["events"]])
+res = mcp("tools/call", {"name": "create_event", "arguments": {"title": "From an agent", "start": "2027-01-28T12:00",
+                                                               "end": "2027-01-28T13:00", "tz": "UTC", "calendar": work}})
+check("mcp create_event", "error" not in res and "From an agent" in [e["title"] for e in call("GET", f"{D}/events?{JAN}")["events"]], res)
 
 # --- live updates: a new mail reaches an open event stream through IDLE (or polling)
 import queue  # noqa: E402

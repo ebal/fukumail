@@ -45,6 +45,26 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | GET/POST/PUT/DELETE | `/api/tags` | Manage tags |
 | POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files) |
 | POST | `/api/drafts` | Same as send; saves to Drafts |
+| GET | `/api/contacts/suggest?q=…` | Address suggestions: address books first (`dav` plugin), then people you've had mail from |
+
+Plugins add routes under `/api/plugins/<id>/`. The two with the most:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET/PUT | `/api/plugins/sieve/state` | Filters and vacation reply (`{rules, vacation}`); PUT writes the Sieve script |
+| POST | `/api/plugins/sieve/preview` | The Sieve script a model would produce |
+| GET/POST | `/api/plugins/dav/accounts` | CalDAV/CardDAV accounts. POST `{url, username, password, label?}` finds every calendar and address book. Passwords are never returned |
+| PUT/DELETE | `/api/plugins/dav/accounts/{id}` | Change (re-checks the server) or remove an account. `POST …/{id}/refresh` looks for new calendars |
+| PUT | `/api/plugins/dav/collections` | `{account, href, enabled?, colour?, label?}`: show or hide a calendar or address book, colour 0–7 |
+| POST | `/api/plugins/dav/collections` | `{account, kind: calendar\|addressbook, name}`: make one on the server |
+| GET | `/api/plugins/dav/events?start=…&end=…` | Events of every shown calendar in the range (ISO dates, at most 400 days), repeating ones expanded. Returns `{events, errors}` |
+| GET | `/api/plugins/dav/event?account=…&href=…` | One event's editable fields and ETag |
+| PUT | `/api/plugins/dav/event` | `{account, calendar, fields: {title, start, end, all_day, tz, location, description, repeat}, href?, etag?, from_account?, occurrence_start?}`. Without `href` it adds; with it, it changes (409 if someone else changed it meanwhile), moving it when `calendar` differs |
+| POST | `/api/plugins/dav/event/delete` | `{account, href, etag?, occurrence_start?}`: with `occurrence_start`, only that occurrence of a repeating event |
+| GET | `/api/plugins/dav/contacts?q=…&refresh=1` | Contacts of every shown address book (a local copy, checked every 5 minutes) |
+| PUT | `/api/plugins/dav/contact` | `{account, book, fields: {fn, emails, phones, org, title, bday, url, adr, note}, href?, etag?}` |
+| POST | `/api/plugins/dav/contact/delete` | `{account, href, etag?}` |
+| POST | `/api/plugins/dav/invitation` | `{mail_account, folder, uid, part, account, calendar}`: add an invitation attached to a message |
 
 The `message` JSON for send and drafts:
 
@@ -108,5 +128,8 @@ claude mcp add --transport http halcyon https://mail.example.com/mcp \
 | `check_sender_domain` | sender-trust plugin: grade a domain's mail set-up |
 | `get_conversation` | conversations plugin: every message in a thread, oldest first |
 | `mail_stats` | mail-wrapped plugin: volume, top senders and rhythm for a year |
+| `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off |
+| `list_calendars`, `list_events`, `create_event` | dav plugin: calendars and address books; events in a range; add an event |
+| `search_contacts` | dav plugin: find people by name, email, phone or company |
 
 Plugins can add their own tools; see [plugins.md](plugins.md).

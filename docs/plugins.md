@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 14 built-in ones (in
+Everything beyond the basics in Halcyon is a plugin. The 15 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -82,10 +82,11 @@ def register(api):
 | `after_send` | `ctx, email_message` | — |
 | `transform_html` | `body, ctx, parsed, msg` | The new sanitised HTML (or `None` to leave it). Runs in a chain: each plugin gets the previous one's output |
 | `fulltext_provider` | `ctx` | A function `fts_query -> (sql, params)` selecting `messages.rowid`s that match; ORed into every word search |
+| `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you've had mail from |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
-the message or the send. Examples: `sieve` (an external protocol, settings tabs and MCP tools), `tracker-blocker` (`transform_html`), `local-index`
+the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions`, `message_view` for invitations), `sieve` (an external protocol, settings tabs and MCP tools), `tracker-blocker` (`transform_html`), `local-index`
 (`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,

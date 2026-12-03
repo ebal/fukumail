@@ -1,0 +1,178 @@
+/* Calendars & contacts. Theme tokens only; calendar colours are the c0–c7 pastel pairs. */
+.dv-loading { display: grid; place-items: center; height: 100%; min-height: 12rem; }
+.dv-empty { display: grid; justify-items: center; gap: .6rem; text-align: center; max-width: 30rem; margin: 12vh auto; padding: 1rem; }
+.dv-empty > .i { width: 2.4rem; height: 2.4rem; color: var(--accent); }
+.dv-empty.small { margin: 3rem auto; }
+.dv-empty h2 { margin: 0; font-size: 1.2rem; }
+.dv-banner { margin: 0 0 .6rem; }
+.dv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.grow { flex: 1; min-width: 0; }
+.spin .i { animation: spin .8s linear infinite; }
+
+/* calendar page */
+.dv-cal { display: grid; grid-template-columns: 14rem minmax(0, 1fr); height: 100%; min-height: 0; }
+.dv-side { display: flex; flex-direction: column; gap: .9rem; padding: 1rem .8rem; border-right: 1px solid var(--border); overflow: auto; }
+.dv-new { justify-content: center; }
+.dv-group-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); margin: 0 .3rem .35rem; }
+.dv-calrow { display: flex; align-items: center; gap: .55rem; padding: .35rem .4rem; border-radius: 8px; cursor: pointer; font-size: .88rem; }
+.dv-calrow:hover { background: var(--surface-2); }
+.dv-calrow input { position: absolute; opacity: 0; pointer-events: none; }
+.dv-box { width: 1rem; height: 1rem; border-radius: 5px; border: 2px solid var(--c-fg); display: grid; place-items: center; flex: none; color: var(--c-bg); }
+.dv-box .i { width: .7rem; height: .7rem; opacity: 0; }
+.dv-calrow input:checked + .dv-box { background: var(--c-fg); }
+.dv-calrow input:checked + .dv-box .i { opacity: 1; }
+.dv-calrow input:focus-visible + .dv-box { box-shadow: var(--ring); }
+.dv-calname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-calrow .i { width: .85rem; height: .85rem; }
+.dv-side > .btn-ghost { justify-content: flex-start; margin-top: auto; }
+
+.dv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: .8rem 1rem 1rem; }
+.dv-bar { display: flex; align-items: center; gap: .4rem; margin-bottom: .7rem; flex-wrap: wrap; }
+.dv-fwd .i { transform: rotate(180deg); }
+.dv-title { font-size: 1.15rem; font-weight: 600; margin: 0 auto 0 .5rem; }
+.dv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.dv-ev {
+  display: flex; align-items: baseline; gap: .3rem; width: 100%; min-width: 0; padding: .1rem .4rem; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font-size: .76rem; line-height: 1.35; text-align: left; cursor: pointer;
+}
+.dv-ev::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--c-fg); flex: none; align-self: center; }
+.dv-ev:hover { background: var(--c-bg); }
+.dv-ev.allday { background: var(--c-bg); color: var(--c-fg); font-weight: 600; }
+.dv-ev.allday::before { display: none; }
+.dv-evt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dv-time { color: var(--text-3); white-space: nowrap; flex: none; }
+
+/* month */
+.dv-month { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.dv-dow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--surface-2); }
+.dv-dow span { padding: .4rem .55rem; font-size: .74rem; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
+.dv-days { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(5.4rem, 1fr)); }
+.dv-day { display: flex; flex-direction: column; gap: .1rem; padding: .25rem .25rem .3rem; border-top: 1px solid var(--border); border-left: 1px solid var(--border); min-width: 0; cursor: default; }
+.dv-day:nth-child(7n + 1) { border-left: 0; }
+.dv-day.out { background: var(--surface-2); }
+.dv-day.out .dv-num { color: var(--text-3); }
+.dv-num { align-self: flex-start; min-width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.dv-day.today .dv-num { background: var(--accent); color: var(--accent-contrast); }
+.dv-more { border: 0; background: none; color: var(--text-2); font-size: .74rem; text-align: left; padding: .05rem .4rem; cursor: pointer; }
+.dv-more:hover { color: var(--accent); }
+
+/* week */
+.dv-week { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.dv-week-head, .dv-week-allday { display: grid; grid-template-columns: 3.4rem repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--border); }
+.dv-week-head span { padding: .45rem .5rem; font-size: .8rem; color: var(--text-2); }
+.dv-week-head b { font-size: 1.05rem; color: var(--text); margin-right: .2rem; }
+.dv-week-head .today b { color: var(--accent); }
+.dv-week-allday { background: var(--surface-2); }
+.dv-week-allday > span { font-size: .7rem; padding: .35rem; }
+.dv-week-allday > div { display: grid; gap: .1rem; padding: .2rem; border-left: 1px solid var(--border); min-width: 0; min-height: 1.8rem; }
+.dv-week-scroll { flex: 1; overflow: auto; display: grid; grid-template-columns: 3.4rem repeat(7, minmax(0, 1fr)); position: relative; }
+.dv-hours span { display: block; height: var(--hour); font-size: .7rem; color: var(--text-3); text-align: right; padding-right: .45rem; transform: translateY(-.45rem); }
+.dv-col {
+  position: relative; height: calc(var(--hour) * 24); border-left: 1px solid var(--border);
+  background-image: linear-gradient(var(--border) 1px, transparent 1px); background-size: 100% var(--hour);
+}
+.dv-col.today { background-color: var(--accent-soft); }
+.dv-block {
+  position: absolute; flex-direction: column; align-items: stretch; gap: 0; overflow: hidden; padding: .2rem .4rem;
+  background: var(--c-bg); color: var(--c-fg); border-left: 3px solid var(--c-fg); border-radius: 6px; box-shadow: 0 0 0 1px var(--surface);
+}
+.dv-block::before { display: none; }
+.dv-block.short { flex-direction: row; align-items: center; gap: .35rem; padding-top: 0; padding-bottom: 0; }
+.dv-block .dv-evt { font-weight: 600; }
+.dv-block .dv-time { color: inherit; opacity: .8; }
+.dv-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--danger); pointer-events: none; }
+.dv-now::before { content: ""; position: absolute; left: -.3rem; top: -.25rem; width: .55rem; height: .55rem; border-radius: 50%; background: var(--danger); }
+
+/* agenda */
+.dv-agenda { overflow: auto; display: grid; gap: .3rem; }
+.dv-agenda-day { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .8rem; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.dv-agenda-date { display: flex; align-items: baseline; gap: .4rem; }
+.dv-agenda-date b { font-size: 1.3rem; }
+.dv-agenda-date span { font-size: .78rem; color: var(--text-3); }
+.dv-agenda-day.today .dv-agenda-date b { color: var(--accent); }
+.dv-agenda-list { display: grid; gap: .15rem; }
+.dv-agenda-ev { display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem; border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; font-size: .9rem; min-width: 0; }
+.dv-agenda-ev:hover { background: var(--surface-2); }
+.dv-agenda-ev .dot { background: var(--c-fg); }
+.dv-agenda-when { width: 8.5rem; flex: none; color: var(--text-2); font-size: .84rem; }
+.dv-agenda-ev .i { width: .85rem; height: .85rem; }
+
+/* dialogs */
+.dv-dialog { width: 34rem; }
+.dv-form, .dv-cform { display: grid; gap: .8rem; padding: 1.1rem 1.2rem; }
+.dv-form header { display: flex; align-items: center; gap: .6rem; }
+.dv-form header .dot { width: .9rem; height: .9rem; background: var(--c-fg); }
+.dv-title-in { flex: 1; font-size: 1.1rem; font-weight: 600; }
+.dv-form label, .dv-cform label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 500; color: var(--text-2); }
+.dv-form label .input, .dv-cform label .input, .dv-accform label .input { font-size: .92rem; font-weight: 400; color: var(--text); }
+.dv-form label.dv-check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; }
+.dv-when { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) 8rem; align-items: center; gap: .4rem .5rem; font-size: .85rem; }
+.dv-when .input { width: 100%; }
+.dv-when .dv-t[hidden] { display: none; }
+.dv-form .hint { display: flex; align-items: center; gap: .35rem; margin: 0; }
+.dv-form .hint .i { width: .85rem; height: .85rem; }
+.dv-form footer, .dv-cform footer { display: flex; align-items: center; gap: .4rem; margin-top: .2rem; }
+.dv-contact-dlg { width: 36rem; }
+
+/* contacts */
+.dv-contacts { display: grid; grid-template-columns: 20rem minmax(0, 1fr); height: 100%; min-height: 0; }
+.dv-clist { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
+.dv-csearch { display: flex; gap: .3rem; padding: .8rem; }
+.dv-csearch .input { flex: 1; }
+.dv-cl { overflow: auto; flex: 1; padding: 0 .5rem .8rem; }
+.dv-letter { font-size: .72rem; font-weight: 600; color: var(--text-3); padding: .6rem .5rem .2rem; }
+.dv-crow { display: flex; align-items: center; gap: .65rem; width: 100%; padding: .45rem .5rem; border: 0; border-radius: 10px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.dv-crow:hover { background: var(--surface-2); }
+.dv-crow.active { background: var(--accent-soft); }
+.dv-crow .avatar { width: 2rem; height: 2rem; font-size: .75rem; }
+.dv-crow .grow { display: grid; }
+.dv-crow .faint { font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-cname { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-pad { padding: 1rem .5rem; }
+.dv-card { overflow: auto; min-height: 0; }
+.dv-cview { max-width: 42rem; padding: 1.6rem 2rem; }
+.dv-cview header { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.4rem; }
+.dv-cview h2 { margin: 0; font-size: 1.35rem; }
+.avatar.big { width: 3.6rem; height: 3.6rem; font-size: 1.2rem; }
+.dv-cview dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .65rem 1rem; margin: 0; }
+.dv-cview dt { color: var(--text-3); font-size: .82rem; text-transform: capitalize; padding-top: .1rem; }
+.dv-cview dd { margin: 0; overflow-wrap: anywhere; }
+.dv-cform { max-width: 40rem; padding: 1.4rem 2rem; }
+.dv-cform h2 { margin: 0; font-size: 1.2rem; }
+.dv-multi { display: grid; gap: .35rem; margin-top: -.5rem; }
+.dv-mrow { display: flex; gap: .35rem; align-items: center; }
+.dv-mtype { width: 6.5rem; flex: none; }
+.dv-multi .btn-ghost { justify-self: start; }
+
+/* settings */
+.dv-set { display: grid; gap: .9rem; }
+.dv-set > .muted { margin: 0; }
+.dv-acc { border: 1px solid var(--border); border-radius: var(--radius); padding: .7rem .8rem; display: grid; gap: .3rem; background: var(--surface); }
+.dv-acc-head { display: flex; align-items: center; gap: .3rem; }
+.dv-acc-head .grow { display: grid; }
+.dv-acc-head .faint { font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dv-coll { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; border-top: 1px solid var(--border); font-size: .9rem; }
+.dv-coll > .faint .i { width: .95rem; height: .95rem; }
+.dv-swatches { display: flex; gap: .2rem; }
+.dv-sw { width: 1.05rem; height: 1.05rem; border-radius: 50%; border: 2px solid transparent; background: var(--c-fg); cursor: pointer; padding: 0; }
+.dv-sw.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text); }
+.dv-acc-actions { display: flex; gap: .3rem; }
+.dv-add > summary { list-style: none; display: inline-flex; cursor: pointer; }
+.dv-add > summary::-webkit-details-marker { display: none; }
+.dv-accform { display: grid; gap: .6rem; margin-top: .7rem; padding: .9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.dv-accform label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 500; color: var(--text-2); }
+.dv-accform .hint { margin: -.2rem 0 0; }
+.dv-buttons { display: flex; justify-content: flex-end; gap: .4rem; }
+
+/* invitation banner */
+.dv-invite .btn { margin-left: auto; flex: none; }
+
+@media (max-width: 760px) {
+  .dv-cal { grid-template-columns: 1fr; }
+  .dv-side { display: none; }
+  .dv-contacts { grid-template-columns: 1fr; }
+  .dv-contacts .dv-card:empty { display: none; }
+  .dv-grid { grid-template-columns: 1fr; }
+  .dv-agenda-when { width: 6rem; }
+}
