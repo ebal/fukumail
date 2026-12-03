@@ -2,6 +2,7 @@
     Authorization: Bearer hal_...
 Interactive docs: /api/docs
 """
+import asyncio
 import json
 import re
 import secrets
@@ -10,6 +11,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, db, service, themes
@@ -17,6 +19,7 @@ from .config import config
 from .mail import accounts
 from .mail import imap as imapmod
 from .mail import pop3 as pop3mod
+from .mail import sync
 from .mail.imap import MailError
 from .plugins import plugins
 from .security import (SESSION_COOKIE, User, client_ip, create_session, current_user, drop_session,
@@ -110,6 +113,7 @@ def me(user: User = Depends(current_user)):
             "name": config.get("app.name"), "version": __version__,
             "default_theme": config.get("app.default_theme"),
             "poll_seconds": config.get("app.poll_seconds", 60),
+            "push": bool(config.get("sync.push", True)),
             "max_attachment_mb": config.get("app.max_attachment_mb", 25),
             "offline": config.get("offline"),
             "api_enabled": bool(config.get("api.enabled")),
@@ -174,6 +178,54 @@ class EmptyBody(BaseModel):
 def empty_folder(body: EmptyBody, user: User = Depends(current_user)):
     """Delete every message in the Trash or Junk folder for good. Returns `deleted`."""
     return service.empty_folder(user, body.account, body.folder)
+
+
+# --- live updates & sync ---------------------------------------------------------
+
+@router.get("/events")
+async def events(request: Request, user: User = Depends(current_user)):
+    """Server-sent events for the signed-in user. `event: mail` with
+    `{account, folder, new, gone, changed}` when a folder changed on the server
+    (new mail arrives within a second or two through IMAP IDLE). A comment line is
+    sent every 25 s so proxies keep the connection open."""
+    if not config.get("sync.push", True):
+        raise HTTPException(404, "Live updates are turned off")
+    sub = sync.bus.subscribe(user.id)
+
+    async def stream():
+        try:
+            yield "retry: 5000\nevent: hello\ndata: {}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(sub.queue.get(), 25)
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": ping\n\n"
+                    continue
+                if event.get("type") == "bye":
+                    break
+                yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+        finally:
+            sync.bus.unsubscribe(sub)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.get("/sync/status")
+def sync_status(user: User = Depends(current_user)):
+    """How complete the local header cache is per folder, and whether IDLE is on."""
+    return sync.status(user)
+
+
+@router.post("/sync/run")
+def sync_run(user: User = Depends(current_user)):
+    """Sync every folder of the user's accounts now (in the background)."""
+    for acc in accounts.for_user(user.id):
+        sync.manager.last_sync.pop(acc.id, None)
+    sync.manager.wake.set()
+    return {"ok": True}
 
 
 @router.get("/messages")

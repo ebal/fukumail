@@ -47,6 +47,15 @@ offline:
   enabled: true
   prefetch_messages: 50  # newest messages per folder kept for offline reading
 
+# New mail shows up at once (IMAP IDLE on the inbox), and every folder's headers are
+# kept in sync in the background, so lists open from the local cache and "All folders"
+# search covers everything. Changed folders cost one round trip with CONDSTORE servers.
+sync:
+  push: true              # live updates in the browser; false = check every poll_seconds
+  active_seconds: 120     # check every folder this often while someone has Halcyon open
+  background_minutes: 15  # ...and this often otherwise (0 = only while someone is online)
+  batch: 500              # headers fetched per round trip
+
 search:
   engine: sqlite        # SQLite FTS5; the local-index plugin adds message bodies
 

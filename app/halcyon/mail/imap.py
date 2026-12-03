@@ -161,6 +161,13 @@ def _internaldate_epoch(value):
         return 0
 
 
+def _int(value):
+    try:
+        return int(value.decode() if isinstance(value, bytes) else value)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def _uidset(uids):
     return ",".join(str(int(u)) for u in uids)
 
@@ -174,6 +181,7 @@ class _Pooled:
         self.selected = None
         self.last_used = 0.0
         self.caps = set()
+        self.status = {}   # counters from the last SELECT: exists, uidnext, modseq
 
 
 class Pool:
@@ -222,9 +230,9 @@ pool = Pool()
 class ImapBackend:
     protocol = "imap"
 
-    def __init__(self, account):
+    def __init__(self, account, use_pool=None):
         self.account = account
-        self.slot = pool.slot(account.id)
+        self.slot = (use_pool or pool).slot(account.id)
 
     # -- plumbing --
     def _ensure(self):
@@ -239,6 +247,12 @@ class ImapBackend:
                 s.caps = set(data[0].decode().upper().split()) if typ == "OK" else set()
             except Exception:
                 s.caps = set()
+            if "CONDSTORE" in s.caps and "ENABLE" in s.caps:
+                # SELECT then reports HIGHESTMODSEQ, so sync can ask only for what changed.
+                try:
+                    s.conn.enable("CONDSTORE")
+                except imaplib.IMAP4.error:
+                    pass
         elif time.time() - s.last_used > 60:
             s.conn.noop()
         return s.conn
@@ -266,6 +280,11 @@ class ImapBackend:
                 self.slot.selected = None
                 raise MailError(f"Can't open folder {utf7_decode(folder)}")
             self.slot.selected = folder
+            self.slot.status = {
+                "exists": _int(data[0]) or 0,
+                "uidnext": _int(conn.response("UIDNEXT")[1][0]),
+                "modseq": _int(conn.response("HIGHESTMODSEQ")[1][0]),
+            }
             typ, val = conn.response("UIDVALIDITY")
             uidvalidity = int(val[0]) if val and val[0] else None
             self._check_uidvalidity(folder, uidvalidity)
@@ -281,7 +300,8 @@ class ImapBackend:
             cache.forget(self.account.id, folder)
         if not row or row["uidvalidity"] != uidvalidity:
             db.run("INSERT INTO folder_state(account_id, folder, uidvalidity) VALUES(?,?,?) "
-                   "ON CONFLICT(account_id, folder) DO UPDATE SET uidvalidity=excluded.uidvalidity",
+                   "ON CONFLICT(account_id, folder) DO UPDATE SET uidvalidity=excluded.uidvalidity, "
+                   "uidnext=NULL, modseq=NULL, exists_count=NULL, complete=0",
                    (self.account.id, folder, uidvalidity))
 
     # -- folders --
@@ -417,6 +437,15 @@ class ImapBackend:
 
     def list(self, folder, offset=0, limit=50, q="", fulltext=None):
         tree = query.parse(q)
+        if tree is None and folder_complete(self.account.id, folder):
+            # The whole folder is in the cache: catch up on what changed, then page locally.
+            try:
+                self.sync_folder(folder)
+                return cache.page(self.account.id, folder, offset, limit)
+            except MailError:
+                raise
+            except Exception:  # noqa: BLE001 - fall back to the slow path below
+                log.exception("Cache listing failed for %s", folder)
 
         def work(conn):
             self._select(conn, folder, force=True)
@@ -469,6 +498,83 @@ class ImapBackend:
                 if not summary["date"]:
                     summary["date"] = _internaldate_epoch(rec["internaldate"])
                 cache.upsert(self.account.id, folder, rec["uid"], summary, rec["flags"], rec["size"])
+
+    # -- incremental sync --
+    def sync_folder(self, folder, batch=500, pause=0.0, should_stop=None):
+        """Bring the header cache of one folder up to date with the server.
+
+        Cheap when nothing changed: one SELECT, compared with what we stored last time
+        (UIDNEXT, message count and, with CONDSTORE, HIGHESTMODSEQ). Otherwise flags come
+        from `CHANGEDSINCE` (CONDSTORE) or the newest messages, expunged messages are found
+        by comparing UIDs, and headers of new messages are fetched `batch` at a time.
+        Returns {"new", "gone", "changed", "complete"}.
+        """
+        from .. import db
+
+        aid = self.account.id
+
+        def probe(conn):
+            self._select(conn, folder, force=True)
+            st = dict(self.slot.status)
+            prev = state(aid, folder)
+            cached = cache.count(aid, folder)
+            complete = bool(prev.get("complete"))
+            condstore = st.get("modseq") is not None
+            same_shape = (complete and st.get("uidnext") is not None and prev.get("uidnext") == st["uidnext"]
+                          and st["exists"] == cached)
+            if same_shape and condstore and prev.get("modseq") == st["modseq"]:
+                return st, [], 0, 0
+            changed = 0
+            if st["exists"]:
+                if condstore and complete and prev.get("modseq"):
+                    typ, data = conn.uid("FETCH", "1:*", "(UID FLAGS)", f"(CHANGEDSINCE {prev['modseq']})")
+                    changed = self._apply_flags(folder, parse_fetch(data) if typ == "OK" else [])
+                elif cached:
+                    known = sorted(cache.cached_uids(aid, folder), reverse=True)
+                    # Without CONDSTORE, flag changes are checked on the newest messages only.
+                    recent = known if condstore else known[:500]
+                    for chunk in _chunks(recent, 1000):
+                        typ, data = conn.uid("FETCH", _uidset(chunk), "(UID FLAGS)")
+                        changed += self._apply_flags(folder, parse_fetch(data) if typ == "OK" else [])
+            if same_shape:
+                return st, [], 0, changed
+            server = set(self._all_uids(conn)) if st["exists"] else set()
+            known = cache.cached_uids(aid, folder)
+            gone = known - server
+            if gone:
+                cache.forget(aid, folder, gone)
+            return st, sorted(server - known, reverse=True), len(gone), changed
+
+        st, new, gone, changed = self.run(probe)
+        fetched = 0
+        for chunk in _chunks(new, max(50, int(batch))):
+            if should_stop and should_stop():
+                break
+            self.run(lambda conn, chunk=chunk: (self._select(conn, folder), self._refresh(conn, folder, chunk)))
+            fetched += len(chunk)
+            if pause:
+                time.sleep(pause)
+        complete = fetched == len(new)
+        db.run("""INSERT INTO folder_state(account_id, folder, uidnext, modseq, exists_count, synced_at, complete)
+                  VALUES(?,?,?,?,?,?,?)
+                  ON CONFLICT(account_id, folder) DO UPDATE SET uidnext=excluded.uidnext, modseq=excluded.modseq,
+                      exists_count=excluded.exists_count, synced_at=excluded.synced_at, complete=excluded.complete""",
+               (aid, folder, st.get("uidnext"), st.get("modseq"), st["exists"], int(time.time()), 1 if complete else 0))
+        return {"new": fetched, "gone": gone, "changed": changed, "complete": complete}
+
+    def _apply_flags(self, folder, recs):
+        """Store fetched FLAGS in the cache; returns how many differed."""
+        uids = [r["uid"] for r in recs]
+        known = {}
+        for chunk in _chunks(uids, 500):
+            known.update(cache.get(self.account.id, folder, chunk))
+        changed = 0
+        for rec in recs:
+            row = known.get(rec["uid"])
+            if row is not None and set((row["flags"] or "").split()) != set(rec["flags"]):
+                cache.set_flags(self.account.id, folder, rec["uid"], rec["flags"])
+                changed += 1
+        return changed
 
     # -- messages --
     def fetch_raw(self, folder, uid):
@@ -586,3 +692,112 @@ def probe(server, verify=True):
         except Exception:
             pass
     return {"ok": True, "ms": int((time.time() - started) * 1000), "capabilities": caps}
+
+
+def _chunks(items, n):
+    for i in range(0, len(items), n):
+        yield items[i:i + n]
+
+
+def state(account_id, folder):
+    """What the last sync stored for a folder ({} if never synced)."""
+    from .. import db
+
+    row = db.one("SELECT * FROM folder_state WHERE account_id=? AND folder=?", (account_id, folder))
+    return dict(row) if row else {}
+
+
+def folder_complete(account_id, folder):
+    return bool(state(account_id, folder).get("complete"))
+
+
+# --- IMAP IDLE ------------------------------------------------------------------
+
+class Idler:
+    """Waits for changes in one folder with IMAP IDLE (RFC 2177), over a connection of
+    its own. Python 3.13's imaplib has no IDLE, so the command is spoken by hand:
+    send `tag IDLE`, read untagged lines until something changes or time is up,
+    send `DONE`, read the tagged reply.
+    """
+
+    CHANGE = re.compile(rb"^\* (?:\d+ (?:EXISTS|EXPUNGE|FETCH|RECENT)|VANISHED)\b", re.I)
+
+    def __init__(self, account, folder="INBOX"):
+        self.account, self.folder = account, folder
+        self.conn = None
+        self.supported = True
+        self._done_lock = threading.Lock()
+        self._done_sent = True
+        self._stopped = False
+
+    def open(self):
+        self.conn = connect(self.account.incoming, self.account.username, self.account.password,
+                            self.account.tls_verify)
+        typ, data = self.conn.capability()
+        caps = set(data[0].decode().upper().split()) if typ == "OK" and data and data[0] else set()
+        self.supported = "IDLE" in caps
+        typ, _ = self.conn.select(quote(self.folder), readonly=True)
+        if typ != "OK":
+            raise MailError(f"Can't open folder {utf7_decode(self.folder)}")
+
+    def wait(self, seconds):
+        """IDLE for up to `seconds`. True when the folder changed. Raises on a broken
+        connection (the caller reconnects)."""
+        conn = self.conn
+        tag = conn._new_tag()
+        # A dead network would otherwise block the read forever.
+        conn.sock.settimeout(seconds + 90)
+        conn.send(tag + b" IDLE\r\n")
+        while True:
+            line = conn.readline()
+            if not line:
+                raise EOFError("IMAP server closed the connection")
+            if line.startswith(b"+"):
+                break
+            if line.startswith(tag):
+                raise MailError(f"IDLE refused: {line.decode(errors='replace').strip()}")
+        with self._done_lock:
+            self._done_sent = False
+        timer = threading.Timer(seconds, self.done)
+        timer.daemon = True
+        timer.start()
+        changed = False
+        try:
+            if self._stopped:
+                self.done()
+            while True:
+                line = conn.readline()
+                if not line:
+                    raise EOFError("IMAP server closed the connection")
+                if line.startswith(tag):
+                    break
+                if self.CHANGE.match(line):
+                    changed = True
+                    self.done()
+        finally:
+            timer.cancel()
+        return changed
+
+    def done(self):
+        """End the current IDLE (safe to call from any thread, and more than once)."""
+        with self._done_lock:
+            if self._done_sent or self.conn is None:
+                return
+            self._done_sent = True
+            try:
+                self.conn.send(b"DONE\r\n")
+            except OSError:
+                pass
+
+    def stop(self):
+        self._stopped = True
+        self.done()
+
+    def close(self):
+        conn, self.conn = self.conn, None
+        if conn is not None:
+            try:
+                conn.sock.settimeout(10)
+                conn.logout()
+            except Exception:  # noqa: BLE001 - closing anyway
+                pass

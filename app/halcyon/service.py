@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from . import db
 from .config import config
-from .mail import accounts, cache, parse, query, smtp
+from .mail import accounts, cache, imap, parse, query, smtp, sync
 from .mail.imap import MailError
 from .plugins import plugins
 
@@ -186,6 +186,8 @@ def list_messages(user, account_id, folder, offset=0, limit=50, q=""):
         return _search_everywhere(user, (q or "") + extra, offset, limit)
     acc, be = _backend(user, account_id)
     result = be.list(folder, offset, limit, q or "", fulltext=_fulltext(user))
+    if acc.protocol == "imap" and not q and not imap.folder_complete(acc.id, folder):
+        sync.manager.nudge(acc, folder)   # cache the whole folder, so next time it opens from the cache
     _with_tags(user, result["items"])
     return result
 

@@ -157,6 +157,13 @@ MIGRATIONS = [
     # 1: conversation key for threading (root Message-ID); '' = not computed yet
     """ALTER TABLE messages ADD COLUMN thread TEXT NOT NULL DEFAULT '';
        CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread);""",
+    # 2: incremental sync. `complete` = the header cache holds every message of the folder,
+    # as of uidnext/modseq/exists_count, so lists can be served from it.
+    """ALTER TABLE folder_state ADD COLUMN uidnext INTEGER;
+       ALTER TABLE folder_state ADD COLUMN modseq INTEGER;
+       ALTER TABLE folder_state ADD COLUMN exists_count INTEGER;
+       ALTER TABLE folder_state ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0;
+       ALTER TABLE folder_state ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;""",
 ]
 
 

@@ -137,11 +137,16 @@ function pageGeneral() {
         { key: 'app.name', label: 'Name', hint: 'Shown in the sidebar, tab title and sign-in page.' },
         { key: 'app.base_url', label: 'Public URL', placeholder: 'https://mail.example.com', hint: 'The address people use. With https:// offline mode and app install work.' },
         { key: 'app.default_theme', label: 'Default theme', type: 'select', options: [['auto', 'Match system (light / dark)'], ...themes] },
-        [{ key: 'app.session_days', label: 'Stay signed in (days)', type: 'number' }, { key: 'app.max_attachment_mb', label: 'Attachment limit (MB)', type: 'number' }, { key: 'app.poll_seconds', label: 'Check for mail every (s)', type: 'number' }],
+        [{ key: 'app.session_days', label: 'Stay signed in (days)', type: 'number' }, { key: 'app.max_attachment_mb', label: 'Attachment limit (MB)', type: 'number' }, { key: 'app.poll_seconds', label: 'Check for mail every (s) without live updates', type: 'number' }],
       ] })}
     ${section({ id: 'offline', title: 'Offline', iconName: 'cloud', resetSection: 'offline',
       fields: [{ key: 'offline.enabled', label: 'Let browsers keep mail for offline reading', type: 'bool' },
-        { key: 'offline.prefetch_messages', label: 'Messages to keep per folder (default)', type: 'number' }] })}`;
+        { key: 'offline.prefetch_messages', label: 'Messages to keep per folder (default)', type: 'number' }] })}
+    ${section({ id: 'sync', title: 'Sync & live updates', iconName: 'refresh', resetSection: 'sync',
+      desc: 'New mail shows up at once (IMAP IDLE), and every folder is kept in a local cache so lists open fast and search covers everything.',
+      fields: [{ key: 'sync.push', label: 'Live updates: show new mail at once', type: 'bool' },
+        [{ key: 'sync.active_seconds', label: 'Check all folders while someone is online (s)', type: 'number' },
+          { key: 'sync.background_minutes', label: 'Otherwise every (min, 0 = off)', type: 'number' }]] })}`;
 }
 
 function pageApi() {

@@ -14,6 +14,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.
 - **Search** with expressions like `(from:ada OR from:grace) -is:read has:attachment newer_than:30d`. A search builder and saved searches come with it, and with the local index it finds words inside message bodies and attachment names across every folder.
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
+- **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
 - **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
 - **Unified folders**: all inboxes, sent and archives across accounts, plus smart folders such as Unread, Flagged, Today and Attachments.
 - **Privacy**: remote images are blocked by the browser's Content-Security-Policy. You can allow them once, or always for a message, a sender or a domain. Tracking pixels and `utm_` link parameters are removed even when images are allowed. Newsletters get a one-click Unsubscribe.
@@ -182,7 +183,7 @@ Planned as plugins, in rough order:
 - Snooze and send later
 - Smart triage: rule- and AI-assisted tagging
 - Meilisearch backend for very large mailboxes
-- IMAP IDLE push, multiple accounts per person, rich-text compose
+- Multiple accounts per person, rich-text compose
 
 ## Contributing
 

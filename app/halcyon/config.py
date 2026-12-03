@@ -38,6 +38,13 @@ DEFAULTS = {
         "identities": {"enabled": True, "allowed_domains": []},
     },
     "offline": {"enabled": True, "prefetch_messages": 50},
+    # Live updates and the background header sync (see halcyon/mail/sync.py).
+    "sync": {
+        "push": True,               # IMAP IDLE on the inbox + live updates in the browser
+        "active_seconds": 120,      # check every folder this often while someone has Halcyon open
+        "background_minutes": 15,   # ...and this often otherwise; 0 = no background sync
+        "batch": 500,               # headers fetched per round trip
+    },
     "search": {"engine": "sqlite"},
     "api": {"enabled": True},
     "mcp": {"enabled": True, "allow_send": False},
@@ -46,7 +53,7 @@ DEFAULTS = {
 }
 
 # Sections the admin interface may change.
-EDITABLE_SECTIONS = ("app", "mail", "offline", "search", "api", "mcp", "plugins")
+EDITABLE_SECTIONS = ("app", "mail", "offline", "sync", "search", "api", "mcp", "plugins")
 
 
 def deep_merge(base, patch):

@@ -62,7 +62,7 @@ screenshots with Playwright against the e2e stack.
 | Path | What |
 | --- | --- |
 | `app/halcyon/` | Backend: `api.py`, `service.py`, `mcp.py`, `admin.py`, `plugins.py`, `db.py`, `config.py`, `security.py`, `themes.py` |
-| `app/halcyon/mail/` | `imap.py`, `pop3.py`, `smtp.py`, `parse.py`, `cache.py`, `query.py`, `accounts.py` |
+| `app/halcyon/mail/` | `imap.py`, `pop3.py`, `smtp.py`, `parse.py`, `cache.py`, `query.py`, `accounts.py`, `sync.py` (IDLE, background sync, live events) |
 | `app/static/js/` | `app.js` (main), `compose.js`, `settings.js`, `admin.js`, `store.js`, `sw.js`, `util.js`, `icons.js` |
 | `app/static/themes/` | One CSS file of tokens per theme |
 | `app/plugins/` | Built-in plugins: good examples of every hook |

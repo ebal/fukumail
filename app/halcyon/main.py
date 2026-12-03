@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, admin, api, db, mcp, themes
 from .config import config
+from .mail import sync
 from .plugins import ASSET_TYPES, plugins
 from .security import SESSION_COOKIE, _session_user_id, app_secret
 
@@ -48,6 +49,7 @@ app.include_router(mcp.router)
 plugins.discover()
 plugins.load(app)
 plugins.start()
+sync.start()
 log.info("Halcyon %s: %d plugins found, %d enabled", __version__, len(plugins.manifests), len(plugins.enabled_ids()))
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

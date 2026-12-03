@@ -66,6 +66,17 @@ def cached_uids(account_id, folder):
                                     (account_id, folder))}
 
 
+def count(account_id, folder):
+    return db.one("SELECT COUNT(*) AS n FROM messages WHERE account_id=? AND folder=?", (account_id, folder))["n"]
+
+
+def page(account_id, folder, offset, limit):
+    """A list page straight from the cache (newest UID first), like ImapBackend.list."""
+    rows = db.q("SELECT * FROM messages WHERE account_id=? AND folder=? ORDER BY uid DESC LIMIT ? OFFSET ?",
+                (account_id, folder, int(limit), int(offset)))
+    return {"total": count(account_id, folder), "items": [row_to_item(r, account_id) for r in rows]}
+
+
 def row_to_item(row, account_id=None):
     flags = (row["flags"] or "").split()
     return {

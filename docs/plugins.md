@@ -131,6 +131,7 @@ Halcyon.plugin('hello', (app, settings) => {
 | `message` | `{msg, el, banners, extra, reload(opts)}`; `extra` is the slot next to the sender's name |
 | `compose` | the composer |
 | `sent` | the payload that was sent |
+| `mail` | `{account, folder, new, gone, changed}`: a folder changed on the server (live updates). The app has already refreshed the list and counts |
 | `body` | `{msg, mode, doc, el, frame}` after a body is drawn. `mode` is `html` (inside the sandboxed frame: `doc` is its document), `text` or `plain` |
 
 ### Extension points

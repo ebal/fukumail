@@ -35,6 +35,36 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
 - **No build step.** The browser loads `static/js/*.js` as ES modules. Plugins'
   `plugin.js` and `plugin.css` are served under `/plugins/<id>/`.
 
+## Sync and live updates
+
+`mail/sync.py` keeps the header cache in step with the server, so most lists never
+wait for IMAP:
+
+- **`ImapBackend.sync_folder`** compares a SELECT's UIDNEXT, message count and (with
+  CONDSTORE) HIGHESTMODSEQ with what it stored in `folder_state`. If nothing changed,
+  that one SELECT is all it costs. Otherwise it fetches changed flags (`CHANGEDSINCE`, or
+  the newest 500 messages without CONDSTORE), finds expunged messages by comparing
+  UIDs, and fetches headers of new ones `sync.batch` at a time. When every message is
+  cached it sets `complete`.
+- **Lists**: once a folder is `complete`, `list()` without a search runs `sync_folder`
+  (usually one SELECT) and pages from the cache. Otherwise it uses the old per-page path
+  and asks the scheduler to cache that folder next (`manager.nudge`).
+- **Scheduler**: one thread syncs every folder of every IMAP account,
+  every `sync.active_seconds` while the owner has a page open and every
+  `sync.background_minutes` otherwise. It uses its own connection pool (`bg_pool`),
+  so it never holds up a person's request.
+- **Push**: while someone has Halcyon open, a `Watcher` thread per account IDLEs on
+  the inbox over its own connection (`imap.Idler`, because Python 3.13's imaplib has no
+  IDLE) and syncs as soon as the server reports a change. Servers without IDLE are
+  checked every 30 s. Watchers stop 5 minutes after the last page closes.
+- **Events**: `sync_and_notify` publishes `{type: "mail", account, folder, new, gone,
+  changed}` on `bus`. `GET /api/events` streams them to the browser (server-sent
+  events), which refreshes counts and the list and emits `mail` to plugins. While the
+  stream is up, the browser doesn't poll.
+
+Halcyon runs as one process, so `bus` lives in memory. Running several workers would
+need a shared bus such as Redis.
+
 ## Data (SQLite, `data/halcyon.db`)
 
 | Table | Holds |
@@ -42,7 +72,7 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
 | `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET` |
 | `sessions`, `api_tokens` | Browser sessions and personal API/MCP tokens (hashed) |
 | `messages`, `messages_fts` | Header cache: one row per (account, folder, uid), plus `thread` |
-| `folder_state` | UIDVALIDITY and counters per folder |
+| `folder_state` | Per folder: UIDVALIDITY, and what the last sync saw (UIDNEXT, HIGHESTMODSEQ, message count, `complete`) |
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
 | `local_messages` | POP3 mail |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
@@ -117,9 +147,10 @@ scripts/test.sh e2e      # GreenMail + Halcyon, seeded, ~40 checks over HTTP
 ```
 
 - `tests/unit/`: pure functions (query parser, threading, sanitising, tracker rules,
-  trust scores, From identities).
+  trust scores, From identities), and folder sync and IDLE against a fake IMAP server.
 - `tests/e2e/`: `seed.py` sends a known set of mails to GreenMail; `check_api.py`
-  exercises the REST API and MCP (search, actions, identities, plugins).
+  exercises the REST API and MCP (search, actions, identities, plugins), and that a new
+  mail reaches an open `/api/events` stream.
 
 When you add a feature, add a unit test for its logic and a line to `check_api.py`
 for its route.

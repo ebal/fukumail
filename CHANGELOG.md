@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- Live updates: new mail shows up within a second or two through IMAP IDLE, and the list and unread counts refresh by themselves. Other folders follow within `sync.active_seconds`. The browser stops polling while the live connection is up.
+- Background sync of every folder into the local header cache. Lists of fully cached folders open from it (about 5× faster on a 9,000-message inbox), and "All folders" search and Mail Wrapped cover every folder.
+- Incremental sync with CONDSTORE: an unchanged folder costs one SELECT, and changed flags come from `CHANGEDSINCE`. Servers without CONDSTORE check the newest 500 messages for flag changes.
+- `sync` settings in `config.yaml` and Admin → Settings (`push`, `active_seconds`, `background_minutes`, `batch`).
+- REST `GET /api/events` (server-sent events), `GET /api/sync/status` and `POST /api/sync/run`; browser event `mail` for plugins.
+- A "New message" notice with Show when mail arrives while you're scrolled down or searching.
+
+### Changed
+
+- Background sync uses its own IMAP connections, so it never slows down your clicks. Expect up to three connections per account while you have Halcyon open.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

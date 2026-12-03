@@ -19,6 +19,9 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/folders` | Accounts and folders with unread and total counts |
+| GET | `/api/events` | Server-sent events: `event: mail` with `{account, folder, new, gone, changed}` when a folder changes on the server. New mail arrives within seconds (IMAP IDLE). `sync.push: false` turns it off (404) |
+| GET | `/api/sync/status` | Per folder: messages on the server and in the cache, `complete`, `synced_at`; per account: IDLE `push.mode` (`idle`, `polling`, `retrying`, `off`) |
+| POST | `/api/sync/run` | Sync every folder of your accounts now, in the background |
 | GET | `/api/messages?folder=INBOX&account=1&q=…&offset=0&limit=50` | List or search a folder |
 | GET | `/api/messages?folder=__all__&q=…` | Search every cached folder |
 | GET | `/api/messages?folder=__unified__` | All inboxes together |

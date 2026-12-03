@@ -11,7 +11,7 @@ const SHELL = [
   '/static/js/api.js', '/static/js/icons.js', '/static/js/store.js', '/static/js/util.js',
   '/static/js/compose.js', '/static/js/settings.js',
 ];
-const NO_CACHE = ['/api/admin', '/api/login', '/api/logout', '/api/tokens', '/api/message/source', '/api/contacts'];
+const NO_CACHE = ['/api/admin', '/api/login', '/api/logout', '/api/tokens', '/api/message/source', '/api/contacts', '/api/events'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(STATIC).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

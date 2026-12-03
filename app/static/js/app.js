@@ -192,6 +192,48 @@ function updateTitle() {
   document.title = inbox ? `(${inbox}) ${name}` : name;
 }
 
+/* ======================================================================== live updates */
+// The server pushes `mail` events (GET /api/events) when a folder changes: new mail
+// comes through IMAP IDLE within seconds, other folders within sync.active_seconds.
+function canReloadList() {
+  return !S.cur.view && !S.list.q && !S.filters.size && !el.list.scrollTop && !S.checked.size;
+}
+
+function refreshQuietly() {
+  loadFolders();
+  if (canReloadList()) loadList({ silent: true });
+}
+
+const liveFolders = debounce(() => loadFolders(), 700);
+const liveList = debounce(() => loadList({ silent: true }), 300);
+
+function onMailEvent(ev) {
+  emit('mail', ev);
+  liveFolders();
+  const c = S.cur;
+  const here = (String(c.account) === String(ev.account) && c.folder === ev.folder) || String(c.folder || '').startsWith('__');
+  if (!here || c.view) return;
+  if (canReloadList()) liveList();
+  else if (ev.new) {
+    toast(ev.new > 1 ? `${ev.new} new messages` : 'New message', {
+      action: 'Show', onAction: () => { el.list.scrollTop = 0; loadList(); },
+    });
+  }
+}
+
+function startLive() {
+  if (S.me.app.push === false || !('EventSource' in window)) return;
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', () => {
+    if (S.live === false) refreshQuietly();   // reconnected: catch up on what we missed
+    S.live = true;
+  });
+  es.addEventListener('mail', (e) => {
+    try { onMailEvent(JSON.parse(e.data)); } catch (err) { console.error('[halcyon] mail event', err); }
+  });
+  es.onerror = () => { S.live = false; };     // EventSource reconnects by itself
+}
+
 /* ======================================================================== list */
 function buildQuery() {
   const parts = [S.cur.query ? `(${S.cur.query})` : '', S.list.q.trim()];
@@ -1403,11 +1445,12 @@ async function boot() {
   else { S.cur.account = S.accounts[0]?.id; loadList(); }
 
   setOnline(navigator.onLine);
+  startLive();
+  // Polling is the fallback for when live updates are off or the connection dropped.
   const poll = Math.max(20, Number(S.me.app.poll_seconds || 60)) * 1000;
   setInterval(() => {
-    if (!navigator.onLine || document.hidden) return;
-    loadFolders();
-    if (!S.list.q && !S.filters.size && !el.list.scrollTop && !S.checked.size) loadList({ silent: true });
+    if (!navigator.onLine || document.hidden || S.live) return;
+    refreshQuietly();
   }, poll);
 
   if ('serviceWorker' in navigator && S.me.app.offline?.enabled !== false && window.isSecureContext) {

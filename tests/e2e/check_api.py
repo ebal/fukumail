@@ -181,5 +181,56 @@ check("mcp tools", {"junk_messages", "list_identities", "get_conversation", "mai
 res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
 check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)
 
+# --- live updates: a new mail reaches an open event stream through IDLE (or polling)
+import queue  # noqa: E402
+import smtplib  # noqa: E402
+import threading  # noqa: E402
+
+events = queue.Queue()
+
+
+def listen():
+    req = urllib.request.Request(BASE + "/api/events")
+    try:
+        with opener.open(req, timeout=120) as r:
+            name = None
+            for raw in r:
+                line = raw.decode().strip()
+                if line.startswith("event:"):
+                    name = line[6:].strip()
+                elif line.startswith("data:"):
+                    events.put((name, json.loads(line[5:])))
+    except Exception as exc:  # noqa: BLE001
+        events.put(("error", str(exc)))
+
+
+threading.Thread(target=listen, daemon=True).start()
+first = events.get(timeout=20)
+check("event stream says hello", first[0] == "hello", first)
+time.sleep(3)   # let the IDLE watcher start
+smtp = smtplib.SMTP("greenmail", 3025)
+smtp.sendmail("ada@example.org", ["me@example.com"],
+              b"From: ada@example.org\r\nTo: me@example.com\r\nSubject: Live one\r\n\r\nHello live\r\n")
+smtp.quit()
+started, got = time.time(), None
+while time.time() - started < 50:
+    try:
+        name, data = events.get(timeout=5)
+    except queue.Empty:
+        continue
+    if name == "mail" and data.get("folder") == "INBOX" and data.get("new"):
+        got = data
+        break
+check("new mail pushed to the browser", got is not None, got)
+print(f"     (pushed after {time.time() - started:.1f}s)")
+st = call("GET", "/api/sync/status")
+push = st["accounts"][0]["push"]["mode"]
+check("watcher running", push in ("idle", "polling"), st["accounts"][0]["push"])
+inbox_state = next((f for f in st["accounts"][0]["folders"] if f["folder"] == "INBOX"), {})
+check("inbox fully cached", inbox_state.get("complete") and inbox_state.get("cached") == inbox_state.get("server"), inbox_state)
+r = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=5")
+check("inbox list from cache has the live mail", r["items"] and r["items"][0]["subject"] == "Live one", [i["subject"] for i in r["items"]])
+print(f"     (IDLE mode: {push})")
+
 print("\n" + ("ALL GOOD" if not fails else f"{len(fails)} FAILED"))
 sys.exit(1 if fails else 0)
