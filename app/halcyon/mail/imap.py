@@ -527,7 +527,7 @@ class ImapBackend:
             changed = 0
             if st["exists"]:
                 if condstore and complete and prev.get("modseq"):
-                    typ, data = conn.uid("FETCH", "1:*", "(UID FLAGS)", f"(CHANGEDSINCE {prev['modseq']})")
+                    typ, data = conn.uid("FETCH", "1:*", f"(UID FLAGS) (CHANGEDSINCE {prev['modseq']})")
                     changed = self._apply_flags(folder, parse_fetch(data) if typ == "OK" else [])
                 elif cached:
                     known = sorted(cache.cached_uids(aid, folder), reverse=True)

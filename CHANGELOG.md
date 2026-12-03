@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+### Fixed
+
+- Syncing a folder whose flags had changed failed with "too many values to unpack", because Python 3.13's imaplib takes `CHANGEDSINCE` only inside the fetch items. Lists fell back to the slower path, and the inbox watcher kept restarting.
+- A failed sync no longer ends the inbox's IDLE session.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

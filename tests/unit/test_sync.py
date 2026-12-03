@@ -64,8 +64,9 @@ class FakeConn:
             s.calls.append("SEARCH")
             return "OK", [" ".join(str(u) for u in sorted(s.msgs)).encode()]
         assert cmd == "FETCH"
-        spec, items = args[0], args[1]
-        since = int(re.search(r"CHANGEDSINCE (\d+)", args[2]).group(1)) if len(args) > 2 else None
+        spec, items = args     # like imaplib 3.13: modifiers go in the second argument
+        m = re.search(r"CHANGEDSINCE (\d+)", items)
+        since = int(m.group(1)) if m else None
         s.calls.append("FETCH-HEADERS" if "HEADER" in items else ("FETCH-CHANGED" if since else "FETCH-FLAGS"))
         out = []
         for i, uid in enumerate(self._uids(spec), 1):

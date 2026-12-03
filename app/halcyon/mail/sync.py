@@ -140,12 +140,12 @@ class Watcher(threading.Thread):
                     self._poll(inbox)
                     return
                 self.state.update(mode="idle", error=None)
-                sync_and_notify(self.acc, inbox)        # catch up on what came before
+                self._sync(inbox)                         # catch up on what came before
                 backoff = 10
                 while not self.stopping and bus.online(self.acc.user_id):
                     if self.idler.wait(IDLE_SECONDS):
                         self.state["events"] += 1
-                        sync_and_notify(self.acc, inbox)
+                        self._sync(inbox)
                     else:
                         self.idler.conn.noop()       # keeps NATs and the server happy
             except Exception as exc:  # noqa: BLE001 - network, password: wait and retry
@@ -159,12 +159,20 @@ class Watcher(threading.Thread):
                     self.idler = None
         self.state["mode"] = "stopped"
 
+    def _sync(self, inbox):
+        """A failed sync is logged; it must not end the IDLE session."""
+        try:
+            sync_and_notify(self.acc, inbox)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Sync of %s/%s after IDLE failed: %s", self.acc.id, inbox, exc)
+            self.state["error"] = f"sync: {exc}"
+
     def _poll(self, inbox):
         """Servers without IDLE: check the inbox every 30 s instead."""
         self.idler.close()
         while not self.stopping and bus.online(self.acc.user_id):
             self._sleep(30)
-            sync_and_notify(self.acc, inbox)
+            self._sync(inbox)
 
     def _sleep(self, seconds):
         end = time.time() + seconds
