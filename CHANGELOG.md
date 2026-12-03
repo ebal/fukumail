@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-03
+
+### Changed
+
+- After Archive, Junk, Delete or Move, the folder's unread count drops at once, and when the action reaches the server (after the Undo time) the list and every folder count are reloaded from it, so the list fills up again.
+
+### Fixed
+
+- A message removed by an action still waiting for its Undo time could reappear for a few seconds when another action finished or a live update reloaded the list.
+
 ## [0.8.0] - 2026-12-03
 
 ### Added

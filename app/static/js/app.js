@@ -335,9 +335,11 @@ async function loadList({ append = false, silent = false } = {}) {
   try {
     const res = await api('/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q }));
     if (token !== S.list.token) return;
-    S.list.raw = append ? S.list.raw.concat(res.items) : res.items;
+    const gone = pendingKeys();
+    const fresh = gone.size ? res.items.filter((i) => !gone.has(keyOf(i))) : res.items;
+    S.list.raw = append ? S.list.raw.concat(fresh) : fresh;
     S.list.items = transform(S.list.raw);
-    S.list.total = res.total;
+    S.list.total = Math.max(0, res.total - (res.items.length - fresh.length));
     if (res.errors?.length) toast(res.errors[0], { error: true });
   } catch (e) {
     if (token !== S.list.token) return;
@@ -511,14 +513,17 @@ function deferred(items, label, run) {
   const snapshot = S.list.raw.slice();
   const total = S.list.total;
   removeItems(keys);
+  adjustUnread(items, -1);       // the sidebar badge drops at once, before the server is told
   const id = Math.random().toString(36).slice(2);
   const exec = async () => {
-    S.pending.delete(id);
     try { await run(); } catch (e) { handleOpError(e, run); }
-    refreshCountsSoon();
+    S.pending.delete(id);
+    // Once the last pending action is done, reload the list and the counts from the server,
+    // so the list fills up again and every count is exact.
+    if (!S.pending.size) refreshAfterAction(); else refreshCountsSoon();
   };
   const timer = setTimeout(exec, 4500);
-  S.pending.set(id, { timer, exec });
+  S.pending.set(id, { timer, exec, keys });
   toast(label, {
     action: 'Undo', timeout: 4400,
     onAction: () => {
@@ -528,8 +533,34 @@ function deferred(items, label, run) {
       S.list.items = transform(snapshot);
       S.list.total = total;
       renderList();
+      loadFolders();
     },
   });
+}
+
+// Messages removed by an action still waiting for its Undo time: a reload (live update,
+// refresh, another action finishing) must not bring them back meanwhile.
+function pendingKeys() {
+  const out = new Set();
+  for (const [, p] of S.pending) for (const k of p.keys || []) out.add(k);
+  return out;
+}
+
+function adjustUnread(items, delta) {
+  let changed = false;
+  for (const i of items) {
+    if (i.seen) continue;
+    const f = S.accounts.find((a) => String(a.id) === String(i.account))?.folders?.find((x) => x.id === i.folder);
+    if (f) { f.unread = Math.max(0, (f.unread || 0) + delta); changed = true; }
+  }
+  if (changed) { renderSidebar(); updateTitle(); }
+}
+
+function refreshAfterAction() {
+  loadFolders();
+  // Reload unless the person is busy with the list: ticking messages, or reading pages
+  // they loaded further down (a reload would drop them).
+  if (!S.cur.view && !S.checked.size && S.list.raw.length <= 50) loadList({ silent: true });
 }
 
 function flushPending() {
