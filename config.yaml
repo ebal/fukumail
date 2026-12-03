@@ -86,6 +86,15 @@ plugins:
     settings:
       allow_private: false
       tls_verify: true
+  # RSS and Atom feeds. Each person follows their own; Halcyon checks them in the background.
+  feeds:
+    enabled: true
+    settings:
+      refresh_minutes: 30
+      keep_days: 60         # read items the feed no longer lists go after this; starred stay
+      images: true          # false: text only, opening an item contacts no other site
+      allow_private: false
+      tls_verify: true
   # Filters & vacation reply over ManageSieve. Empty host = the IMAP server. The
   # standard port is 4190; the official dovecot/dovecot image listens on 34190.
   sieve:

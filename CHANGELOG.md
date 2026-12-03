@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
+### Added
+
+- Feeds plugin (`feeds`): follow websites and blogs through RSS or Atom. **Feeds** under Apps has three panes (feeds and folders, items, reader) and an unread count in the sidebar. Paste a site's address and Halcyon finds its feed. Folders, starred items, search in titles, mark all read, "Send by email", and keys `j`/`k`/`s`/`m`/`o`/`r`/`Shift+A`. Settings → Feeds renames feeds, moves them between folders, unfollows, and imports or exports OPML.
+- Feeds are checked in the background (every 30 minutes by default) with ETag and Last-Modified, so unchanged feeds cost a 304. Feeds that keep failing are checked less often, and their error shows next to them. Old read items the feed no longer lists are removed after `keep_days`; starred items stay.
+- Item HTML is sanitised when stored and shown in a sandboxed frame with its own Content-Security-Policy; podcasts and video enclosures play in it. Admins can switch images off.
+- Fetching refuses private addresses (at every redirect) unless `allow_private` is on, caps downloads at 8 MB, and stops compressed bombs.
+- MCP tools `list_feeds`, `list_feed_items`, `subscribe_feed`, `mark_feed_items_read`.
+- Plugin views can show a count next to them in the sidebar (`badge` in `app.addView`).
+- An `rss` icon.
+
+### Fixed
+
+- On phones, opening an app page (Calendar, Contacts, Feeds…) left the folder drawer open over it.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

@@ -11,3 +11,4 @@ plugins:
   sieve: {enabled: true, settings: {host: dovecot, port: 34190, security: starttls}}
   dav: {enabled: true, settings: {allow_private: true}}   # Radicale is on the test network
   sender-trust: {enabled: true, settings: {dns_checks: false}}
+  feeds: {enabled: true, settings: {allow_private: true}}   # the test site is on the test network

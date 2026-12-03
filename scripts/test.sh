@@ -83,7 +83,7 @@ e2e_down() {
 }
 
 run_e2e() {
-  log "Starting GreenMail, Dovecot, Radicale + Halcyon"
+  log "Starting GreenMail, Dovecot, Radicale, a feed site + Halcyon"
   trap e2e_down EXIT
   e2e_down   # a stack left from an earlier run would be seeded twice
   docker compose -f "${E2E_COMPOSE}" build -q || return "${E_STACK}"

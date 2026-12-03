@@ -1,0 +1,33 @@
+id: feeds
+name: Feeds
+description: Follow websites and blogs through their RSS or Atom feeds, next to your mail. Folders, starred items, OPML import and export, podcasts playable in place, and updates in the background.
+version: 1.0.0
+author: Halcyon
+category: reading
+enabled_by_default: true
+settings:
+  - key: refresh_minutes
+    label: Check feeds every (minutes)
+    type: number
+    default: 30
+    help: At least 5. Feeds that keep failing are checked less often, up to once every 24 intervals.
+  - key: keep_days
+    label: Keep read items for (days)
+    type: number
+    default: 60
+    help: Older read items that the feed no longer lists are removed. Starred items are always kept.
+  - key: images
+    label: Show images and media in feed items
+    type: boolean
+    default: true
+    help: Off shows text only, so opening an item contacts no other site.
+  - key: allow_private
+    label: Allow feeds on private networks
+    type: boolean
+    default: false
+    help: Turn on to follow feeds from your own network (192.168.x.x, 10.x.x.x, a docker network). Off, Halcyon only fetches from public addresses.
+  - key: tls_verify
+    label: Check site certificates
+    type: boolean
+    default: true
+    help: Turn off only for a self-signed certificate on your own server.

@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 15 built-in ones (in
+Everything beyond the basics in Halcyon is a plugin. The 16 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -114,6 +114,7 @@ Halcyon.plugin('hello', (app, settings) => {
 
   // A full page in the sidebar under “Apps” (calendar, contacts, stats…)
   app.addView({ id: 'hello', label: 'Hello', icon: 'grid',
+    badge: () => 0,          // optional: a count shown next to it in the sidebar; call app.renderSidebar() when it changes
     render: async (el) => { el.innerHTML = `<div class="reader-inner"><h1>${(await app.api('/api/plugins/hello/count')).n}</h1></div>`; } });
 
   // A tab in the user's Settings

@@ -72,6 +72,13 @@ Plugins add routes under `/api/plugins/<id>/`. The two with the most:
 | PUT | `/api/plugins/dav/contact` | `{account, book, fields: {fn, emails, phones, org, title, bday, url, adr, note}, href?, etag?}` |
 | POST | `/api/plugins/dav/contact/delete` | `{account, href, etag?}` |
 | POST | `/api/plugins/dav/invitation` | `{mail_account, folder, uid, part, account, calendar}`: add an invitation attached to a message |
+| GET/POST | `/api/plugins/feeds/feeds` | Your feeds with unread and starred counts and folders. POST `{url, folder?}` follows a feed, or the feed a web page links to (409 if you already do) |
+| PUT/DELETE | `/api/plugins/feeds/feeds/{id}` | `{name?, folder?}`: rename (`""` = the feed's own title) or move; DELETE unfollows and removes its items |
+| POST | `/api/plugins/feeds/refresh` | `{feed?}`: check one feed, or all of yours, now. Returns the feeds and `added` |
+| GET | `/api/plugins/feeds/items?view=unread\|all\|starred&feed=…&folder=…&q=…&offset=0&limit=50` | Items, newest first |
+| GET | `/api/plugins/feeds/item/{id}` and `…/{id}/body` | One item; its sanitised HTML for a sandboxed frame (with its own CSP; audio and video enclosures play in it) |
+| POST | `/api/plugins/feeds/items/read`, `…/items/read-all`, `…/items/star` | `{ids, read?}`; `{feed?, folder?}`; `{id, starred}` |
+| GET/POST | `/api/plugins/feeds/opml` | Export as OPML; POST `{text}` imports (feeds fill in within a minute) |
 
 The `message` JSON for send and drafts:
 
@@ -138,5 +145,7 @@ claude mcp add --transport http halcyon https://mail.example.com/mcp \
 | `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off |
 | `list_calendars`, `list_events`, `create_event` | dav plugin: calendars and address books; events in a range; add an event |
 | `search_contacts` | dav plugin: find people by name, email, phone or company |
+| `list_feeds`, `list_feed_items` | feeds plugin: your feeds with unread counts; items (unread, all or starred; by feed, folder or words) |
+| `subscribe_feed`, `mark_feed_items_read` | feeds plugin: follow a site or feed; mark items read or unread |
 
 Plugins can add their own tools; see [plugins.md](plugins.md).

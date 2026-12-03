@@ -218,6 +218,33 @@ check("api reference page served without a CDN", "/static/js/apidocs.js" in docs
 spec = call("GET", "/api/openapi.json")
 check("openapi lists the routes", "/api/messages" in spec.get("paths", {}) and "/api/plugins/dav/events" in spec.get("paths", {}))
 
+# --- feeds
+F = "/api/plugins/feeds"
+call("POST", f"{F}/feeds", {"url": "http://127.0.0.1:8780/"}, expect=400)          # not a feed
+r = call("POST", f"{F}/feeds", {"url": "http://feeds:8000/", "folder": "Blogs"})   # the site: its feed is found
+feed = next((f for f in r.get("feeds", []) if f["id"] == r.get("id")), {})
+check("follow a site by its address", feed.get("title") == "Test blog" and feed.get("unread") == 2 and feed.get("folder") == "Blogs", r)
+items = call("GET", f"{F}/items?view=unread")["items"]
+check("feed items newest first", [i["title"] for i in items] == ["Second post", "Hello feeds"], items)
+hello = next(i for i in items if i["title"] == "Hello feeds")
+body = call("GET", f"{F}/item/{hello['id']}/body", raw=True)
+check("feed item body sanitised", "<b>post</b>" in body and "<script" not in body, body[-300:])
+call("POST", f"{F}/items/read", {"ids": [hello["id"]]})
+call("POST", f"{F}/items/star", {"id": hello["id"], "starred": True})
+r = call("GET", f"{F}/feeds")
+check("feed counts", r["unread"] == 1 and r["starred"] == 1, r)
+call("POST", f"{F}/feeds", {"url": "http://feeds:8000/rss.xml"}, expect=409)
+r = call("POST", f"{F}/refresh", {})
+check("feeds refresh", r.get("added") == 0 and not r["feeds"][0]["error"], r)
+opml = call("GET", f"{F}/opml", raw=True)
+check("OPML export", "http://feeds:8000/rss.xml" in opml and 'text="Blogs"' in opml, opml[:300])
+names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
+check("feeds MCP tools", {"list_feeds", "list_feed_items", "subscribe_feed", "mark_feed_items_read"} <= names, names)
+r = mcp("tools/call", {"name": "list_feed_items", "arguments": {"view": "starred"}})
+check("MCP list_feed_items", "Hello feeds" in json.dumps(r), r)
+r = call("POST", f"{F}/items/read-all", {})
+check("mark all feed items read", r["unread"] == 0, r)
+
 names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
 want = {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain",
         "get_mail_filters", "set_vacation_reply", "list_calendars", "list_events", "create_event", "search_contacts"}

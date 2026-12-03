@@ -173,7 +173,12 @@ function renderSidebar() {
   }
   if (views.length) {
     html += `<div class="nav-section">${navTitle('apps', 'Apps')}`;
-    for (const v of folded.has('apps') ? [] : views) html += `<button class="nav-item" data-view="${esc(v.id)}">${icon(v.icon || 'grid')}<span class="label">${esc(v.label)}</span></button>`;
+    for (const v of folded.has('apps') ? [] : views) {
+      // A view may show a count (unread feed items…): `badge` is a number or a function returning one.
+      let n = 0;
+      try { n = Number(typeof v.badge === 'function' ? v.badge() : v.badge) || 0; } catch { n = 0; }
+      html += `<button class="nav-item" data-view="${esc(v.id)}">${icon(v.icon || 'grid')}<span class="label">${esc(v.label)}</span>${n ? `<span class="count">${n > 999 ? '999+' : n}</span>` : ''}</button>`;
+    }
     html += '</div>';
   }
   html += `<div class="nav-section" id="outbox-slot"></div>`;
@@ -1278,6 +1283,8 @@ function showView(id) {
   el.viewHost.style.cssText = 'flex:1;overflow:auto';
   el.viewHost.innerHTML = '';
   el.app.dataset.view = 'message';
+  el.app.classList.remove('drawer-open');      // on phones, the folder drawer closes like it does for a folder
+  $('.scrim')?.remove();
   markActiveNav();
   v.render(el.viewHost, appApi);
 }

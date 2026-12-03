@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Test blog</title><link>http://feeds:8000/</link>
+<item><title>Hello feeds</title><link>http://feeds:8000/hello</link><guid isPermaLink="false">t1</guid>
+  <pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate>
+  <description><![CDATA[<p>First <b>post</b><script>alert(1)</script></p>]]></description></item>
+<item><title>Second post</title><link>http://feeds:8000/second</link><guid isPermaLink="false">t2</guid>
+  <pubDate>Tue, 02 Dec 2025 10:00:00 GMT</pubDate><description>More words.</description></item>
+</channel></rss>
