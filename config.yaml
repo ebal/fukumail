@@ -42,6 +42,9 @@ mail:
   identities:           # extra "From" addresses people add in Settings → Writing
     enabled: true
     allowed_domains: [] # e.g. [example.com]; empty = any (your SMTP server still decides)
+  user_smtp:            # extra sending servers people add in Settings → Accounts
+    enabled: true
+    allow_private: false  # true lets them use servers on private networks (e.g. a LAN relay)
 
 offline:
   enabled: true

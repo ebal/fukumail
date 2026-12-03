@@ -1,5 +1,7 @@
 """SMTP sending (SSL, STARTTLS or plain) and building outgoing messages."""
+import ipaddress
 import smtplib
+import socket
 import time
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
@@ -7,15 +9,52 @@ from email.utils import formataddr, formatdate, getaddresses, make_msgid
 from .imap import MailError, tls_context
 
 
-def _open(server, verify=True, timeout=30):
+class _Pinned:
+    """Connects to an address checked beforehand, while TLS still checks the host name."""
+    pin = None
+
+    def _get_socket(self, host, port, timeout):
+        return super()._get_socket(self.pin or host, port, timeout)
+
+
+class _PinnedSMTP(_Pinned, smtplib.SMTP):
+    pass
+
+
+class _PinnedSSL(_Pinned, smtplib.SMTP_SSL):
+    pass
+
+
+def public_address(host, port, allow_private=False):
+    """The address to connect to for a server someone added themselves. Refuses addresses
+    on private networks (unless the administrator allows them), so the form can't be used
+    to reach machines next to Halcyon."""
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise MailError(f"Can't find the server {host} ({exc.strerror or exc})") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not allow_private and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                                  or ip.is_multicast or ip.is_unspecified):
+            raise MailError(f"{host} is on a private network, which your administrator doesn't allow for your own servers")
+    return infos[0][4][0]
+
+
+def _open(server, verify=True, timeout=30, pin=None):
     host, port, sec = server.get("host"), int(server.get("port") or 587), server.get("security", "starttls")
     if not host:
         raise MailError("No SMTP server configured. Ask your administrator to finish setup.")
     try:
         if sec == "ssl":
-            conn = smtplib.SMTP_SSL(host, port, timeout=timeout, context=tls_context(verify))
+            conn = _PinnedSSL(context=tls_context(verify), timeout=timeout)
+            conn.pin = pin
+            conn.connect(host, port)
         else:
-            conn = smtplib.SMTP(host, port, timeout=timeout)
+            conn = _PinnedSMTP(timeout=timeout)
+            conn.pin = pin
+            conn._host = host
+            conn.connect(host, port)
             conn.ehlo()
             if sec == "starttls":
                 conn.starttls(context=tls_context(verify))
@@ -25,14 +64,60 @@ def _open(server, verify=True, timeout=30):
     return conn
 
 
-def send(account, msg: EmailMessage):
-    conn = _open(account.smtp, account.tls_verify)
+def _connect(account, server_id=None):
+    """Opens and signs in to the account's sending server (its default, or server_id)."""
+    from .accounts import outgoing
+    from ..config import config
+    server, username, password, extra = outgoing(account, server_id)
+    pin = public_address(server["host"], int(server.get("port") or 587), bool(config.get("mail.user_smtp.allow_private"))) if extra else None
+    conn = _open(server, account.tls_verify, pin=pin)
     try:
-        if account.smtp.get("auth", True):
-            conn.login(account.smtp.get("username") or account.username, account.password)
-        refused = conn.send_message(msg)
+        if server.get("auth", True):
+            conn.login(username, password)
     except smtplib.SMTPAuthenticationError as exc:
-        raise MailError("The SMTP server rejected the sign-in") from exc
+        _quit(conn)
+        raise MailError(f"{server['host']} rejected the sign-in for {username}. Check the sending password in Settings → Accounts.") from exc
+    except smtplib.SMTPNotSupportedError as exc:
+        _quit(conn)
+        raise MailError(f"{server['host']} doesn't offer sign-in here. Turn off \"Sign in\" for this server, or use STARTTLS or SSL/TLS.") from exc
+    except smtplib.SMTPException as exc:
+        _quit(conn)
+        raise MailError(f"Signing in to {server['host']} failed: {exc}") from exc
+    return conn
+
+
+def _quit(conn):
+    try:
+        conn.quit()
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def check(server, username, password, verify=True, allow_private=False, extra=True):
+    """Connects and signs in, without sending: is this server, username and password right?"""
+    pin = public_address(server["host"], int(server.get("port") or 587), allow_private) if extra else None
+    conn = _open(server, verify, timeout=15, pin=pin)
+    try:
+        if server.get("auth", True):
+            conn.login(username, password)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise MailError(f"{server['host']} rejected the sign-in for {username}: wrong username or password") from exc
+    except smtplib.SMTPNotSupportedError as exc:
+        raise MailError(f"{server['host']} doesn't offer sign-in on this connection. Try STARTTLS or SSL/TLS, or turn off \"Sign in\".") from exc
+    except smtplib.SMTPException as exc:
+        raise MailError(f"Signing in to {server['host']} failed: {exc}") from exc
+    finally:
+        _quit(conn)
+    return True
+
+
+def send(account, msg: EmailMessage, server_id=None):
+    conn = _connect(account, server_id)
+    try:
+        refused = conn.send_message(msg)
     except smtplib.SMTPRecipientsRefused as exc:
         raise MailError("Every recipient was refused: " + ", ".join(exc.recipients)) from exc
     except smtplib.SMTPException as exc:

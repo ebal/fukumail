@@ -19,6 +19,7 @@ from .config import config
 from .mail import accounts
 from .mail import imap as imapmod
 from .mail import pop3 as pop3mod
+from .mail import smtp as smtpmod
 from .mail import sync
 from .mail.imap import MailError
 from .plugins import plugins
@@ -42,6 +43,8 @@ class LoginBody(BaseModel):
     protocol: Optional[str] = None
     incoming: Optional[Server] = None
     smtp: Optional[Server] = None
+    # Set when sending (SMTP) uses a different password; left out, the stored choice stays.
+    smtp_password: Optional[str] = None
 
 
 @router.post("/login")
@@ -67,13 +70,21 @@ def login(body: LoginBody, request: Request, response: Response):
     except MailError as exc:
         login_limiter.fail(ip)
         raise HTTPException(401, str(exc)) from exc
+    if body.smtp_password:
+        out = smtp_cfg or dict(config.get("mail.smtp", {}))
+        if out.get("host") and out.get("auth", True):
+            try:
+                smtpmod.check(out, out.get("username") or username, body.smtp_password, verify, extra=False)
+            except MailError as exc:
+                login_limiter.fail(ip)
+                raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
     login_limiter.ok(ip)
 
     now = int(time.time())
     db.run("INSERT INTO users(email, created_at, last_login) VALUES(?,?,?) "
            "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
     user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
-    accounts.save(user_id, email, username, protocol, body.password, incoming, smtp_cfg)
+    accounts.save(user_id, email, username, protocol, body.password, incoming, smtp_cfg, body.smtp_password or None)
     imapmod.pool.drop(db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"])
     days = config.get("app.session_days", 30)
     token = create_session(user_id, "user", days, request.headers.get("user-agent", ""))
@@ -120,10 +131,80 @@ def me(user: User = Depends(current_user)):
             "mcp_enabled": bool(config.get("mcp.enabled")),
             "base_url": config.get("app.base_url") or "",
             "identities": config.get("mail.identities") or {"enabled": True, "allowed_domains": []},
+            "user_smtp": bool(config.get("mail.user_smtp.enabled", True)),
         },
         "plugins": plugins.frontend_assets(),
         "themes": themes.list_themes(),
     }
+
+
+# --- passwords and sending servers (Settings → Accounts) --------------------------
+
+class PasswordBody(BaseModel):
+    password: str
+
+
+class OwnSmtpBody(BaseModel):
+    username: str = ""
+    same_password: bool = True
+    password: str = ""
+
+
+class SmtpBody(BaseModel):
+    label: str = ""
+    host: str
+    port: int = 0
+    security: str = "starttls"
+    auth: bool = True
+    username: str = ""
+    same_password: bool = False
+    password: str = ""
+    default: bool = False
+
+
+class DefaultSmtpBody(BaseModel):
+    id: int = 0
+
+
+@router.get("/accounts/{account_id}/sending")
+def get_sending(account_id: int, user: User = Depends(current_user)):
+    """The account's mail server and sending servers. Never returns a password."""
+    return service.sending(user, account_id)
+
+
+@router.put("/accounts/{account_id}/password")
+def put_password(account_id: int, body: PasswordBody, user: User = Depends(current_user)):
+    """Store a new mail password, after the mail server accepted it."""
+    return service.change_password(user, account_id, body.password)
+
+
+@router.put("/accounts/{account_id}/smtp/0")
+def put_own_smtp(account_id: int, body: OwnSmtpBody, user: User = Depends(current_user)):
+    """The account's own SMTP server: same password as for reading mail, or its own."""
+    return service.set_own_smtp(user, account_id, body.model_dump())
+
+
+@router.post("/accounts/{account_id}/smtp")
+def post_smtp(account_id: int, body: SmtpBody, user: User = Depends(current_user)):
+    """Add a sending server. Halcyon signs in to it once before saving."""
+    return service.add_smtp(user, account_id, body.model_dump())
+
+
+@router.put("/accounts/{account_id}/smtp/{server_id}")
+def put_smtp(account_id: int, server_id: int, body: SmtpBody, user: User = Depends(current_user)):
+    """Change a sending server. A blank password keeps the stored one."""
+    return service.update_smtp(user, account_id, server_id, body.model_dump())
+
+
+@router.delete("/accounts/{account_id}/smtp/{server_id}")
+def delete_smtp(account_id: int, server_id: int, user: User = Depends(current_user)):
+    return service.delete_smtp(user, account_id, server_id)
+
+
+@router.put("/accounts/{account_id}/smtp-default")
+def put_smtp_default(account_id: int, body: DefaultSmtpBody, user: User = Depends(current_user)):
+    """Which sending server new mail uses (0 = the account's own)."""
+    return service.default_smtp(user, account_id, body.id)
 
 
 # What the browser may store per person. Keep in step with docs/architecture.md.

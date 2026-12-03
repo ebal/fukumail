@@ -71,7 +71,8 @@ need a shared bus such as Redis.
 
 | Table | Holds |
 | --- | --- |
-| `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET` |
+| `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET`. `smtp_secret` is the sending password when it differs from the mail one (NULL = the same), `smtp_username` overrides the SMTP username, `smtp_default` is the default sending server (0 = the account's own) |
+| `smtp_servers` | Extra sending servers people add in Settings → Accounts: host, port, security, sign-in, username and an encrypted password (NULL = the mail password) |
 | `sessions`, `api_tokens` | Browser sessions and personal API/MCP tokens (hashed) |
 | `messages`, `messages_fts` | Header cache: one row per (account, folder, uid), plus `thread` |
 | `folder_state` | Per folder: UIDVALIDITY, and what the last sync saw (UIDNEXT, HIGHESTMODSEQ, message count, `complete`) |
@@ -95,7 +96,7 @@ Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
 | `font_scale`, `density`, `reading_font`, `view_mode` | Reading settings |
 | `folder_actions` | `{account_id: {archive, junk, trash, delete: "trash"\|"permanent", junk_keywords}}` |
 | `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `prev` or `list` |
-| `identities` | `[{id, name, email, reply_to, signature, default}]` (From addresses) |
+| `identities` | `[{id, name, email, reply_to, signature, default, smtp}]` (From addresses; `smtp` is the sending server id for that address, `""` = the account's default) |
 | `signatures` | `[{id, name, text}]`; the legacy single `signature` is still read |
 | `nav_collapsed` | Sidebar parts folded shut: `"<account>:<folder>"` for a folder with subfolders, `"acc:<id>"`, `"tags"`, `"apps"` or `"sec:<section id>"` for a whole section |
 | `folders_hidden` | `["<account>:<folder>"]`: folders left out of the sidebar (with their subfolders) until "Hidden folders" is clicked |
@@ -126,7 +127,11 @@ Sending (`service.send`) works like this:
 1. `identity()` picks the From address, checked against `mail.identities`.
 2. `smtp.build` creates the message.
 3. The `before_send` hook runs and can veto the send.
-4. The message goes out over SMTP, a copy is saved to Sent, and the `after_send` hook runs.
+4. `accounts.outgoing()` picks the server and password: the payload's `smtp`, else the From
+   address's, else the account's default. A server that no longer exists falls back to the
+   default. Servers people added connect only to public addresses, unless
+   `mail.user_smtp.allow_private` is on.
+5. The message goes out over SMTP, a copy is saved to Sent, and the `after_send` hook runs.
 
 ## Frontend state
 

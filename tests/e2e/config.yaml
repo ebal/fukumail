@@ -6,6 +6,7 @@ mail:
   pop3: {enabled: false, host: greenmail, port: 3110, security: none}
   smtp: {host: greenmail, port: 3025, security: none, auth: true}
   tls_verify: false   # the Dovecot test container has a self-signed certificate
+  user_smtp: {enabled: true, allow_private: true}   # extra sending servers are on the test network
 plugins:
   sieve: {enabled: true, settings: {host: dovecot, port: 34190, security: starttls}}
   dav: {enabled: true, settings: {allow_private: true}}   # Radicale is on the test network

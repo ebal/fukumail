@@ -22,6 +22,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Privacy**: remote images are blocked by the browser's Content-Security-Policy. You can allow them once, or always for a message, a sender or a domain. Tracking pixels and `utm_` link parameters are removed even when images are allowed. Newsletters get a one-click Unsubscribe.
 - **Sender trust**: an SPF/DKIM/DMARC score in percent, coloured from green to red, plus an A–F grade of the sender domain's mail set-up.
 - **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
+- **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. Halcyon signs in once to check a server before saving it.
 - **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
 - **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
 - **Responsive** for phones and tablets, and installable as an app over HTTPS.
@@ -108,6 +109,9 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | Empty Trash or Junk | Open the folder and press **Empty Trash** (or **Empty Junk**) next to its name |
 | Search | Type an expression, or use the filter button to build one; ⌘/Ctrl+S saves it to the sidebar |
 | Send as | The From line while writing, when you have more than one identity (Settings → Writing) |
+| Sending password | At sign-in, untick "Use this password for sending mail too". Or later: Settings → Accounts → Edit next to "Your mail server" |
+| More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
+| New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
 
 With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive, `!` junk,

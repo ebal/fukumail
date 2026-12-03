@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from .. import db
 from ..config import config
-from ..security import decrypt, encrypt
+from ..security import decrypt, encrypt  # noqa: F401  (decrypt is used by service.py too)
 from .imap import ImapBackend
 from .pop3 import Pop3Backend
 
@@ -22,6 +22,9 @@ class Account:
     custom_incoming: dict = field(default_factory=dict)
     custom_smtp: dict = field(default_factory=dict)
     secret: bytes = b""
+    smtp_username: str = ""
+    smtp_secret: bytes = None       # None: the account's own SMTP server uses the mail password
+    smtp_default: int = 0           # 0: the account's own SMTP server, else smtp_servers.id
     _password: str = None
 
     @property
@@ -47,12 +50,50 @@ class Account:
         return bool(config.get("mail.tls_verify", True))
 
     def public(self):
-        return {"id": self.id, "email": self.email, "protocol": self.protocol}
+        # The sending servers (names only) let Settings offer them per "From" address.
+        servers = [{"id": 0, "label": own_label(self)}] + [{"id": r["id"], "label": r["label"]} for r in smtp_rows(self.id)]
+        return {"id": self.id, "email": self.email, "protocol": self.protocol,
+                "smtp_servers": servers, "smtp_default": self.smtp_default}
+
+
+def own_label(acc):
+    host = acc.smtp.get("host") or ""
+    return f"Your mail server ({host})" if host else "Your mail server"
 
 
 def _from_row(row):
     return Account(row["id"], row["user_id"], row["email"], row["username"], row["protocol"],
-                   json.loads(row["incoming"] or "{}"), json.loads(row["smtp"] or "{}"), row["secret"])
+                   json.loads(row["incoming"] or "{}"), json.loads(row["smtp"] or "{}"), row["secret"],
+                   row["smtp_username"] or "", row["smtp_secret"], row["smtp_default"] or 0)
+
+
+def smtp_rows(account_id):
+    return db.q("SELECT * FROM smtp_servers WHERE account_id=? ORDER BY id", (account_id,))
+
+
+def smtp_row(account_id, server_id):
+    row = db.one("SELECT * FROM smtp_servers WHERE id=? AND account_id=?", (server_id, account_id))
+    if not row:
+        raise HTTPException(404, "Sending server not found")
+    return row
+
+
+def outgoing(acc: "Account", server_id=None):
+    """Where and how to send: (server settings, username, password, extra). server_id None
+    means the account's default; a server that no longer exists falls back to the default.
+    extra is True for a server the person added (connections to it get the address check)."""
+    sid = acc.smtp_default if server_id in (None, "") else int(server_id)
+    row = db.one("SELECT * FROM smtp_servers WHERE id=? AND account_id=?", (sid, acc.id)) if sid else None
+    if sid and not row and server_id not in (None, ""):
+        return outgoing(acc, None)
+    if not row:
+        server = acc.smtp
+        username = acc.smtp_username or server.get("username") or acc.username
+        password = decrypt(acc.smtp_secret) if acc.smtp_secret else acc.password
+        return server, username, password, False
+    server = {"host": row["host"], "port": row["port"], "security": row["security"], "auth": bool(row["auth"])}
+    password = decrypt(row["secret"]) if row["secret"] else acc.password
+    return server, row["username"] or acc.username, password, True
 
 
 def for_user(user_id):
@@ -90,7 +131,7 @@ def normalise_login(login: str):
     return email.lower(), username
 
 
-def save(user_id, email, username, protocol, password, incoming=None, smtp=None):
+def save(user_id, email, username, protocol, password, incoming=None, smtp=None, smtp_password=None):
     now = int(time.time())
     db.run(
         """INSERT INTO accounts(user_id, email, username, protocol, incoming, smtp, secret, created_at)
@@ -100,4 +141,50 @@ def save(user_id, email, username, protocol, password, incoming=None, smtp=None)
         (user_id, email, username, protocol, json.dumps(incoming or {}), json.dumps(smtp or {}),
          encrypt(password), now),
     )
-    return db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"]
+    account_id = db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"]
+    if smtp_password:
+        db.run("UPDATE accounts SET smtp_secret=? WHERE id=?", (encrypt(smtp_password), account_id))
+    return account_id
+
+
+def set_password(acc, password):
+    db.run("UPDATE accounts SET secret=? WHERE id=?", (encrypt(password), acc.id))
+
+
+def set_own_smtp(acc, username, password, same):
+    """The account's own SMTP server: its username, and its own password or the mail one."""
+    if same:
+        db.run("UPDATE accounts SET smtp_username=?, smtp_secret=NULL WHERE id=?", (username, acc.id))
+    elif password:
+        db.run("UPDATE accounts SET smtp_username=?, smtp_secret=? WHERE id=?", (username, encrypt(password), acc.id))
+    else:
+        db.run("UPDATE accounts SET smtp_username=? WHERE id=?", (username, acc.id))
+
+
+def save_smtp(acc, fields, server_id=None):
+    """Adds or updates a sending server. A blank password with same_password off keeps the
+    stored one. Returns the server's id."""
+    secret = None if fields["same_password"] else (encrypt(fields["password"]) if fields.get("password") else ...)
+    cols = (fields["label"], fields["host"], int(fields["port"]), fields["security"], int(bool(fields["auth"])), fields["username"])
+    if server_id:
+        smtp_row(acc.id, server_id)
+        db.run("UPDATE smtp_servers SET label=?, host=?, port=?, security=?, auth=?, username=? WHERE id=?", (*cols, server_id))
+        if secret is not ...:
+            db.run("UPDATE smtp_servers SET secret=? WHERE id=?", (secret, server_id))
+        return int(server_id)
+    cur = db.run("INSERT INTO smtp_servers(account_id, label, host, port, security, auth, username, secret, created_at) "
+                 "VALUES(?,?,?,?,?,?,?,?,?)", (acc.id, *cols, None if secret is ... else secret, int(time.time())))
+    return cur.lastrowid
+
+
+def delete_smtp(acc, server_id):
+    smtp_row(acc.id, server_id)
+    db.run("DELETE FROM smtp_servers WHERE id=?", (server_id,))
+    if acc.smtp_default == int(server_id):
+        set_default_smtp(acc, 0)
+
+
+def set_default_smtp(acc, server_id):
+    if server_id:
+        smtp_row(acc.id, server_id)
+    db.run("UPDATE accounts SET smtp_default=? WHERE id=?", (int(server_id or 0), acc.id))

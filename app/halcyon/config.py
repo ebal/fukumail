@@ -36,6 +36,9 @@ DEFAULTS = {
         # Extra "From" addresses people may send as. The SMTP server still decides
         # what it accepts; allowed_domains limits the choice here (empty = any).
         "identities": {"enabled": True, "allowed_domains": []},
+        # Extra SMTP servers people add in Settings → Accounts. Halcyon refuses servers on
+        # private networks unless allow_private is on.
+        "user_smtp": {"enabled": True, "allow_private": False},
     },
     "offline": {"enabled": True, "prefetch_messages": 50},
     # Live updates and the background header sync (see halcyon/mail/sync.py).

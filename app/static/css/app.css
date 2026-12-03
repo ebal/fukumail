@@ -381,3 +381,26 @@ html, body { height: 100%; overflow: hidden; }
 .folder-vis-row:hover { background: var(--surface-2); }
 .folder-vis-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-vis-row input { accent-color: var(--accent); }
+
+/* Settings → Accounts: mail password and sending servers */
+.smtp-list { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.smtp-row { display: flex; align-items: center; gap: .8rem; padding: .6rem .9rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.smtp-list > .smtp-row:last-of-type, .smtp-list > .smtp-form-slot:last-child { border-bottom: 0; }
+.smtp-row .grow { flex: 1; min-width: 0; }
+.smtp-row .hint { overflow-wrap: anywhere; }
+.smtp-row .pill { font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; }
+.smtp-name { font-weight: 500; }
+.smtp-default { display: grid; place-items: center; cursor: pointer; }
+.smtp-default input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); cursor: pointer; }
+.smtp-form-slot:empty, [data-pw-slot]:empty { display: none; }
+.smtp-list .smtp-form-slot { border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.smtp-form { display: grid; gap: .55rem; padding: .9rem; }
+.acc-block > .smtp-form-slot .smtp-form, [data-pw-slot] .smtp-form { margin-top: .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.smtp-form .field { margin: 0; }
+.smtp-form .grid-3 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, .8fr) minmax(0, 1fr); gap: .6rem; }
+.smtp-form .row { flex-wrap: wrap; }
+.check-line { display: flex; align-items: center; gap: .5rem; font-size: .88rem; cursor: pointer; }
+.check-line input { accent-color: var(--accent); width: 1rem; height: 1rem; }
+.smtp-error { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-s); padding: .5rem .7rem; font-size: .85rem; }
+.acc-block + .acc-block { margin-top: 1.6rem; padding-top: .6rem; border-top: 1px solid var(--border); }
+@media (max-width: 600px) { .smtp-form .grid-3 { grid-template-columns: 1fr 1fr; } .smtp-form .grid-3 > :first-child { grid-column: 1 / -1; } }

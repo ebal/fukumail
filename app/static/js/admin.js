@@ -121,6 +121,12 @@ function pageMail() {
         { key: 'mail.allow_custom_servers', label: 'Let people enter their own servers at sign-in', type: 'bool', hint: 'Makes Halcyon usable with any provider. Leave off for a private server.' },
         { key: 'mail.save_sent', label: 'Save a copy of sent mail in the Sent folder', type: 'bool', hint: 'Turn off for providers that do this themselves (e.g. Gmail).' },
       ] })}
+    ${section({ id: 'user_smtp', title: 'People\'s own sending servers', iconName: 'send', resetSection: 'mail',
+      desc: 'In Settings → Accounts, people can add other SMTP servers to send through, with their own password, and pick a default.',
+      fields: [
+        { key: 'mail.user_smtp.enabled', label: 'Let people add their own SMTP servers', type: 'bool' },
+        { key: 'mail.user_smtp.allow_private', label: 'Allow servers on private networks', type: 'bool', hint: 'Off: Halcyon refuses servers at private, loopback or link-local addresses, so the form can\'t reach machines next to it. Turn on if your relays are on your own network.' },
+      ] })}
     ${section({ id: 'identities', title: 'Sending as other addresses', iconName: 'users', resetSection: 'mail',
       desc: 'People can add extra “From” addresses (aliases) in Settings → Writing. Your SMTP server still decides what it accepts.',
       fields: [

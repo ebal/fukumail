@@ -164,6 +164,25 @@ MIGRATIONS = [
        ALTER TABLE folder_state ADD COLUMN exists_count INTEGER;
        ALTER TABLE folder_state ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0;
        ALTER TABLE folder_state ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;""",
+    # 3: sending. The account's own SMTP server may use its own username and password
+    # (smtp_secret NULL = the mail password), people may add more SMTP servers, and pick
+    # a default (smtp_default 0 = the account's own server).
+    """ALTER TABLE accounts ADD COLUMN smtp_username TEXT NOT NULL DEFAULT '';
+       ALTER TABLE accounts ADD COLUMN smtp_secret BLOB;
+       ALTER TABLE accounts ADD COLUMN smtp_default INTEGER NOT NULL DEFAULT 0;
+       CREATE TABLE IF NOT EXISTS smtp_servers (
+           id INTEGER PRIMARY KEY,
+           account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+           label TEXT NOT NULL,
+           host TEXT NOT NULL,
+           port INTEGER NOT NULL,
+           security TEXT NOT NULL,
+           auth INTEGER NOT NULL DEFAULT 1,
+           username TEXT NOT NULL DEFAULT '',
+           secret BLOB,
+           created_at INTEGER
+       );
+       CREATE INDEX IF NOT EXISTS smtp_servers_account ON smtp_servers(account_id);""",
 ]
 
 

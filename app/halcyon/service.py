@@ -559,8 +559,9 @@ def _display_name(user):
 
 def identity(user, acc, ref=None):
     """The From identity for a message: one of the person's identities (by id or email),
-    or their account address. Returns {"name", "email", "reply_to"}."""
-    default = {"name": _display_name(user), "email": acc.email, "reply_to": ""}
+    or their account address. Returns {"name", "email", "reply_to", "smtp"}; smtp is the
+    sending server chosen for that address ("" = the account's default)."""
+    default = {"name": _display_name(user), "email": acc.email, "reply_to": "", "smtp": ""}
     if not ref:
         found = next((i for i in user.prefs.get("identities") or [] if i.get("default")), None)
         if not found:
@@ -574,14 +575,16 @@ def identity(user, acc, ref=None):
             raise HTTPException(400, "Unknown sender identity")
     email = (found.get("email") or "").strip()
     if not email or email.lower() == acc.email.lower():
-        return {"name": found.get("name") or default["name"], "email": acc.email, "reply_to": found.get("reply_to") or ""}
+        return {"name": found.get("name") or default["name"], "email": acc.email, "reply_to": found.get("reply_to") or "",
+                "smtp": found.get("smtp") or ""}
     policy = config.get("mail.identities") or {}
     if not policy.get("enabled", True):
         raise HTTPException(403, "Sending from other addresses is turned off by the administrator")
     allowed = [d.lower().lstrip("@") for d in policy.get("allowed_domains") or []]
     if allowed and email.rsplit("@", 1)[-1].lower() not in allowed:
         raise HTTPException(403, f"{email} isn't in a domain you may send from")
-    return {"name": found.get("name") or "", "email": email, "reply_to": found.get("reply_to") or ""}
+    return {"name": found.get("name") or "", "email": email, "reply_to": found.get("reply_to") or "",
+            "smtp": found.get("smtp") or ""}
 
 
 def _forwarded_attachments(user, ref):
@@ -609,11 +612,13 @@ def send(user, payload, uploads=()):
     limit = int(config.get("app.max_attachment_mb", 25)) * 1024 * 1024
     if sum(len(f[2]) for f in files) > limit:
         raise HTTPException(413, f"Attachments are larger than {limit // 1048576} MB")
-    msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, files)
+    sender = identity(user, acc, payload.get("identity"))
+    msg = smtp.build(acc, sender, payload, files)
     for _, result in plugins.call("before_send", Context(user, acc), msg, payload):
         if isinstance(result, str):
             raise HTTPException(400, result)
-    smtp.send(acc, msg)
+    # The sending server: the one asked for, else the From address's, else the account's default.
+    smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
     warning = None
     if config.get("mail.save_sent", True):
         try:
@@ -677,3 +682,141 @@ def suggest_contacts(user, q, limit=8):
             seen.add(r["email"].lower())
             out.append({"name": r["name"], "email": r["email"]})
     return out
+
+
+# --- passwords and sending servers -------------------------------------------------
+
+SECURITY = ("ssl", "starttls", "none")
+
+
+def _checked(fn, *args, **kwargs):
+    """A sign-in check on input the person typed: failures are a 400 with the reason."""
+    try:
+        return fn(*args, **kwargs)
+    except MailError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def sending(user, account_id):
+    """Everything Settings → Accounts shows. Never includes a password."""
+    acc = accounts.get(user.id, int(account_id))
+    incoming = acc.incoming
+    own = acc.smtp
+    return {
+        "account": acc.id, "email": acc.email, "protocol": acc.protocol, "username": acc.username,
+        "incoming": {"host": incoming.get("host") or "", "port": incoming.get("port"), "security": incoming.get("security")},
+        "own": {"id": 0, "label": accounts.own_label(acc), "host": own.get("host") or "", "port": own.get("port"),
+                "security": own.get("security"), "auth": bool(own.get("auth", True)),
+                "username": acc.smtp_username or own.get("username") or acc.username,
+                "same_password": acc.smtp_secret is None},
+        "servers": [{"id": r["id"], "label": r["label"], "host": r["host"], "port": r["port"], "security": r["security"],
+                     "auth": bool(r["auth"]), "username": r["username"] or acc.username, "same_password": r["secret"] is None}
+                    for r in accounts.smtp_rows(acc.id)],
+        "default": acc.smtp_default,
+        "can_add": bool(config.get("mail.user_smtp.enabled", True)),
+    }
+
+
+def change_password(user, account_id, password):
+    """The mail (incoming) password changed on the server: check the new one, then keep it."""
+    acc = accounts.get(user.id, int(account_id))
+    if not password:
+        raise HTTPException(400, "Enter the new password")
+    verify = acc.tls_verify
+    from .mail import pop3
+    try:
+        if acc.protocol == "imap":
+            imap.connect(acc.incoming, acc.username, password, verify).logout()
+        else:
+            pop3.connect(acc.incoming, acc.username, password, verify).quit()
+    except MailError as exc:
+        raise HTTPException(400, f"The mail server didn't accept that password: {exc}") from exc
+    accounts.set_password(acc, password)
+    imap.pool.drop(acc.id)
+    return sending(user, acc.id)
+
+
+def set_own_smtp(user, account_id, body):
+    """Username and password for the account's own SMTP server: the mail password, or its own."""
+    acc = accounts.get(user.id, int(account_id))
+    same = bool(body.get("same_password", True))
+    username = (body.get("username") or "").strip()
+    password = body.get("password") or ""
+    if not same and not password and acc.smtp_secret is None:
+        raise HTTPException(400, "Enter the sending password, or use the same password as for reading mail")
+    server = acc.smtp
+    if server.get("host") and server.get("auth", True):
+        trial = password if not same and password else (acc.password if same else accounts.decrypt(acc.smtp_secret))
+        _checked(smtp.check, server, username or server.get("username") or acc.username, trial, acc.tls_verify, extra=False)
+    accounts.set_own_smtp(acc, "" if username in ("", acc.username) else username, password, same)
+    return sending(user, acc.id)
+
+
+def _server_fields(acc, body, existing=None):
+    if not config.get("mail.user_smtp.enabled", True):
+        raise HTTPException(403, "Your administrator doesn't allow adding sending servers")
+    host = (body.get("host") or "").strip().lower()
+    if not host or any(c in host for c in " /@:"):
+        raise HTTPException(400, "Enter the server's name, e.g. smtp.example.com")
+    security = body.get("security") or "starttls"
+    if security not in SECURITY:
+        raise HTTPException(400, "Security must be SSL/TLS, STARTTLS or none")
+    try:
+        port = int(body.get("port") or (465 if security == "ssl" else 587))
+    except (TypeError, ValueError):
+        port = 0
+    if not 0 < port < 65536:
+        raise HTTPException(400, "The port must be a number from 1 to 65535")
+    auth = bool(body.get("auth", True))
+    same = bool(body.get("same_password", False))
+    password = body.get("password") or ""
+    if auth and not same and not password and (existing is None or existing["secret"] is None):
+        raise HTTPException(400, "Enter the password for this server, or use the same password as for reading mail")
+    return {"label": (body.get("label") or "").strip()[:60] or host, "host": host, "port": port, "security": security,
+            "auth": auth, "username": (body.get("username") or "").strip(), "same_password": same or not auth, "password": password}
+
+
+def _check_server(acc, f, existing=None):
+    if not f["auth"]:
+        trial = ""
+    elif f["same_password"]:
+        trial = acc.password
+    elif f["password"]:
+        trial = f["password"]
+    else:
+        trial = accounts.decrypt(existing["secret"])
+    server = {"host": f["host"], "port": f["port"], "security": f["security"], "auth": f["auth"]}
+    _checked(smtp.check, server, f["username"] or acc.username, trial, acc.tls_verify,
+             bool(config.get("mail.user_smtp.allow_private")))
+
+
+def add_smtp(user, account_id, body):
+    """Adds a sending server after signing in to it once."""
+    acc = accounts.get(user.id, int(account_id))
+    f = _server_fields(acc, body)
+    _check_server(acc, f)
+    sid = accounts.save_smtp(acc, f)
+    if body.get("default"):
+        accounts.set_default_smtp(acc, sid)
+    return sending(user, acc.id)
+
+
+def update_smtp(user, account_id, server_id, body):
+    acc = accounts.get(user.id, int(account_id))
+    existing = accounts.smtp_row(acc.id, int(server_id))
+    f = _server_fields(acc, body, existing)
+    _check_server(acc, f, existing)
+    accounts.save_smtp(acc, f, int(server_id))
+    return sending(user, acc.id)
+
+
+def delete_smtp(user, account_id, server_id):
+    acc = accounts.get(user.id, int(account_id))
+    accounts.delete_smtp(acc, int(server_id))
+    return sending(user, acc.id)
+
+
+def default_smtp(user, account_id, server_id):
+    acc = accounts.get(user.id, int(account_id))
+    accounts.set_default_smtp(acc, int(server_id or 0))
+    return sending(user, acc.id)

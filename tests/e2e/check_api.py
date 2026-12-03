@@ -146,6 +146,43 @@ try:
 except urllib.error.HTTPError as e:
     check("domain policy", e.code == 403, e.code)
 
+# --- passwords and sending servers
+def send_one(subject, **extra):
+    body = {"account": acc, "to": ["ada@example.org"], "subject": subject, "text": "x", **extra}
+    data = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(body)}\r\n--{boundary}--\r\n").encode()
+    rq = urllib.request.Request(BASE + "/api/send", data=data, method="POST",
+                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+    try:
+        with opener.open(rq, timeout=60) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return {"status": e.code, "detail": e.read()[:200]}
+
+
+call("PUT", "/api/me/prefs", {"identities": []})
+call("POST", "/api/login", {"email": "me@example.com", "password": "pw", "smtp_password": "sendpw"})
+s = call("GET", f"/api/accounts/{acc}/sending")
+check("sign-in with a separate sending password", s["own"]["same_password"] is False and s["default"] == 0, s["own"])
+call("POST", "/api/login", {"email": "me@example.com", "password": "pw"})
+s = call("GET", f"/api/accounts/{acc}/sending")
+check("signing in again keeps the sending password", s["own"]["same_password"] is False, s["own"])
+s = call("PUT", f"/api/accounts/{acc}/smtp/0", {"username": "", "same_password": True})
+check("back to the same password", s["own"]["same_password"] is True, s["own"])
+s = call("POST", f"/api/accounts/{acc}/smtp", {"label": "Relay", "host": "greenmail", "port": 3025, "security": "none",
+                                               "username": "relay@example.com", "password": "relaypw", "default": True})
+check("sending server added as default", [x["label"] for x in s["servers"]] == ["Relay"] and s["default"] == s["servers"][0]["id"], s)
+check("no password in the settings", "relaypw" not in json.dumps(s))
+relay = s["servers"][0]["id"]
+check("me lists the sending servers", [x["label"] for x in call("GET", "/api/me")["accounts"][0]["smtp_servers"]][1:] == ["Relay"])
+r = send_one("Through the relay")
+check("send through the default relay", r.get("ok"), r)
+r = send_one("Through my own server", smtp=0)
+check("send through a chosen server", r.get("ok"), r)
+call("POST", f"/api/accounts/{acc}/smtp", {"host": "bad host", "port": 25}, expect=400)
+s = call("DELETE", f"/api/accounts/{acc}/smtp/{relay}")
+check("removing the default goes back to the own server", s["default"] == 0 and s["servers"] == [], s)
+call("PUT", f"/api/accounts/{acc}/password", {"password": "pw"})
+
 # --- local index + stats
 call("POST", "/api/plugins/local-index/run", {})
 for _ in range(30):

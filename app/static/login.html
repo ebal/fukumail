@@ -20,6 +20,8 @@
     .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-s); padding: .6rem .8rem; font-size: .87rem; margin-bottom: 1rem; }
     details { margin: .2rem 0 1.2rem; }
     summary { cursor: pointer; font-size: .85rem; color: var(--text-2); margin-bottom: .8rem; }
+    .same-pw { display: flex; align-items: center; gap: .5rem; font-size: .85rem; color: var(--text-2); margin: -.3rem 0 1rem; cursor: pointer; }
+    .same-pw input { accent-color: var(--accent); }
     .foot { text-align: center; font-size: .78rem; color: var(--text-3); margin-top: 1.4rem; }
     .foot a { color: var(--text-3); }
   </style>
@@ -32,6 +34,9 @@
     <form id="form" autocomplete="on">
       <div class="field"><label for="email">Email</label><input class="input" id="email" name="username" autocomplete="username" required autofocus></div>
       <div class="field"><label for="password">Password</label><input class="input" id="password" type="password" name="password" autocomplete="current-password" required></div>
+      <label class="same-pw"><input type="checkbox" id="same-pw" checked> Use this password for sending mail too</label>
+      <div class="field" id="smtp-pw-field" hidden><label for="smtp-password">Sending (SMTP) password</label><input class="input" id="smtp-password" type="password" autocomplete="off">
+        <div class="hint">If your provider gave you a separate password for sending. You can change it later in Settings → Accounts.</div></div>
       <details id="advanced" hidden>
         <summary>Use a different mail server</summary>
         <div class="field"><label>Protocol</label><select class="select" id="protocol"><option value="imap">IMAP</option><option value="pop3">POP3</option></select></div>

@@ -15,6 +15,12 @@ const msg = (html, cls = 'error') => { $('#msg').innerHTML = html ? `<div class=
   } catch { /* offline */ }
 })();
 
+$('#same-pw').onchange = () => {
+  $('#smtp-pw-field').hidden = $('#same-pw').checked;
+  $('#smtp-password').required = !$('#same-pw').checked;
+  if (!$('#same-pw').checked) $('#smtp-password').focus();
+};
+
 $('#protocol').onchange = () => { $('#in-port').placeholder = $('#protocol').value === 'pop3' ? '995' : '993'; };
 
 $('#form').onsubmit = async (e) => {
@@ -24,6 +30,9 @@ $('#form').onsubmit = async (e) => {
   btn.innerHTML = '<span class="spinner"></span>';
   msg('');
   const body = { email: $('#email').value, password: $('#password').value };
+  // Ticked (the usual case) leaves the stored choice alone: a sending password set
+  // earlier in Settings stays.
+  if (!$('#same-pw').checked && $('#smtp-password').value) body.smtp_password = $('#smtp-password').value;
   if (!$('#advanced').hidden && $('#in-host').value) {
     const proto = $('#protocol').value;
     body.protocol = proto;

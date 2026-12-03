@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+### Added
+
+- Different passwords for reading and sending mail. At sign-in, untick "Use this password for sending mail too" to enter a separate SMTP password. Later, Settings → Accounts → Edit next to "Your mail server" sets the SMTP username and password, or goes back to the same password.
+- Extra sending (SMTP) servers in Settings → Accounts: name, server, port, security, sign-in on or off, username, and the same password as for reading mail or its own. Halcyon signs in once to check a server before saving it; nothing is sent. Pick the default with the round button; removing the default goes back to the account's own server.
+- A sending server per From address: Writing → Send as gets a "Send through" choice once there is more than one server.
+- Settings → Accounts → Change password stores a new mail password after the mail server accepts it.
+- `mail.user_smtp` (`enabled`, `allow_private`) in config.yaml and Admin → Mail servers. Servers people add connect only to public addresses unless `allow_private` is on.
+- API: `GET /api/accounts/{id}/sending`, `PUT /api/accounts/{id}/password`, `PUT /api/accounts/{id}/smtp/0`, `POST`/`PUT`/`DELETE /api/accounts/{id}/smtp[/{sid}]`, `PUT /api/accounts/{id}/smtp-default`; `/api/send` takes `smtp`; `/api/login` takes `smtp_password`. Passwords are stored encrypted and never returned.
+
+### Changed
+
+- Database migration 3: `accounts` gains `smtp_username`, `smtp_secret` and `smtp_default`; new table `smtp_servers`.
+
 ## [0.8.3] - 2026-12-03
 
 ### Changed

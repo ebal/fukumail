@@ -43,7 +43,14 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | POST | `/api/folders/empty` | `{account, folder}`: deletes every message in the Trash or Junk folder for good (other folders get 400). Returns `{deleted, role}` |
 | POST | `/api/messages/tags` | `{account, folder, uids, add: ["Work"], remove: []}` |
 | GET/POST/PUT/DELETE | `/api/tags` | Manage tags |
-| POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files) |
+| POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files). `message.smtp` picks a sending server (0 = the account's own); otherwise the From address's, else the default |
+| GET | `/api/accounts/{id}/sending` | The mail server and the sending servers, with which is the default. Never returns a password |
+| PUT | `/api/accounts/{id}/password` | `{password}`: store a new mail password, after the mail server accepts it |
+| PUT | `/api/accounts/{id}/smtp/0` | `{username, same_password, password}`: the account's own SMTP server, with the mail password or its own (checked by signing in) |
+| POST | `/api/accounts/{id}/smtp` | `{label, host, port, security, auth, username, same_password, password, default}`: add a sending server. Halcyon signs in once first; 400 with the reason if that fails |
+| PUT | `/api/accounts/{id}/smtp/{sid}` | Same fields: change a sending server. A blank password keeps the stored one |
+| DELETE | `/api/accounts/{id}/smtp/{sid}` | Remove a sending server. If it was the default, the account's own server becomes the default |
+| PUT | `/api/accounts/{id}/smtp-default` | `{id}`: the default sending server (0 = the account's own) |
 | POST | `/api/drafts` | Same as send; saves to Drafts |
 | GET | `/api/contacts/suggest?q=…` | Address suggestions: address books first (`dav` plugin), then people you've had mail from |
 
