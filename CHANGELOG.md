@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-03
+
+### Changed
+
+- Admin → Configuration file: the effective configuration is no longer a cut-off JSON box. Each section (app, mail, sync, plugins…) is a foldable table of setting and value. Every value is marked with where it comes from (changed in admin, config.yaml, or Halcyon's default). There is a filter, an "Only changed here" switch, and a "Use config.yaml" button on each section with admin changes. Passwords and tokens are never shown. The raw JSON is still there, in full, with a Copy button.
+
 ## [0.8.2] - 2026-12-03
 
 ### Fixed

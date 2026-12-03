@@ -194,13 +194,94 @@ async function pageUsers() {
       </tbody></table>` : '<p class="muted" style="margin:0">Nobody has signed in yet.</p>'}</div>`;
 }
 
+/* Effective configuration as foldable tables, one per section, each value marked with
+   where it comes from: an admin override, config.yaml, or Halcyon's default. */
+const EDITABLE = ['app', 'mail', 'offline', 'sync', 'search', 'api', 'mcp', 'plugins'];
+const SECRET_KEY = /(pass(word)?|secret|token|api_?key|client_secret)$/i;
+const has = (obj, path) => path.reduce((o, k) => (o != null && typeof o === 'object' && k in o ? o[k] : undefined), obj) !== undefined;
+
+// [{path: ['mail','imap','host'], value}] for every setting; lists of plain values stay one row.
+function flatten(value, path = [], out = []) {
+  const plain = (v) => v === null || typeof v !== 'object';
+  if (Array.isArray(value) && !value.every(plain)) value.forEach((v, i) => flatten(v, [...path, i], out));
+  else if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
+    for (const [k, v] of Object.entries(value)) flatten(v, [...path, k], out);
+  } else out.push({ path, value });
+  return out;
+}
+
+function cfgValue(key, v) {
+  if (SECRET_KEY.test(String(key)) && v) return '<span class="pill">hidden</span>';
+  if (v === true) return '<span class="pill ok">on</span>';
+  if (v === false) return '<span class="pill">off</span>';
+  if (v === null || v === '') return '<span class="faint">empty</span>';
+  if (Array.isArray(v)) return v.length ? v.map((x) => `<code>${esc(x)}</code>`).join(' ') : '<span class="faint">none</span>';
+  if (typeof v === 'object') return '<span class="faint">none</span>';
+  return `<code>${esc(v)}</code>`;
+}
+
 function pageConfig() {
-  const dump = (o) => esc(JSON.stringify(o, null, 2));
+  const sections = Object.keys(cfg.effective);
+  const overridden = (path) => has(cfg.overrides, path);
+  const inFile = (path) => has(cfg.file, path);
+  const label = (path) => path.slice(1).map((p) => (typeof p === 'number' ? `[${p}]` : p)).join('.').replace(/\.\[/g, '[') || path[0];
+  const nOver = flatten(cfg.overrides).filter((r) => r.path.length).length;
+  const tables = sections.map((s) => {
+    const rows = flatten(cfg.effective[s], [s]);
+    const changed = rows.filter((r) => overridden(r.path)).length;
+    return `<details class="cfg-sec" data-cfg-sec="${esc(s)}" ${changed ? 'open' : ''}>
+      <summary><span class="cfg-name">${esc(s)}</span><span class="faint">${rows.length} setting${rows.length === 1 ? '' : 's'}</span>
+        ${changed ? `<span class="pill warn">${changed} changed here</span>` : ''}
+        ${changed && EDITABLE.includes(s) ? `<button class="btn btn-sm cfg-reset" data-reset="${esc(s)}" data-tip="Drop this section's admin changes and use config.yaml">Use config.yaml</button>` : ''}</summary>
+      <table class="cfg-table"><tbody>${rows.map((r) => {
+        const src = overridden(r.path) ? ['admin', 'Changed in this admin area'] : inFile(r.path) ? ['file', 'From config.yaml'] : ['default', 'Halcyon default'];
+        const key = r.path.length > 1 ? label(r.path) : '(value)';
+        return `<tr data-cfg-row="${esc(`${s}.${key} ${typeof r.value === 'object' ? '' : r.value}`.toLowerCase())}">
+          <td class="cfg-key"><code>${esc(key)}</code></td><td>${cfgValue(r.path[r.path.length - 1], r.value)}</td>
+          <td class="cfg-src"><span class="cfg-badge s-${src[0]}" data-tip="${esc(src[1])}">${src[0] === 'admin' ? 'admin' : src[0] === 'file' ? 'config.yaml' : 'default'}</span></td></tr>`;
+      }).join('')}</tbody></table></details>`;
+  }).join('');
   return `<h1>Configuration file</h1><p class="lead">Halcyon reads <code>${esc(cfg.config_path)}</code> at start-up. Changes made in this admin area are stored as overrides on top of it, so the file and its comments stay as you wrote them.</p>
+    ${cfg.config_error ? `<p class="pill bad">${esc(cfg.config_error)}</p>` : ''}
     <div class="card section"><h2>${icon('refresh')}Reload</h2><p class="desc">Edited config.yaml by hand? Reload it without restarting.</p>
-      <div class="actions" style="justify-content:flex-start"><button class="btn" data-reload>Reload config.yaml</button><button class="btn btn-danger" data-reset-all>Clear all overrides</button></div></div>
-    <div class="card section"><h2>Overrides from this admin area</h2><pre class="code">${dump(cfg.overrides)}</pre></div>
-    <div class="card section"><h2>Effective configuration</h2><pre class="code" style="max-height:30rem">${dump(cfg.effective)}</pre></div>`;
+      <div class="actions" style="justify-content:flex-start"><button class="btn" data-reload>Reload config.yaml</button><button class="btn btn-danger" data-reset-all ${nOver ? '' : 'disabled'}>Clear all overrides${nOver ? ` (${nOver})` : ''}</button></div></div>
+    <div class="card section"><h2>${icon('sliders')}Effective configuration</h2>
+      <p class="desc">What Halcyon runs with now. Open a section to see its settings. Each value shows where it comes from: <span class="cfg-badge s-admin">admin</span> changed here, <span class="cfg-badge s-file">config.yaml</span> from the file, <span class="cfg-badge s-default">default</span> Halcyon's built-in value. Passwords and tokens are never shown.</p>
+      <div class="cfg-tools"><input class="input" type="search" data-cfg-filter placeholder="Filter settings, e.g. imap or 993" aria-label="Filter settings">
+        <button class="btn btn-sm" data-cfg-fold="open">Expand all</button><button class="btn btn-sm" data-cfg-fold="close">Collapse all</button>
+        <label class="cfg-only"><input type="checkbox" data-cfg-only> Only changed here</label></div>
+      <div class="cfg-list">${tables}</div>
+      <p class="faint cfg-none" hidden>No settings match.</p>
+      <details class="cfg-raw"><summary>Raw JSON</summary><div class="cfg-raw-tools"><button class="btn btn-sm" data-cfg-copy>${icon('download')}Copy</button></div>
+        <pre class="code">${esc(JSON.stringify(redact(cfg.effective), null, 2))}</pre></details></div>`;
+}
+
+function redact(o) {
+  if (Array.isArray(o)) return o.map(redact);
+  if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, SECRET_KEY.test(k) && v && typeof v !== 'object' ? '(hidden)' : redact(v)]));
+  return o;
+}
+
+function filterConfig() {
+  // Remember how sections were folded before filtering, to put them back when it's cleared.
+  for (const sec of $$('[data-cfg-sec]')) if (!$('[data-cfg-filter]').dataset.active) sec.dataset.wasOpen = sec.open ? '1' : '';
+  const words = ($('[data-cfg-filter]')?.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const only = $('[data-cfg-only]')?.checked;
+  let any = false;
+  for (const sec of $$('[data-cfg-sec]')) {
+    let shown = 0;
+    for (const tr of $$('[data-cfg-row]', sec)) {
+      const hit = words.every((w) => tr.dataset.cfgRow.includes(w)) && (!only || !!$('.s-admin', tr));
+      tr.hidden = !hit;
+      shown += hit;
+    }
+    sec.hidden = !shown;
+    sec.open = (words.length || only) ? shown > 0 : sec.dataset.wasOpen === '1';
+    any ||= shown > 0;
+  }
+  const none = $('.cfg-none');
+  if (none) none.hidden = any;
+  $('[data-cfg-filter]').dataset.active = (words.length || only) ? '1' : '';
 }
 
 const RENDER = { overview: pageOverview, mail: pageMail, general: pageGeneral, api: pageApi, plugins: pagePlugins, users: pageUsers, config: pageConfig };
@@ -234,8 +315,19 @@ function shell() {
     </nav><main class="admin-main"></main></div>`;
 
   root.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-logout]');
+    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-logout], [data-cfg-fold], [data-cfg-copy]');
     if (!t) return;
+    if (t.dataset.cfgFold) {
+      e.preventDefault();
+      for (const d of $$('[data-cfg-sec]')) d.open = t.dataset.cfgFold === 'open';
+      return;
+    }
+    if (t.dataset.cfgCopy !== undefined) {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText($('.cfg-raw pre').textContent); toast('Copied'); } catch { toast("Couldn't copy: select the text instead", { error: true }); }
+      return;
+    }
+    if (t.dataset.reset) e.preventDefault();   // the button sits in a <summary>: don't fold
     if (t.dataset.page || t.dataset.go) {
       if (t.dataset.go === 'overview') location.href = '/';
       else show(t.dataset.page || t.dataset.go);
@@ -293,7 +385,10 @@ function shell() {
     } catch (err) { toast(err.message, { error: true }); }
   });
 
+  root.addEventListener('input', (e) => { if (e.target.matches('[data-cfg-filter]')) filterConfig(); });
+
   root.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-cfg-only]')) return filterConfig();
     const t = e.target.closest('[data-plugin-toggle]');
     if (!t) return;
     try {
