@@ -1,0 +1,28 @@
+id: sieve
+name: Filters & vacation reply
+description: >-
+  Server-side mail filters and an out-of-office reply, kept on your mail server with
+  ManageSieve (RFC 5804). They run as mail arrives, even when Halcyon is closed. Works
+  with Dovecot Pigeonhole, Cyrus, Stalwart and other Sieve servers.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: host
+    type: string
+    label: ManageSieve server (empty = the IMAP server)
+    default: ""
+  - key: port
+    type: number
+    label: Port (4190 is standard; the official Dovecot image uses 34190)
+    default: 4190
+  - key: security
+    type: select
+    label: Connection security
+    options: [starttls, ssl, plain]
+    default: starttls
+  - key: script_name
+    type: string
+    label: Name of the script Halcyon writes
+    default: halcyon

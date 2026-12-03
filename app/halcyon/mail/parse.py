@@ -172,6 +172,7 @@ def parse_message(raw: bytes) -> dict:
         "in_reply_to": (msg.get("In-Reply-To") or "").strip(),
         "references": " ".join(str(msg.get("References") or "").split()),
         "list_unsubscribe": decode_hdr(msg.get("List-Unsubscribe")),
+        "list_id": decode_hdr(msg.get("List-Id")),
         "auth_results": [str(v) for v in (msg.get_all("Authentication-Results") or [])],
         "received_spf": [str(v) for v in (msg.get_all("Received-SPF") or [])],
         "dkim_signatures": dkim,

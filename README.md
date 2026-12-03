@@ -14,6 +14,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.
 - **Search** with expressions like `(from:ada OR from:grace) -is:read has:attachment newer_than:30d`. A search builder and saved searches come with it, and with the local index it finds words inside message bodies and attachment names across every folder.
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
+- **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when Halcyon is closed. Start one from any message with "Filter messages like this".
 - **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
 - **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
 - **Unified folders**: all inboxes, sent and archives across accounts, plus smart folders such as Unread, Flagged, Today and Attachments.
@@ -98,6 +99,7 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | Quick actions | Hover over a row: Archive, Junk, Delete, Read, Flag (choose which in Settings → Folders & actions) |
 | Delete for good | Shift+Delete, or set Delete to “Delete for good” in Settings → Folders & actions |
 | Folders | **+** next to "Folders" makes one. Right-click a folder for New subfolder, Rename or Delete (its mail goes to Trash) |
+| Filters & vacation reply | Settings → Filters and Settings → Vacation reply, or the filter button above a message |
 | Empty Trash or Junk | Open the folder and press **Empty Trash** (or **Empty Junk**) next to its name |
 | Search | Type an expression, or use the filter button to build one; ⌘/Ctrl+S saves it to the sidebar |
 | Send as | The From line while writing, when you have more than one identity (Settings → Writing) |
@@ -165,6 +167,7 @@ Built-in plugins:
 | `attachment-reminder` | Warns before sending when you mention an attachment but didn't add one (several languages) |
 | `keyboard-shortcuts` | Gmail/vim-style shortcuts, `?` for help |
 | `mail-wrapped` | Your year in mail: stats, top senders, heatmap |
+| `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 
 Every plugin can be switched off in Admin → Plugins, and most have settings there.
 
@@ -179,7 +182,6 @@ Every plugin can be switched off in Admin → Plugins, and most have settings th
 
 Planned as plugins, in rough order:
 
-- Out-of-office, filters and auto-reply (ManageSieve)
 - CalDAV calendar and CardDAV contacts
 - Snooze and send later
 - Smart triage: rule- and AI-assisted tagging

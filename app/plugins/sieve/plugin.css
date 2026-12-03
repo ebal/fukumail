@@ -1,0 +1,24 @@
+/* Filters & vacation reply (settings tabs). Theme tokens only. */
+.sv-banner { margin: .4rem 0 1rem; }
+.sv-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin: .8rem 0 1rem; }
+.sv-rule { display: flex; align-items: center; gap: .7rem; padding: .65rem .8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.sv-rule.off { opacity: .6; }
+.sv-rule .grow { flex: 1; min-width: 0; }
+.sv-rule .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-rule [data-sv="up"] .i { transform: rotate(90deg); }
+.sv-title { font-weight: 600; font-size: .92rem; }
+.sv-editor { display: grid; gap: .5rem; padding: .9rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
+.sv-editor .btn-ghost { justify-self: start; }
+.sv-name { font-weight: 600; }
+.sv-label { display: flex; align-items: center; gap: .45rem; font-size: .82rem; font-weight: 600; color: var(--text-2); margin-top: .4rem; }
+.sv-row { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.sv-row select.input { max-width: 11rem; }
+.sv-row select.input.grow { max-width: none; }
+.sv-row .input, .sv-label .input { width: auto; height: 2.2rem; padding: 0 .6rem; font-size: .88rem; background: var(--surface); }
+.sv-row .input.grow { flex: 1; min-width: 7rem; }
+.sv-hdr { max-width: 9rem; }
+.sv-check { display: inline-flex; align-items: center; gap: .4rem; font-size: .86rem; color: var(--text-2); }
+.sv-stop { margin-top: .3rem; }
+.sv-buttons { gap: .4rem; margin-top: .3rem; }
+.sv-dates { gap: .8rem; }
+.sv-days { max-width: 6rem; }

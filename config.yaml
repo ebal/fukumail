@@ -72,9 +72,18 @@ admin:
 # Plugins: switch on/off and configure here or in the admin area (Admin → Plugins
 # shows every setting). Built in: remote-images, sender-trust, tracker-blocker,
 # keyboard-shortcuts, conversations, unified-folders, search-plus, local-index,
-# rainbow-quotes, headers-view, list-unsubscribe, attachment-reminder, mail-wrapped.
+# rainbow-quotes, headers-view, list-unsubscribe, attachment-reminder, mail-wrapped,
+# sieve.
 # A plugin not listed here uses its own default (all built-ins are on).
 plugins:
+  # Filters & vacation reply over ManageSieve. Empty host = the IMAP server. The
+  # standard port is 4190; the official dovecot/dovecot image listens on 34190.
+  sieve:
+    enabled: true
+    settings:
+      host: ""
+      port: 4190
+      security: starttls
   remote-images:
     enabled: true
     settings:

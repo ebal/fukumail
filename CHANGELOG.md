@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- Filters & vacation reply plugin (`sieve`), stored on the mail server over ManageSieve, so the rules run as mail arrives even when Halcyon is closed:
+  - Filters match From, To, Cc, Subject, List-Id, any header or size (all or any of several conditions). They can move, copy, mark as read, star, forward (keeping a copy or not) or delete, and optionally stop the filters below. Filters can be switched on and off and reordered.
+  - A vacation reply with optional start and end dates, a subject, how often the same sender gets it, and extra addresses to answer for.
+  - "Filter messages like this" above a message starts a filter for that sender, or for the mailing list.
+  - Filters you already had from another program keep running: Halcyon's script includes them, or asks before replacing them when the server can't.
+  - Routes `GET`/`PUT /api/plugins/sieve/state` and `POST /api/plugins/sieve/preview`; MCP tools `get_mail_filters` and `set_vacation_reply`.
+- The end-to-end test stack now also runs Dovecot, to test filters against a real Sieve server.
+
+### Changed
+
+- `parse_message` also returns `list_id`.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

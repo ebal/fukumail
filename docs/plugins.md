@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 13 built-in ones (in
+Everything beyond the basics in Halcyon is a plugin. The 14 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -85,7 +85,7 @@ def register(api):
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
-the message or the send. Examples: `tracker-blocker` (`transform_html`), `local-index`
+the message or the send. Examples: `sieve` (an external protocol, settings tabs and MCP tools), `tracker-blocker` (`transform_html`), `local-index`
 (`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,

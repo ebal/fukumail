@@ -177,7 +177,9 @@ def mcp(method, params=None):
 
 
 names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
-check("mcp tools", {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain"} <= names, sorted(names))
+want = {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain",
+        "get_mail_filters", "set_vacation_reply"}
+check("mcp tools", want <= names, sorted(names))
 res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
 check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)
 
@@ -200,6 +202,58 @@ res = call("POST", "/api/folders/delete", {"account": acc, "folder": "Work"})
 check("delete folder moves mail to trash", res.get("moved") == 1 and res.get("trash"), res)
 ids = {f["id"] for f in call("GET", "/api/folders")["accounts"][0]["folders"]}
 check("folder gone", "Work" not in ids, sorted(ids))
+
+# --- filters & vacation reply (ManageSieve on the Dovecot container)
+st = call("GET", "/api/plugins/sieve/state")
+check("sieve available", st.get("available") is True, st)
+check("sieve extensions", {"fileinto", "vacation", "imap4flags"} <= set(st.get("extensions", [])), st.get("extensions"))
+
+
+def other_filters():
+    """Install and activate a script named "other", as another webmail would."""
+    import base64
+    import socket
+    import ssl
+    sock = socket.create_connection(("dovecot", 34190), timeout=10)
+    f = sock.makefile("rb")
+
+    def until_ok():
+        while not f.readline().startswith(b"OK"):
+            pass
+    until_ok()
+    sock.sendall(b"STARTTLS\r\n")
+    until_ok()
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    sock = ctx.wrap_socket(sock)
+    f = sock.makefile("rb")
+    until_ok()
+    token = base64.b64encode(b"\0me@example.com\0pw").decode()
+    script = b'require "fileinto";\r\nif header :contains "subject" "invoice" { fileinto "Bills"; }\r\n'
+    for cmd in (f'AUTHENTICATE "PLAIN" "{token}"\r\n'.encode(),
+                b'PUTSCRIPT "other" {' + str(len(script)).encode() + b"+}\r\n" + script + b"\r\n",
+                b'SETACTIVE "other"\r\n'):
+        sock.sendall(cmd)
+        until_ok()
+    sock.close()
+
+
+other_filters()
+st = call("GET", "/api/plugins/sieve/state")
+check("sees the other active filters", st.get("foreign_active") == "other" and st.get("can_include"), st)
+model = {"rules": [{"id": "a", "name": "Newsletters", "conditions": [{"field": "list_id", "op": "contains", "value": "news.example.org"}],
+                    "actions": [{"type": "move", "folder": "Newsletters"}, {"type": "mark_read"}]},
+                   {"id": "b", "name": "Big", "match": "any", "conditions": [{"field": "size", "op": "over", "value": "5M"}],
+                    "actions": [{"type": "flag"}], "stop": False}],
+         "vacation": {"enabled": True, "subject": "Away", "body": "Back on Monday.", "start": "2026-12-20", "end": "2027-01-04"}}
+st = call("PUT", "/api/plugins/sieve/state", model)
+check("filters saved and active", st.get("active") is True and len(st["model"]["rules"]) == 2, st)
+check("other filters kept (included)", st.get("included") == "other", st.get("included"))
+st = call("GET", "/api/plugins/sieve/state")
+check("filters read back", st["model"]["rules"][0]["name"] == "Newsletters" and st["model"]["vacation"]["subject"] == "Away", st["model"])
+call("PUT", "/api/plugins/sieve/state", {"rules": [{"name": "x", "conditions": [], "actions": []}]}, expect=400)
+pv = call("POST", "/api/plugins/sieve/preview", model)
+check("sieve preview", 'fileinto "Newsletters"' in pv.get("script", "") and "vacation" in pv.get("script", ""), pv)
 
 # --- live updates: a new mail reaches an open event stream through IDLE (or polling)
 import queue  # noqa: E402

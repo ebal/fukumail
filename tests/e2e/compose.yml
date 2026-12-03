@@ -1,5 +1,5 @@
-# End-to-end test stack: GreenMail (a fake IMAP/SMTP server) and Halcyon built from
-# this checkout. Started and removed by scripts/test.sh; nothing is published to
+# End-to-end test stack: GreenMail (a fake IMAP/SMTP server), Dovecot (only for
+# ManageSieve filters) and Halcyon built from this checkout. Started and removed by scripts/test.sh; nothing is published to
 # the host and all data lives in tmpfs.
 name: halcyon-e2e
 services:
@@ -9,6 +9,17 @@ services:
       GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled"
     healthcheck:
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3143"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Real Pigeonhole ManageSieve on 34190; any user signs in with USER_PASSWORD.
+  dovecot:
+    image: dovecot/dovecot:2.4.5
+    environment:
+      USER_PASSWORD: pw
+    healthcheck:
+      test: ["CMD", "/dovecot/bin/doveadm", "service", "status", "managesieve-login"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -24,6 +35,8 @@ services:
       - /data
     depends_on:
       greenmail:
+        condition: service_healthy
+      dovecot:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8780/healthz', timeout=5).status == 200 else 1)"]

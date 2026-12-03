@@ -10,7 +10,7 @@ name: webmail
 services:
   halcyon:
     build: .
-    image: halcyon-webmail:${VERSION:-0.5.0}
+    image: halcyon-webmail:${VERSION:-0.6.0}
     container_name: halcyon
     restart: unless-stopped
 
