@@ -114,10 +114,11 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
+| Narrow sidebar | The **«** button at the bottom of the sidebar (or `[`) shrinks it to icons; hover an icon for its name and count. **»** brings it back. Remembered per person |
 | Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
 
 With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive, `!` junk,
-`#` delete, `r`/`a`/`f` reply, reply all, forward).
+`#` delete, `r`/`a`/`f` reply, reply all, forward, `[` narrow sidebar).
 
 ### Connect an AI agent (MCP)
 

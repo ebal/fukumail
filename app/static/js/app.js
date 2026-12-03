@@ -92,6 +92,7 @@ function applyPrefs() {
   if (!link.href.endsWith(url)) link.href = url;
   const dark = themeMode() === 'dark';
   $('#theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');
+  applyRail();
   resizeFrame();
 }
 
@@ -122,6 +123,9 @@ function renderSidebar() {
   }
   const folded = new Set(prefs().nav_collapsed || []);
   const hidden = new Set(prefs().folders_hidden || []);
+  // Collapsed to icons, section titles aren't shown, so folded sections open (folded folders stay shut).
+  const rail = isRail();
+  const shutSection = (k) => !rail && folded.has(k);
   const navTitle = (key, text, extra = '') => `<div class="nav-title"><button class="nav-fold" data-fold="${esc(key)}" aria-expanded="${!folded.has(key)}" data-tip="${folded.has(key) ? 'Show' : 'Hide'} ${esc(text.toLowerCase())}">${icon('down')}<span>${esc(text)}</span></button>${extra}</div>`;
   const countable = (f) => (['sent', 'drafts', 'trash', 'archive'].includes(f.role) ? 0 : f.unread || 0);
   for (const acc of S.accounts) {
@@ -129,7 +133,7 @@ function renderSidebar() {
     html += '<div class="nav-section">';
     html += navTitle(secKey, multi ? acc.email : 'Folders', `<button class="icon-btn" data-act="new-folder" data-account="${acc.id}" aria-label="New folder" data-tip="New folder">${icon('plus')}</button>`);
     if (acc.error) html += `<div class="nav-error">${esc(acc.error)}</div>`;
-    if (folded.has(secKey)) { html += '</div>'; continue; }
+    if (shutSection(secKey)) { html += '</div>'; continue; }
     const { roots, kids } = folderTree(acc);
     const nested = kids.size > 0;
     let nHidden = 0;
@@ -155,8 +159,8 @@ function renderSidebar() {
     html += '</div>';
   }
   html += `<div class="nav-section">${navTitle('tags', 'Tags', `<button class="icon-btn" data-act="new-tag" aria-label="New tag">${icon('plus')}</button>`)}`;
-  if (!folded.has('tags') && !S.tags.length) html += '<div class="nav-account">Drag messages here once you add a tag.</div>';
-  for (const t of folded.has('tags') ? [] : S.tags) {
+  if (!shutSection('tags') && !S.tags.length) html += '<div class="nav-account">Drag messages here once you add a tag.</div>';
+  for (const t of shutSection('tags') ? [] : S.tags) {
     html += `<button class="nav-item c${t.color % 8}" data-folder="__tag:${t.id}" data-tag="${t.id}" data-label="${esc(t.name)}">
       <span class="dot"></span><span class="label">${esc(t.name)}</span>${t.count ? `<span class="faint" style="font-size:.75rem">${t.count}</span>` : ''}</button>`;
   }
@@ -165,7 +169,7 @@ function renderSidebar() {
     const items = typeof sec.items === 'function' ? sec.items(appApi) : sec.items;
     if (!items?.length) continue;
     html += `<div class="nav-section" data-section="${esc(sec.id)}">${navTitle(`sec:${sec.id}`, sec.title, sec.action ? `<button class="icon-btn" data-section-act="${esc(sec.id)}" aria-label="${esc(sec.action.label)}">${icon(sec.action.icon || 'plus')}</button>` : '')}`;
-    for (const it of folded.has(`sec:${sec.id}`) ? [] : items) {
+    for (const it of shutSection(`sec:${sec.id}`) ? [] : items) {
       html += navItem({ account: it.account || '', folder: it.folder || '__all__', label: it.label, icon: it.icon || 'folder',
         count: it.count || 0, role: it.role || '', query: it.query || '', key: it.key || '' });
     }
@@ -173,7 +177,7 @@ function renderSidebar() {
   }
   if (views.length) {
     html += `<div class="nav-section">${navTitle('apps', 'Apps')}`;
-    for (const v of folded.has('apps') ? [] : views) {
+    for (const v of shutSection('apps') ? [] : views) {
       // A view may show a count (unread feed items…): `badge` is a number or a function returning one.
       let n = 0;
       try { n = Number(typeof v.badge === 'function' ? v.badge() : v.badge) || 0; } catch { n = 0; }
@@ -183,8 +187,43 @@ function renderSidebar() {
   }
   html += `<div class="nav-section" id="outbox-slot"></div>`;
   el.nav.innerHTML = html;
+  if (rail) {
+    // Only icons show: name (and unread count) on hover.
+    for (const b of $$('.nav-item', el.nav)) {
+      const name = b.querySelector('.label')?.textContent || b.dataset.label || '';
+      const n = b.querySelector('.count')?.textContent;
+      b.dataset.tip = n ? `${name} (${n})` : name;
+      b.setAttribute('aria-label', b.dataset.tip);
+    }
+    const more = $('.nav-more', el.nav);
+    if (more) more.dataset.tip = more.textContent.trim();
+  }
   markActiveNav();
   renderOutbox();
+}
+
+/* ---- the sidebar collapsed to icons (wide screens; narrower ones use the drawer) ---- */
+const isRail = () => !!prefs().nav_rail;
+
+function applyRail() {
+  const rail = isRail();
+  el.app.classList.toggle('nav-rail', rail);
+  const btn = $('#rail-btn');
+  if (btn) {
+    const label = rail ? 'Expand the sidebar' : 'Collapse the sidebar';
+    btn.setAttribute('aria-label', label);
+    btn.dataset.tip = `${label} ([)`;
+    btn.setAttribute('aria-expanded', String(!rail));
+  }
+  $('#compose-btn')?.setAttribute('data-tip', rail ? 'New message' : '');
+  if (!rail) $('#compose-btn')?.removeAttribute('data-tip');
+}
+
+function toggleRail(force) {
+  const rail = force === undefined ? !isRail() : !!force;
+  setPref('nav_rail', rail);
+  applyRail();
+  renderSidebar();
 }
 
 function navItem({ account = '', folder, label, icon: ic, count = 0, depth = 0, role = '', drop = false, query = '', key = '', cls = '', caret = '', fkey = '' }) {
@@ -1346,6 +1385,8 @@ function bind() {
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
   el.emptyBtn.onclick = emptyFolder;
   $('#drawer-btn').onclick = () => toggleDrawer();
+  $('#rail-btn').onclick = () => toggleRail();
+  applyRail();
   $('#theme-toggle').onclick = () => {
     const dark = themeMode() === 'dark';
     setPref('theme', dark ? (prefs().theme_light || 'light') : (prefs().theme_dark || 'dark'));
@@ -1583,7 +1624,7 @@ const appApi = {
   addSettingsTab(t) { settingsTabs.push(t); },
   get settingsTabs() { return settingsTabs; },
   get composer() { return composer && !composer.closed ? composer : null; },
-  renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree,
+  renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree, toggleRail,
 };
 
 window.Halcyon = {

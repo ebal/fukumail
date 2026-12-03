@@ -178,7 +178,7 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 `app.setPref(key, value)`, `app.next()`, `app.prev()`, `app.reply('reply'|'all'|'forward')`,
 `app.compose({to, subject, text})`, `app.archive()`, `app.trash(items, {permanent})`,
 `app.junk()`, `app.notJunk()`, `app.toggleRead()`,
-`app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`,
+`app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`, `app.toggleRail()`,
 `app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`.
 
 Icon names are listed in `app/static/js/icons.js`. Style plugins with the theme tokens

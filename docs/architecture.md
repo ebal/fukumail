@@ -98,6 +98,7 @@ Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
 | `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `prev` or `list` |
 | `identities` | `[{id, name, email, reply_to, signature, default, smtp}]` (From addresses; `smtp` is the sending server id for that address, `""` = the account's default) |
 | `signatures` | `[{id, name, text}]`; the legacy single `signature` is still read |
+| `nav_rail` | `true` when the sidebar is collapsed to icons (the arrow at its bottom, or `[`) |
 | `nav_collapsed` | Sidebar parts folded shut: `"<account>:<folder>"` for a folder with subfolders, `"acc:<id>"`, `"tags"`, `"apps"` or `"sec:<section id>"` for a whole section |
 | `folders_hidden` | `["<account>:<folder>"]`: folders left out of the sidebar (with their subfolders) until "Hidden folders" is clicked |
 | `plugin_prefs` | `{plugin_id: anything}` |

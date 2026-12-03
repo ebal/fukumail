@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
+### Added
+
+- The sidebar collapses to a narrow column of icons with the **«** button at its bottom (or the `[` key); **»** expands it again. Folders, tags, smart folders and apps keep their icons, unread counts show as small badges, and hovering an icon shows its name and count. The choice is remembered per person (`nav_rail` preference). On narrower screens, where the sidebar is already a drawer, the button is hidden.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
