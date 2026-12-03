@@ -1,0 +1,15 @@
+id: pdf-preview
+name: PDF preview
+description: >-
+  Opens PDF attachments in a large preview inside Halcyon, using the browser's own PDF
+  viewer (zoom, search, print). Browsers without one, such as Chrome on Android, get
+  Open and Download buttons instead.
+version: 1.0.0
+author: Halcyon
+category: reading
+enabled_by_default: true
+settings:
+  - key: max_mb
+    type: number
+    label: Largest PDF to preview (MB)
+    default: 40

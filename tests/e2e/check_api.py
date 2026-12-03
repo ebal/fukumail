@@ -4,6 +4,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://halcyon:8780"
@@ -195,6 +196,37 @@ r = call("GET", "/api/messages?folder=__all__&q=zanzibarian")
 check("body search everywhere (index)", r["total"] >= 1, r["total"])
 r = call("GET", "/api/messages?folder=__all__&q=quarterly")
 check("attachment name search", r["total"] >= 1, r["total"])
+
+# --- PDF preview: a PDF attachment is served for the browser's viewer; anything else is not
+def fetch(path):
+    req = urllib.request.Request(BASE + path, headers={"X-Halcyon": "1"})
+    try:
+        with opener.open(req, timeout=60) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+hit = r["items"][0]
+pm = call("GET", f"/api/message?account={hit['account']}&folder={urllib.parse.quote(hit['folder'])}&uid={hit['uid']}")
+pdf = next(a for a in pm["attachments"] if a["filename"] == "quarterly-report.pdf")
+where = f"account={hit['account']}&folder={urllib.parse.quote(hit['folder'])}&uid={hit['uid']}"
+st, hd, body = fetch(f"/api/plugins/pdf-preview/file?{where}&part={pdf['part']}")
+check("pdf preview serves the PDF", st == 200 and hd.get("Content-Type") == "application/pdf" and body.startswith(b"%PDF-"), (st, hd.get("Content-Type")))
+check("pdf preview inline, nosniff, framed by Halcyon only",
+      hd.get("Content-Disposition", "").startswith("inline;") and hd.get("X-Content-Type-Options") == "nosniff"
+      and hd.get("Content-Security-Policy") == "frame-ancestors 'self'" and hd.get("X-Frame-Options") == "SAMEORIGIN", hd)
+st, hd, body = fetch(f"/api/plugins/pdf-preview/file?{where}&part=0")
+check("pdf preview refuses what isn't a PDF", st in (200, 404) and b"%PDF-" not in body
+      and not hd.get("Content-Type", "").startswith("application/pdf"), (st, hd.get("Content-Type"), body[:80]))
+check("pdf preview notice is locked down", st != 200 or "default-src 'none'" in hd.get("Content-Security-Policy", ""), hd)
+anon = urllib.request.Request(BASE + f"/api/plugins/pdf-preview/file?{where}&part={pdf['part']}", headers={"X-Halcyon": "1"})
+try:
+    with urllib.request.urlopen(anon, timeout=30) as resp:
+        anon_status = resp.status
+except urllib.error.HTTPError as e:
+    anon_status = e.code
+check("pdf preview needs a login", anon_status == 401, anon_status)
 w = call("GET", "/api/plugins/mail-wrapped/stats?period=12m&tz=-120")
 check("wrapped stats", w["received"] >= 5 and len(w["months"]) == 12 and w["top_senders"], {k: w[k] for k in ("received", "sent", "senders")})
 check("wrapped months end now", w["months"][-1]["month"] == time.strftime("%Y-%m"), w["months"][-1])
@@ -389,7 +421,6 @@ def raw_dav(method, href, body=None):
         return r.read().decode()
 
 
-import urllib.parse  # noqa: E402
 
 z = next(x for x in call("GET", f"{D}/contacts?q=zelda")["contacts"])
 raw_dav("PUT", z["href"], raw_dav("GET", z["href"]).replace("END:VCARD", "X-ABLABEL:from the Mac\r\nEND:VCARD"))

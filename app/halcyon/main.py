@@ -19,6 +19,7 @@ STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
 app_secret()  # fail fast with a clear message
 db.init()
+db.start_maintenance()
 config.reload()
 if config.file_error:
     log.warning(config.file_error)

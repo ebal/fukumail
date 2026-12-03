@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
+### Added
+
+- PDF preview plugin (`pdf-preview`): a click on a PDF attachment opens it in a large preview inside Halcyon, shown by the browser's own PDF viewer (zoom, search, print). Several PDFs in a message: arrows or `←`/`→` move between them; `Esc` closes. Open in a new tab and Download are in its bar. Browsers without a PDF viewer (such as Chrome on Android) get Open and Download buttons instead. Only files whose bytes really are a PDF are served for the viewer, always as `application/pdf` with `nosniff`; admins set the largest size (40 MB by default).
+- A `file` icon.
+
+### Fixed
+
+- "Database is locked" errors in the background mail sync and feed checks. Writes now retry a few times when the database stays busy past the 30-second wait, multi-row writes take the write lock up front, and any statement that holds the database for more than 5 seconds is logged with what it was.
+- The database's write-ahead log could grow large (66 MB) and stay that size. It is now checkpointed every 2 minutes in the background, cut back to 8 MB after each full checkpoint, and emptied when it passes 32 MB. Single-row reads also end at once instead of keeping an old snapshot alive.
+
 ## [0.12.0] - 2026-12-03
 
 ### Added

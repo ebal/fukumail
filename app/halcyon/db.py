@@ -1,8 +1,16 @@
-"""SQLite storage: one connection per thread, WAL mode."""
+"""SQLite storage: one connection per thread, WAL mode.
+
+Writes retry when the database stays busy past the 30-second wait, statements that hold it
+for long are logged, and a background job keeps the write-ahead log (WAL) small.
+"""
 import json
+import logging
 import os
 import sqlite3
 import threading
+import time
+
+log = logging.getLogger("halcyon.db")
 
 DATA_DIR = os.environ.get("HALCYON_DATA", "/data")
 DB_PATH = os.path.join(DATA_DIR, "halcyon.db")
@@ -148,8 +156,83 @@ def conn() -> sqlite3.Connection:
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
         c.execute("PRAGMA synchronous=NORMAL")
+        # After a checkpoint empties the WAL, cut the file back to this size instead of
+        # leaving it at its largest.
+        c.execute(f"PRAGMA journal_size_limit={WAL_LIMIT}")
         _local.conn = c
     return c
+
+
+WAL_LIMIT = 8 * 1024 * 1024          # bytes the WAL file is cut back to
+WAL_TRUNCATE_AT = 32 * 1024 * 1024   # above this, try a full checkpoint that empties it
+RETRIES = 3                          # extra tries for a write after the 30-second busy wait
+SLOW = 5.0                           # seconds: a statement taking longer is logged
+
+
+def _locked(exc):
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc).lower()
+
+
+def _write(fn, sql):
+    """Run a write, retrying a few times when the database stays locked. Logs slow ones."""
+    for attempt in range(RETRIES + 1):
+        start = time.monotonic()
+        try:
+            out = fn()
+        except sqlite3.OperationalError as exc:
+            if not _locked(exc) or attempt == RETRIES:
+                raise
+            log.warning("Database busy, retrying (%d/%d): %s", attempt + 1, RETRIES, _head(sql))
+            time.sleep(0.5 * 2 ** attempt)
+            continue
+        took = time.monotonic() - start
+        if took > SLOW:
+            log.warning("Slow database write (%.1fs, thread %s): %s", took, threading.current_thread().name, _head(sql))
+        return out
+    return None
+
+
+def _head(sql):
+    return " ".join(str(sql).split())[:120]
+
+
+def _is_write(sql):
+    return str(sql).lstrip()[:7].upper().startswith(("INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER"))
+
+
+def checkpoint():
+    """Copy the WAL into the database file. A PASSIVE checkpoint never makes anyone wait; when
+    the WAL file has grown large anyway, try once to empty it (TRUNCATE) with a short wait."""
+    c = sqlite3.connect(DB_PATH, timeout=2, isolation_level=None)
+    try:
+        busy, frames, done = c.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        try:
+            size = os.path.getsize(DB_PATH + "-wal")
+        except OSError:
+            size = 0
+        if size > WAL_TRUNCATE_AT:
+            busy, frames, done = c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            after = os.path.getsize(DB_PATH + "-wal") if os.path.exists(DB_PATH + "-wal") else 0
+            log.info("WAL was %d MB, now %d MB%s", size >> 20, after >> 20, " (readers busy: next time)" if busy else "")
+        return {"busy": busy, "frames": frames, "checkpointed": done}
+    except sqlite3.OperationalError as exc:
+        log.info("Checkpoint skipped: %s", exc)
+        return None
+    finally:
+        c.close()
+
+
+def start_maintenance(every=120):
+    """Checkpoint the WAL every couple of minutes in the background."""
+    def loop():
+        time.sleep(30)
+        while True:
+            try:
+                checkpoint()
+            except Exception:  # keep the thread alive whatever happens
+                log.exception("WAL checkpoint failed")
+            time.sleep(every)
+    threading.Thread(target=loop, name="db-maintenance", daemon=True).start()
 
 
 # Schema changes after 0.1.0, applied once each (PRAGMA user_version counts them).
@@ -200,22 +283,32 @@ def q(sql, params=()):
 
 
 def one(sql, params=()):
-    return conn().execute(sql, params).fetchone()
+    cur = conn().execute(sql, params)
+    try:
+        return cur.fetchone()
+    finally:
+        cur.close()   # end the read at once, so it doesn't keep an old snapshot (and the WAL) alive
 
 
 def run(sql, params=()):
-    return conn().execute(sql, params)
+    if not _is_write(sql):
+        return conn().execute(sql, params)
+    return _write(lambda: conn().execute(sql, params), sql)
 
 
 def many(sql, rows):
-    c = conn()
-    c.execute("BEGIN")
-    try:
-        c.executemany(sql, rows)
-        c.execute("COMMIT")
-    except Exception:
-        c.execute("ROLLBACK")
-        raise
+    rows = list(rows)
+
+    def tx():
+        c = conn()
+        c.execute("BEGIN IMMEDIATE")   # take the write lock up front (waits like any write)
+        try:
+            c.executemany(sql, rows)
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    return _write(tx, sql)
 
 
 def kv_get(key, default=None):
