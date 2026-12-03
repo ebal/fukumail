@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-03
+
+### Added
+
+- Calendar time format: **Automatic** (the browser's language), **24-hour** (14:30) or **AM/PM** (2:30 PM). Choose it under the calendar list on the Calendar page or in Settings → Calendars & contacts; it's remembered per person. Event times, the week view's hour column, the agenda and event details all follow it.
+- With 24-hour or AM/PM chosen, the event form's start and end times use that format too, and accept times typed as `14:30`, `1430`, `14h30`, `2:30 pm` or `2pm`. A time that can't be read is pointed out instead of saved.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

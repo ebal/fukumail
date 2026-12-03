@@ -13,11 +13,33 @@ Halcyon.plugin('dav', (app) => {
   const weekStart = (d) => addDays(dayStart(d), -((d.getDay() + 6) % 7));     // Monday
   const sameDay = (a, b) => ymd(a) === ymd(b);
   const fmt = (d, o) => d.toLocaleString(undefined, o);
-  const timeLabel = (d) => fmt(d, { hour: 'numeric', minute: '2-digit' });
 
   let accounts = null;
   const myPrefs = () => app.prefs.plugin_prefs?.dav || {};
   const setMyPref = (k, v) => app.setPref('plugin_prefs', { ...(app.prefs.plugin_prefs || {}), dav: { ...myPrefs(), [k]: v } });
+
+  // Time format: 'auto' (the browser's language), '24' (14:30) or '12' (2:30 PM).
+  const CLOCKS = [['auto', 'Automatic'], ['24', '24-hour (14:30)'], ['12', 'AM/PM (2:30 PM)']];
+  const clock = () => (['24', '12'].includes(myPrefs().clock) ? myPrefs().clock : 'auto');
+  const clockOpts = () => (clock() === '24' ? { hourCycle: 'h23' } : clock() === '12' ? { hour12: true } : {});
+  const timeLabel = (d) => fmt(d, { hour: clock() === '24' ? '2-digit' : 'numeric', minute: '2-digit', ...clockOpts() });
+  const hourLabel = (h) => (clock() === '24' ? `${pad(h)}:00` : fmt(new Date(2000, 0, 1, h), { hour: 'numeric', ...clockOpts() }));
+  const clockSelect = (attrs) => `<select class="input dv-clock" ${attrs} aria-label="Time format">${CLOCKS.map(([v, l]) => `<option value="${v}" ${clock() === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  // A time typed in the event form: 14:30, 1430, 14h30, 2:30 pm, 2pm… → "HH:MM", or null.
+  function parseTime(text) {
+    const m = String(text || '').trim().toLowerCase().replace(/\s+/g, '').match(/^(\d{1,2})(?:[:.h]?(\d{2}))?(a|am|p|pm)?$/);
+    if (!m) return null;
+    let h = Number(m[1]);
+    const min = Number(m[2] || 0);
+    if (m[3]) { if (h < 1 || h > 12) return null; h = (h % 12) + (m[3].startsWith('p') ? 12 : 0); }
+    if (h > 23 || min > 59) return null;
+    return `${pad(h)}:${pad(min)}`;
+  }
+  // The form shows times in the chosen format; Automatic keeps the browser's own time picker.
+  const timeValue = (d) => (clock() === 'auto' ? hm(d) : timeLabel(d));
+  const timeInput = (name, d, ro) => (clock() === 'auto'
+    ? `<input class="input dv-t" type="time" name="${name}" value="${hm(d)}" ${ro ? 'readonly' : ''}>`
+    : `<input class="input dv-t" type="text" inputmode="text" autocomplete="off" name="${name}" value="${esc(timeValue(d))}" placeholder="${clock() === '24' ? '14:30' : '2:30 PM'}" ${ro ? 'readonly' : ''}>`);
 
   async function loadAccounts(force) {
     if (!accounts || force) accounts = (await api(`${P}/accounts`)).accounts;
@@ -91,6 +113,12 @@ Halcyon.plugin('dav', (app) => {
     drawCalendar();
   }
 
+  function setClock(value) {
+    setMyPref('clock', value);
+    drawCalendar();
+    for (const s of document.querySelectorAll('.dv-clock')) s.value = clock();   // the other copy (Settings or the calendar)
+  }
+
   function drawCalendar() {
     const el = cal.el;
     if (!el || !el.isConnected) return;
@@ -105,6 +133,7 @@ Halcyon.plugin('dav', (app) => {
             <input type="checkbox" data-dv="show" data-acc="${esc(a.id)}" data-href="${esc(c.href)}" ${c.enabled ? 'checked' : ''}>
             <span class="dv-box">${icon('check')}</span><span class="dv-calname">${esc(nameOf(c))}</span>
             ${c.readonly ? `<span class="faint" data-tip="Read-only">${icon('lock')}</span>` : ''}</label>`).join('')}</div>`).join('')}
+        <label class="dv-clock-row"><span class="faint">${icon('clock')}Time format</span>${clockSelect('data-dv-clock')}</label>
         <button class="btn btn-sm btn-ghost" data-dv="manage">${icon('settings')}Manage calendars</button>
       </aside>
       <section class="dv-main">
@@ -189,7 +218,7 @@ Halcyon.plugin('dav', (app) => {
     return `<div class="dv-week" style="--hour:${H}rem">
       <div class="dv-week-head"><span></span>${days.map((d) => `<span class="${sameDay(d, today) ? 'today' : ''}"><b>${d.getDate()}</b> ${esc(fmt(d, { weekday: 'short' }))}</span>`).join('')}</div>
       <div class="dv-week-allday"><span class="faint">All day</span>${allDay.map((evs, i) => `<div data-day="${ymd(days[i])}">${evs.map((ev) => chip(ev)).join('')}</div>`).join('')}</div>
-      <div class="dv-week-scroll"><div class="dv-hours">${[...Array(24)].map((_, h) => `<span>${h ? esc(fmt(new Date(2000, 0, 1, h), { hour: 'numeric' })) : ''}</span>`).join('')}</div>${cols}</div></div>`;
+      <div class="dv-week-scroll"><div class="dv-hours">${[...Array(24)].map((_, h) => `<span>${h ? esc(hourLabel(h)) : ''}</span>`).join('')}</div>${cols}</div></div>`;
   }
 
   function agenda() {
@@ -247,6 +276,7 @@ Halcyon.plugin('dav', (app) => {
       }
     };
     el.onchange = async (e) => {
+      if (e.target.matches('[data-dv-clock]')) { setClock(e.target.value); return; }
       const box = e.target.closest('[data-dv="show"]');
       if (!box) return;
       try {
@@ -293,8 +323,8 @@ Halcyon.plugin('dav', (app) => {
         <button type="button" class="icon-btn" data-close data-tip="Close">${icon('x')}</button></header>
       <label class="dv-check"><input type="checkbox" name="all_day" ${data.all_day ? 'checked' : ''} ${ro ? 'disabled' : ''}> All day</label>
       <div class="dv-when">
-        <span class="faint">Starts</span><input class="input" type="date" name="sd" value="${ymd(s)}" ${ro ? 'readonly' : ''}><input class="input dv-t" type="time" name="st" value="${hm(s)}" ${ro ? 'readonly' : ''}>
-        <span class="faint">Ends</span><input class="input" type="date" name="ed" value="${ymd(e)}" ${ro ? 'readonly' : ''}><input class="input dv-t" type="time" name="et" value="${hm(e)}" ${ro ? 'readonly' : ''}>
+        <span class="faint">Starts</span><input class="input" type="date" name="sd" value="${ymd(s)}" ${ro ? 'readonly' : ''}>${timeInput('st', s, ro)}
+        <span class="faint">Ends</span><input class="input" type="date" name="ed" value="${ymd(e)}" ${ro ? 'readonly' : ''}>${timeInput('et', e, ro)}
       </div>
       <div class="dv-grid">
         <label>Repeats<select class="input" name="repeat" ${ro ? 'disabled' : ''}>
@@ -318,6 +348,10 @@ Halcyon.plugin('dav', (app) => {
     f.calendar.onchange = () => { dlg.querySelector('#dv-dot').className = `dot c${f.calendar.selectedOptions[0].dataset.colour}`; };
     f.calendar.onchange();
     f.sd.onchange = () => { if (f.ed.value < f.sd.value) f.ed.value = f.sd.value; };
+    // Typed times are tidied to the chosen format when you leave the field (1700 → 17:00, 7pm → 7:00 PM).
+    for (const t of [f.st, f.et]) {
+      if (t.type === 'text') t.onblur = () => { const v = parseTime(t.value); if (v) t.value = timeValue(new Date(`2000-01-01T${v}`)); };
+    }
     dlg.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => dlg.close(); });
     if (!ro) f.title.focus();
     const del = dlg.querySelector('[data-dv="delete"]');
@@ -339,8 +373,15 @@ Halcyon.plugin('dav', (app) => {
     f.onsubmit = async (e2) => {
       e2.preventDefault();
       const allDay = f.all_day.checked;
-      let start = allDay ? f.sd.value : `${f.sd.value}T${f.st.value || '09:00'}`;
-      let end = allDay ? ymd(addDays(new Date(`${f.ed.value}T12:00:00`), 1)) : `${f.ed.value}T${f.et.value || f.st.value || '10:00'}`;
+      const st = f.st.value.trim() ? parseTime(f.st.value) : '09:00';
+      const et = f.et.value.trim() ? parseTime(f.et.value) : st;
+      if (!allDay && (!st || !et)) {
+        toast(`Write the time like ${clock() === '12' ? '2:30 PM' : '14:30'}`, { error: true });
+        (st ? f.et : f.st).focus();
+        return;
+      }
+      let start = allDay ? f.sd.value : `${f.sd.value}T${st}`;
+      let end = allDay ? ymd(addDays(new Date(`${f.ed.value}T12:00:00`), 1)) : `${f.ed.value}T${et}`;
       if (!allDay && end <= start) { toast('The event ends before it starts', { error: true }); return; }
       const [account, calendar] = f.calendar.value.split('|');
       const body = {
@@ -509,7 +550,11 @@ Halcyon.plugin('dav', (app) => {
 
   /* ===================================================================== settings */
   async function renderSettings(el) {
-    el.insertAdjacentHTML('beforeend', '<h3>Calendars &amp; contacts</h3><div class="dv-set"><div class="spinner"></div></div>');
+    el.insertAdjacentHTML('beforeend', `<h3>Calendars &amp; contacts</h3>
+      <div class="field dv-clock-set"><label>Time format in the calendar ${clockSelect('data-dv-clock')}</label>
+        <p class="hint">Automatic follows your browser's language.</p></div>
+      <div class="dv-set"><div class="spinner"></div></div>`);
+    el.querySelector('.dv-clock-set select').onchange = (e) => { setClock(e.target.value); toast('Saved'); };
     const box = el.querySelector('.dv-set');
     const draw = async (force = true) => {
       let res;

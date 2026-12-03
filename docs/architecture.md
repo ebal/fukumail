@@ -101,7 +101,7 @@ Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
 | `nav_rail` | `true` when the sidebar is collapsed to icons (the arrow at its bottom, or `[`) |
 | `nav_collapsed` | Sidebar parts folded shut: `"<account>:<folder>"` for a folder with subfolders, `"acc:<id>"`, `"tags"`, `"apps"` or `"sec:<section id>"` for a whole section |
 | `folders_hidden` | `["<account>:<folder>"]`: folders left out of the sidebar (with their subfolders) until "Hidden folders" is clicked |
-| `plugin_prefs` | `{plugin_id: anything}` |
+| `plugin_prefs` | `{plugin_id: anything}`, for example `dav: {mode, last_calendar, clock: "auto"\|"24"\|"12"}` |
 
 ## Search
 

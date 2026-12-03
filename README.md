@@ -114,6 +114,7 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
+| Calendar times | Calendar page → **Time format** under your calendars (or Settings → Calendars & contacts): Automatic, 24-hour or AM/PM |
 | Narrow sidebar | The **«** button at the bottom of the sidebar (or `[`) shrinks it to icons; hover an icon for its name and count. **»** brings it back. Remembered per person |
 | Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
 
