@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+### Added
+
+- Collapse and expand folders with subfolders in the sidebar. A collapsed folder shows the unread count of everything inside it. Dragging mail over a collapsed folder opens it.
+- Fold whole sidebar sections (Folders, Tags, Unified, Apps and plugin sections) by clicking their title.
+- Hide folders from the sidebar: right-click → Hide from sidebar, or untick them in Settings → Folders & actions. "Hidden folders" at the end of the list shows them, dimmed, until clicked again. Inbox can't be hidden.
+- Preferences `nav_collapsed` and `folders_hidden`; browser API `app.folderTree`, `app.folderKey`, `app.setFolderHidden`.
+
+### Changed
+
+- The sidebar draws folders as a tree by path, so subfolders of Inbox sit under Inbox instead of among the top-level folders.
+
+### Fixed
+
+- Settings changed close together (for example a theme, which saves two settings) could lose all but the last on the server, and a change made just before reloading was lost. Changes are now merged into one save, and pending ones are sent when the page closes.
+
 ## [0.7.1] - 2026-12-03
 
 ### Fixed

@@ -136,6 +136,8 @@ PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "sig
              "row_actions",         # quick actions on list rows (hover)
              "after_action",        # "next" | "previous" | "list"
              "theme_light", "theme_dark",  # what the light/dark toggle switches between
+             "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
+             "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
              }
 
 

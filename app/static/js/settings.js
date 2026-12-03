@@ -68,6 +68,9 @@ function render(app, tab, body) {
     html += `<h3>Folders &amp; actions</h3>
       <p class="muted">Choose what the Archive, Junk and Delete buttons do. “Automatic” uses the folder your mail server marks for it, and creates one if there isn't any.</p>
       ${actionsHtml(app)}
+      <h4>Folders in the sidebar</h4>
+      <p class="hint" style="margin:-.3rem 0 .6rem">Untick a folder to hide it, with its subfolders. You can also right-click a folder in the sidebar.</p>
+      ${sidebarHtml(app)}
       <h4>After archiving or deleting</h4>
       ${setting('Then show', '', seg('after_action', p.after_action || 'next', [['next', 'Next message'], ['previous', 'Previous'], ['list', 'The list']]))}
       ${setting('Ask before deleting for good', 'Deleting in Trash, or with Shift held, skips the Trash folder', toggle('confirm_delete', p.confirm_delete !== false))}
@@ -148,6 +151,22 @@ function actionsHtml(app) {
         `<button type="button" data-action-acc="${acc.id}" data-action-role="delete" data-value="${v}" aria-pressed="${(a.delete || 'trash') === v}">${l}</button>`).join('')}</div>`)}
       ${(a.delete || 'trash') === 'trash' ? setting('Trash folder', '', folderSelect(acc, 'trash', a.trash)) : ''}`;
   }).join('') || '<p class="faint">No mail account yet.</p>';
+}
+
+function sidebarHtml(app) {
+  const hidden = new Set(app.prefs.folders_hidden || []);
+  const multi = app.state.accounts.length > 1;
+  return app.state.accounts.map((acc) => {
+    // Same order and nesting as the sidebar. Inbox can't be hidden; it's listed so its subfolders have a parent.
+    const { roots, kids } = app.folderTree(acc);
+    const row = (f, level) => {
+      const key = app.folderKey(acc.id, f.id);
+      const inbox = f.role === 'inbox';
+      return `<label class="folder-vis-row" style="padding-left:${0.4 + level * 1.1}rem"><input type="checkbox" ${inbox ? 'checked disabled' : `data-folder-vis="${esc(key)}" ${hidden.has(key) ? '' : 'checked'}`}><span>${esc(inbox ? 'Inbox' : f.name)}</span></label>`
+        + (kids.get(f) || []).map((c) => row(c, level + 1)).join('');
+    };
+    return `${multi ? `<div class="hint">${esc(acc.email)}</div>` : ''}<div class="folder-vis">${roots.map((f) => row(f, 0)).join('')}</div>`;
+  }).join('');
 }
 
 function setAction(app, accId, role, value) {
@@ -349,6 +368,12 @@ export function openSettings(app, tab = 'appearance') {
     const t = e.target;
     if (t.dataset.pref === 'mark_read_open') app.setPref('mark_read', t.checked ? 'open' : 'never');
     if (t.dataset.pref === 'confirm_delete') app.setPref('confirm_delete', t.checked);
+    if (t.dataset.folderVis) {
+      const set = new Set(app.prefs.folders_hidden || []);
+      if (t.checked) set.delete(t.dataset.folderVis); else set.add(t.dataset.folderVis);
+      app.setPref('folders_hidden', [...set]);
+      app.renderSidebar();
+    }
     if (t.dataset.actionRole === 'junk_keywords') setAction(app, t.dataset.actionAcc, 'junk_keywords', t.checked ? '' : false);
     else if (t.dataset.actionRole) setAction(app, t.dataset.actionAcc, t.dataset.actionRole, t.value);
     if (t.dataset.identField === 'signature') saveIdentities(app, body);

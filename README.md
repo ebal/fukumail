@@ -99,7 +99,9 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | Every action | Right-click a message (Shift+right-click for the browser's own menu) |
 | Quick actions | Hover over a row: Archive, Junk, Delete, Read, Flag (choose which in Settings → Folders & actions) |
 | Delete for good | Shift+Delete, or set Delete to “Delete for good” in Settings → Folders & actions |
-| Folders | **+** next to "Folders" makes one. Right-click a folder for New subfolder, Rename or Delete (its mail goes to Trash) |
+| Folders | **+** next to "Folders" makes one. Right-click a folder for New subfolder, Rename, Hide from sidebar or Delete (its mail goes to Trash) |
+| Collapse folders | The arrow next to a folder with subfolders folds them (a folded folder shows their unread count). Click a section title (Folders, Tags, Unified, Apps) to fold the whole section |
+| Hide folders | Right-click → Hide from sidebar, or untick folders in Settings → Folders & actions. "Hidden folders" at the end of the list shows them again |
 | Filters & vacation reply | Settings → Filters and Settings → Vacation reply, or the filter button above a message |
 | Calendar & contacts | **Calendar** and **Contacts** under Apps in the sidebar. Add your accounts in Settings → Calendars & contacts |
 | Add to calendar | Open an invitation and press **Add to calendar** above it |

@@ -28,6 +28,26 @@ html, body { height: 100%; overflow: hidden; }
   font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: var(--text-3);
 }
 .nav-title .icon-btn { width: 1.6rem; height: 1.6rem; border-radius: 7px; }
+.nav-fold {
+  display: inline-flex; align-items: center; gap: .3rem; min-width: 0; padding: .1rem 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit;
+}
+.nav-fold span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-fold:hover { color: var(--text-2); }
+.nav-fold .i { width: .75rem; height: .75rem; flex: none; transition: transform var(--speed); }
+.nav-fold[aria-expanded="false"] .i { transform: rotate(-90deg); }
+.nav-caret { display: inline-grid; place-items: center; width: 1.05rem; height: 1.05rem; margin-right: -.4rem; border-radius: 5px; color: var(--text-3); flex: none; }
+.nav-item .nav-caret .i { width: .8rem; height: .8rem; color: inherit; transition: transform var(--speed); }
+.nav-caret.closed .i { transform: rotate(-90deg); }
+.nav-caret:hover { background: var(--border); color: var(--text); }
+.nav-caret.empty { visibility: hidden; }
+.nav-item.is-hidden { opacity: .5; }
+.nav-more {
+  display: flex; align-items: center; gap: .5rem; width: 100%; margin-top: .15rem; padding: .35rem .65rem; border: 0; border-radius: 10px;
+  background: none; color: var(--text-3); font-size: .8rem; cursor: pointer; text-align: left;
+}
+.nav-more:hover { background: var(--surface-2); color: var(--text-2); }
+.nav-more .i { width: .9rem; height: .9rem; }
 .nav-title .icon-btn .i { width: .95rem; height: .95rem; }
 .nav-item {
   display: flex; align-items: center; gap: .7rem; width: 100%; padding: .45rem .65rem; margin: 1px 0;
@@ -352,3 +372,12 @@ html, body { height: 100%; overflow: hidden; }
 @media (min-width: 761px) and (max-width: 1180px) {
   .app.app-view { grid-template-columns: 0 0 minmax(0, 1fr); }
 }
+
+/* Settings → Folders & actions: which folders the sidebar shows */
+.folder-vis { columns: 2 13rem; column-gap: .8rem; margin-bottom: .4rem; }
+.folder-vis-row { break-inside: avoid; }
+.folder-vis-row input:disabled + span { color: var(--text-3); }
+.folder-vis-row { display: flex; align-items: center; gap: .5rem; padding: .3rem .4rem; border-radius: 8px; font-size: .88rem; cursor: pointer; min-width: 0; }
+.folder-vis-row:hover { background: var(--surface-2); }
+.folder-vis-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-vis-row input { accent-color: var(--accent); }

@@ -31,6 +31,7 @@ const S = {
 const handlers = {};
 const readerActions = [];
 const views = [];
+const dragOpen = { key: null, timer: null };
 const settingsTabs = [];
 const navSections = [];     // plugin sidebar sections: {id, title, items: [{label, icon, folder, account, query}]}
 const listTransforms = [];  // plugin functions items -> items (e.g. group conversations)
@@ -56,7 +57,22 @@ function emit(evt, data) {
 /* ======================================================================== prefs */
 function prefs() { return S.me?.prefs || {}; }
 
-const savePrefsRemote = debounce((p) => api('/api/me/prefs', { method: 'PUT', body: p }).catch(() => {}), 600);
+// Changes made close together are merged into one save (a plain debounce would keep only
+// the last key), and anything still pending is sent when the page is closed or reloaded.
+let pendingPrefs = {};
+const flushPrefs = () => {
+  if (!Object.keys(pendingPrefs).length) return;
+  const body = pendingPrefs;
+  pendingPrefs = {};
+  api('/api/me/prefs', { method: 'PUT', body }).catch(() => {});
+};
+const flushPrefsSoon = debounce(flushPrefs, 600);
+const savePrefsRemote = (p) => { Object.assign(pendingPrefs, p); flushPrefsSoon(); };
+window.addEventListener('pagehide', () => {
+  if (!Object.keys(pendingPrefs).length) return;
+  api('/api/me/prefs', { method: 'PUT', body: pendingPrefs, keepalive: true }).catch(() => {});
+  pendingPrefs = {};
+});
 
 function setPref(key, value) {
   S.me.prefs = { ...prefs(), [key]: value };
@@ -104,21 +120,43 @@ function renderSidebar() {
     const unread = S.accounts.reduce((n, a) => n + ((a.folders || []).find((f) => f.role === 'inbox')?.unread || 0), 0);
     html += navItem({ folder: '__unified__', label: 'All inboxes', icon: 'layers', count: unread });
   }
+  const folded = new Set(prefs().nav_collapsed || []);
+  const hidden = new Set(prefs().folders_hidden || []);
+  const navTitle = (key, text, extra = '') => `<div class="nav-title"><button class="nav-fold" data-fold="${esc(key)}" aria-expanded="${!folded.has(key)}" data-tip="${folded.has(key) ? 'Show' : 'Hide'} ${esc(text.toLowerCase())}">${icon('down')}<span>${esc(text)}</span></button>${extra}</div>`;
+  const countable = (f) => (['sent', 'drafts', 'trash', 'archive'].includes(f.role) ? 0 : f.unread || 0);
   for (const acc of S.accounts) {
+    const secKey = `acc:${acc.id}`;
     html += '<div class="nav-section">';
-    html += `<div class="nav-title"><span>${esc(multi ? acc.email : 'Folders')}</span><button class="icon-btn" data-act="new-folder" data-account="${acc.id}" aria-label="New folder" data-tip="New folder">${icon('plus')}</button></div>`;
+    html += navTitle(secKey, multi ? acc.email : 'Folders', `<button class="icon-btn" data-act="new-folder" data-account="${acc.id}" aria-label="New folder" data-tip="New folder">${icon('plus')}</button>`);
     if (acc.error) html += `<div class="nav-error">${esc(acc.error)}</div>`;
-    for (const f of acc.folders || []) {
-      html += navItem({
+    if (folded.has(secKey)) { html += '</div>'; continue; }
+    const { roots, kids } = folderTree(acc);
+    const nested = kids.size > 0;
+    let nHidden = 0;
+    const below = (f) => (kids.get(f) || []).flatMap((c) => [c, ...below(c)]);
+    const walk = (f, level, parentHidden) => {
+      const key = folderKey(acc.id, f.id);
+      const isHidden = parentHidden || hidden.has(key);
+      if (hidden.has(key)) nHidden++;
+      if (isHidden && !S.showHidden) return '';
+      const ch = kids.get(f) || [];
+      const shut = ch.length > 0 && folded.has(key);
+      const count = countable(f) + (shut ? below(f).reduce((n, c) => n + countable(c), 0) : 0);
+      let out = navItem({
         account: acc.id, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, icon: folderIcon(f),
-        count: ['sent', 'drafts', 'trash', 'archive'].includes(f.role) ? 0 : f.unread, depth: f.depth, role: f.role, drop: true,
+        count, depth: level, role: f.role, drop: true, cls: isHidden ? 'is-hidden' : '',
+        caret: nested ? (ch.length ? (shut ? 'closed' : 'open') : 'empty') : '', fkey: key,
       });
-    }
+      if (!shut) for (const c of ch) out += walk(c, level + 1, isHidden);
+      return out;
+    };
+    for (const f of roots) html += walk(f, 0, false);
+    if (nHidden) html += `<button class="nav-more" data-act="toggle-hidden">${icon(S.showHidden ? 'eyeoff' : 'eye')}<span>${S.showHidden ? 'Hide hidden folders' : `${nHidden} hidden folder${nHidden === 1 ? '' : 's'}`}</span></button>`;
     html += '</div>';
   }
-  html += `<div class="nav-section"><div class="nav-title"><span>Tags</span><button class="icon-btn" data-act="new-tag" aria-label="New tag">${icon('plus')}</button></div>`;
-  if (!S.tags.length) html += '<div class="nav-account">Drag messages here once you add a tag.</div>';
-  for (const t of S.tags) {
+  html += `<div class="nav-section">${navTitle('tags', 'Tags', `<button class="icon-btn" data-act="new-tag" aria-label="New tag">${icon('plus')}</button>`)}`;
+  if (!folded.has('tags') && !S.tags.length) html += '<div class="nav-account">Drag messages here once you add a tag.</div>';
+  for (const t of folded.has('tags') ? [] : S.tags) {
     html += `<button class="nav-item c${t.color % 8}" data-folder="__tag:${t.id}" data-tag="${t.id}" data-label="${esc(t.name)}">
       <span class="dot"></span><span class="label">${esc(t.name)}</span>${t.count ? `<span class="faint" style="font-size:.75rem">${t.count}</span>` : ''}</button>`;
   }
@@ -126,16 +164,16 @@ function renderSidebar() {
   for (const sec of navSections) {
     const items = typeof sec.items === 'function' ? sec.items(appApi) : sec.items;
     if (!items?.length) continue;
-    html += `<div class="nav-section" data-section="${esc(sec.id)}"><div class="nav-title"><span>${esc(sec.title)}</span>${sec.action ? `<button class="icon-btn" data-section-act="${esc(sec.id)}" aria-label="${esc(sec.action.label)}">${icon(sec.action.icon || 'plus')}</button>` : ''}</div>`;
-    for (const it of items) {
+    html += `<div class="nav-section" data-section="${esc(sec.id)}">${navTitle(`sec:${sec.id}`, sec.title, sec.action ? `<button class="icon-btn" data-section-act="${esc(sec.id)}" aria-label="${esc(sec.action.label)}">${icon(sec.action.icon || 'plus')}</button>` : '')}`;
+    for (const it of folded.has(`sec:${sec.id}`) ? [] : items) {
       html += navItem({ account: it.account || '', folder: it.folder || '__all__', label: it.label, icon: it.icon || 'folder',
         count: it.count || 0, role: it.role || '', query: it.query || '', key: it.key || '' });
     }
     html += '</div>';
   }
   if (views.length) {
-    html += '<div class="nav-section"><div class="nav-title"><span>Apps</span></div>';
-    for (const v of views) html += `<button class="nav-item" data-view="${esc(v.id)}">${icon(v.icon || 'grid')}<span class="label">${esc(v.label)}</span></button>`;
+    html += `<div class="nav-section">${navTitle('apps', 'Apps')}`;
+    for (const v of folded.has('apps') ? [] : views) html += `<button class="nav-item" data-view="${esc(v.id)}">${icon(v.icon || 'grid')}<span class="label">${esc(v.label)}</span></button>`;
     html += '</div>';
   }
   html += `<div class="nav-section" id="outbox-slot"></div>`;
@@ -144,10 +182,54 @@ function renderSidebar() {
   renderOutbox();
 }
 
-function navItem({ account = '', folder, label, icon: ic, count = 0, depth = 0, role = '', drop = false, query = '', key = '' }) {
-  const pad = depth ? ` style="padding-left:${0.65 + depth * 0.9}rem"` : '';
-  return `<button class="nav-item" data-account="${account}" data-folder="${esc(folder)}" data-label="${esc(label)}" data-role="${role || ''}"${query ? ` data-query="${esc(query)}"` : ''}${key ? ` data-key="${esc(key)}"` : ''}${drop ? ' data-drop="1"' : ''}${pad}>
-    ${icon(ic)}<span class="label">${esc(label)}</span>${count ? `<span class="count">${count}</span>` : ''}</button>`;
+function navItem({ account = '', folder, label, icon: ic, count = 0, depth = 0, role = '', drop = false, query = '', key = '', cls = '', caret = '', fkey = '' }) {
+  const pad = depth ? ` style="padding-left:${(caret ? 0.35 : 0.65) + depth * 0.9}rem"` : caret ? ' style="padding-left:.35rem"' : '';
+  const toggle = caret === 'open' || caret === 'closed'
+    ? `<span class="nav-caret ${caret}" data-caret="${esc(fkey)}" role="button" aria-label="${caret === 'open' ? 'Collapse' : 'Expand'}" aria-expanded="${caret === 'open'}">${icon('down')}</span>`
+    : caret ? '<span class="nav-caret empty"></span>' : '';
+  return `<button class="nav-item ${cls}" data-account="${account}" data-folder="${esc(folder)}" data-label="${esc(label)}" data-role="${role || ''}"${query ? ` data-query="${esc(query)}"` : ''}${key ? ` data-key="${esc(key)}"` : ''}${drop ? ' data-drop="1"' : ''}${fkey ? ` data-fkey="${esc(fkey)}"` : ''}${pad}>
+    ${toggle}${icon(ic)}<span class="label">${esc(label)}</span>${count ? `<span class="count">${count}</span>` : ''}</button>`;
+}
+
+/* ---- folder tree: collapse, expand and hide ---- */
+const folderKey = (account, id) => `${account}:${id}`;
+
+// Parents and children by path, so subfolders sit under their parent (also under Inbox).
+// A parent the server doesn't list (\Noselect) is skipped: its children hang off the next one up.
+function folderTree(acc) {
+  const list = acc.folders || [];
+  const byPath = new Map(list.map((f) => [f.path, f]));
+  const kids = new Map();
+  const roots = [];
+  for (const f of list) {
+    let parent = null;
+    let path = f.path;
+    while (f.delim && !parent) {
+      const i = path.lastIndexOf(f.delim);
+      if (i <= 0) break;
+      path = path.slice(0, i);
+      parent = byPath.get(path) || null;
+    }
+    if (parent) { if (!kids.has(parent)) kids.set(parent, []); kids.get(parent).push(f); } else roots.push(f);
+  }
+  return { roots, kids };
+}
+
+function toggleFold(key, open) {
+  const set = new Set(prefs().nav_collapsed || []);
+  const shut = open === undefined ? !set.has(key) : !open;
+  if (shut === set.has(key)) return;
+  if (shut) set.add(key); else set.delete(key);
+  setPref('nav_collapsed', [...set]);
+  renderSidebar();
+}
+
+function setFolderHidden(key, hide) {
+  const set = new Set(prefs().folders_hidden || []);
+  if (hide) set.add(key); else set.delete(key);
+  setPref('folders_hidden', [...set]);
+  renderSidebar();
+  if (hide && !S.showHidden) toast('Folder hidden. “Hidden folders” at the bottom of the list shows it again', { action: 'Undo', onAction: () => setFolderHidden(key, false) });
 }
 
 function markActiveNav() {
@@ -715,10 +797,21 @@ function folderContextMenu(anchor, account, folder) {
   const f = allFolders().find((x) => x.account === account && x.id === folder);
   if (!f) return;
   const special = Boolean(f.role);
+  const key = folderKey(account, folder);
+  const acc = S.accounts.find((a) => a.id === account);
+  const hasKids = acc && folderTree(acc).kids.has(f);
+  const isHidden = (prefs().folders_hidden || []).includes(key);
   const items = [
     { label: 'Open', icon: folderIcon(f), onClick: () => goFolder({ account, folder, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role }) },
     { label: 'New subfolder…', icon: 'plus', onClick: () => newFolder(account, null, folder) },
   ];
+  if (hasKids) {
+    const shut = (prefs().nav_collapsed || []).includes(key);
+    items.push({ label: shut ? 'Expand' : 'Collapse', icon: 'down', onClick: () => toggleFold(key) });
+  }
+  if (f.role !== 'inbox') {
+    items.push({ label: isHidden ? 'Show in sidebar' : 'Hide from sidebar', icon: isHidden ? 'eye' : 'eyeoff', onClick: () => setFolderHidden(key, !isHidden) });
+  }
   if (!special) {
     items.push({ label: 'Rename…', icon: 'pen', onClick: () => renameFolder(account, folder) });
     items.push('-', { label: 'Delete folder…', icon: 'trash', danger: true, onClick: () => deleteFolder(account, folder) });
@@ -1222,8 +1315,12 @@ function bind() {
 
   // sidebar
   el.nav.addEventListener('click', (e) => {
+    const caret = e.target.closest('[data-caret]');
+    if (caret) { e.stopPropagation(); return toggleFold(caret.dataset.caret); }
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.fold) return toggleFold(b.dataset.fold);
+    if (b.dataset.act === 'toggle-hidden') { S.showHidden = !S.showHidden; return renderSidebar(); }
     if (b.dataset.act === 'new-tag') return newTag();
     if (b.dataset.act === 'new-folder') return newFolder(Number(b.dataset.account));
     if (b.dataset.act === 'outbox') return flushOutbox();
@@ -1250,6 +1347,13 @@ function bind() {
     e.dataTransfer.dropEffect = 'move';
     $$('.drop-target', el.nav).forEach((x) => x !== b && x.classList.remove('drop-target'));
     b.classList.add('drop-target');
+    // Hovering a collapsed folder while dragging opens it, so its subfolders can take the drop.
+    const shut = b.querySelector('.nav-caret.closed');
+    if (shut && dragOpen.key !== shut.dataset.caret) {
+      clearTimeout(dragOpen.timer);
+      dragOpen.key = shut.dataset.caret;
+      dragOpen.timer = setTimeout(() => toggleFold(dragOpen.key, true), 700);
+    } else if (!shut && dragOpen.key) { clearTimeout(dragOpen.timer); dragOpen.key = null; }
   });
   el.nav.addEventListener('dragleave', (e) => {
     const b = e.target.closest('.nav-item');
@@ -1441,7 +1545,7 @@ const appApi = {
   addSettingsTab(t) { settingsTabs.push(t); },
   get settingsTabs() { return settingsTabs; },
   get composer() { return composer && !composer.closed ? composer : null; },
-  renderOutbox, flushOutbox, loadTags, renderSidebar,
+  renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree,
 };
 
 window.Halcyon = {
