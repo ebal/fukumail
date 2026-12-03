@@ -58,8 +58,15 @@ mk('Bob <bob@example.org>', 'Long read', 'Intro line. ' * 60 + '\nThe secret wor
 # sent to an alias
 mk('Hedy Lamarr <hedy@example.com>', 'Frequency hopping', 'Sent to your alias address. The rhythm is the key.', ago=7200, to='hello@example.com')
 
-s = smtplib.SMTP('greenmail', 3025)
-s.login('me@example.com', 'pw')
+for attempt in range(10):   # GreenMail can refuse the first logins right after it starts
+    try:
+        s = smtplib.SMTP('greenmail', 3025)
+        s.login('me@example.com', 'pw')
+        break
+    except (smtplib.SMTPException, OSError):
+        if attempt == 9:
+            raise
+        time.sleep(2)
 for m in msgs:
     s.send_message(m, to_addrs=['me@example.com'])
 s.quit()
