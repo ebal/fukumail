@@ -48,6 +48,14 @@ def _day(value, name):
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
+EDITED = ("fn", "emails", "phones", "org", "title", "note", "bday", "adr", "url")
+
+
+def _edited(card):
+    """The parts of a parsed vCard that Halcyon's editor changes."""
+    return {k: card.get(k) for k in EDITED}
+
+
 def register(api):
     events_cache, cache_lock, syncing = {}, threading.Lock(), set()
 
@@ -380,21 +388,35 @@ def register(api):
         if col.get("readonly"):
             raise HTTPException(403, "That address book is read-only")
         c = client(acc)
+        st = store(user)
+        cards = st.get(f"cards:{acc_id}", {})
         try:
             existing = None
             if href:
                 _, headers, body, _ = c.request("GET", href, ok=(200,))
-                existing, etag = body.decode("utf-8", "replace"), etag or headers.get("etag")
+                existing, current = body.decode("utf-8", "replace"), headers.get("etag")
+                if etag and current and current != etag:
+                    # Changed elsewhere since it was opened (Mac Contacts often rewrites cards).
+                    # Fine if only fields Halcyon doesn't edit changed; otherwise a real conflict.
+                    base = (cards.get(href) or {}).get("card")
+                    if base is None or _edited(davlib.parse_vcard(existing)) != _edited(base):
+                        log.info("Contact %s changed on the server meanwhile; not overwriting", href)
+                        raise HTTPException(409, "Someone changed this contact meanwhile. Reload and try again.")
+                etag = current or etag
             vcard, uid = davlib.build_vcard(fields, existing)
             target = href or book.rstrip("/") + "/" + uuid.uuid4().hex + ".vcf"
             hdrs = {"Content-Type": "text/vcard; charset=utf-8"}
             hdrs.update({"If-Match": etag} if href and etag else {} if href else {"If-None-Match": "*"})
             c.request("PUT", target, vcard, headers=hdrs, ok=(200, 201, 204))
+            # Read the saved card back so the local copy has its new ETag right away.
+            _, headers, body, _ = c.request("GET", target, ok=(200,))
         except DavError as exc:
             if exc.status == 412:
                 raise HTTPException(409, "Someone changed this contact meanwhile. Reload and try again.") from exc
             _fail(exc)
-        sync_contacts(user, acc_id)
+        cards = st.get(f"cards:{acc_id}", {})
+        cards[target] = {"etag": headers.get("etag", ""), "book": book, "card": davlib.parse_vcard(body.decode("utf-8", "replace"))}
+        st.set(f"cards:{acc_id}", cards)
         return next((x for x in all_cards(user) if x["href"] == target), {"href": target, "uid": uid})
 
     def delete_contact(user, acc_id, href, etag=None):

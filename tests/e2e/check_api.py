@@ -310,6 +310,29 @@ call("PUT", f"{D}/contact", {"account": aid, "book": friends, "href": c["href"],
                              "fields": {**c, "fn": "Zelda Renamed"}})
 check("contact edited", [x["fn"] for x in call("GET", f"{D}/contacts?q=zelda")["contacts"]] == ["Zelda Renamed"])
 
+
+def raw_dav(method, href, body=None):
+    """Change a card directly on Radicale, as another app (Mac Contacts) would."""
+    import base64
+    req = urllib.request.Request("http://radicale:5232" + urllib.parse.quote(href), data=body.encode() if body else None, method=method,
+                                 headers={"Authorization": "Basic " + base64.b64encode(b"me:pw").decode(), "Content-Type": "text/vcard"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read().decode()
+
+
+import urllib.parse  # noqa: E402
+
+z = next(x for x in call("GET", f"{D}/contacts?q=zelda")["contacts"])
+raw_dav("PUT", z["href"], raw_dav("GET", z["href"]).replace("END:VCARD", "X-ABLABEL:from the Mac\r\nEND:VCARD"))
+call("PUT", f"{D}/contact", {"account": aid, "book": friends, "href": z["href"], "etag": z["etag"], "fields": {**z, "title": "Princess"}})
+card = raw_dav("GET", z["href"])
+check("edit kept after an unrelated change elsewhere", "TITLE:Princess" in card and "X-ABLABEL:from the Mac" in card, card)
+z = next(x for x in call("GET", f"{D}/contacts?q=zelda")["contacts"])
+check("saved contact has its new etag at once", z.get("title") == "Princess", z)
+raw_dav("PUT", z["href"], raw_dav("GET", z["href"]).replace("TITLE:Princess", "TITLE:Queen"))
+call("PUT", f"{D}/contact", {"account": aid, "book": friends, "href": z["href"], "etag": z["etag"], "fields": {**z, "note": "x"}}, expect=409)
+check("real conflict not overwritten", "TITLE:Queen" in raw_dav("GET", z["href"]))
+
 import email.message  # noqa: E402
 import smtplib  # noqa: E402
 

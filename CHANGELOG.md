@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
+### Fixed
+
+- Editing a contact could be refused as "changed meanwhile" when nobody else had changed it: the local copy kept the old ETag if a background sync was running while saving. The saved card is now read back at once.
+- A contact changed elsewhere (Mac Contacts often rewrites cards) no longer blocks an edit when only fields Halcyon doesn't edit changed; the edit is applied on top. A real conflict is still refused.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
