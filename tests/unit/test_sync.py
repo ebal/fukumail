@@ -188,6 +188,18 @@ def test_uidvalidity_change_resets(backend):
     assert cache.count(1, "INBOX") == 0
 
 
+def test_rename_moves_cached_rows_with_subfolders(backend):
+    srv = FakeServer()
+    srv.add()
+    be = backend(srv)
+    for folder in ("Projects", "Projects/2026", "Projects_old"):
+        be.sync_folder(folder)
+    cache.rename_folder(1, "Projects", "Work", "/")
+    folders = {r["folder"] for r in db.q("SELECT DISTINCT folder FROM messages")}
+    assert folders == {"Work", "Work/2026", "Projects_old"}     # _ is not a wildcard
+    assert imap.folder_complete(1, "Work/2026")
+
+
 # --- IDLE ---------------------------------------------------------------------------
 
 class IdleConn:

@@ -66,6 +66,30 @@ def cached_uids(account_id, folder):
                                     (account_id, folder))}
 
 
+def _like(prefix):
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def rename_folder(account_id, old, new, delim="/"):
+    """A folder (and its subfolders) was renamed on the server: move the cached rows
+    along, so nothing has to be fetched again."""
+    pattern = _like(old + delim)
+    where = "account_id=? AND (folder=? OR folder LIKE ? ESCAPE '\\')"
+    args = (account_id, old, pattern)
+    for table in ("messages", "folder_state", "plugin_bodies"):
+        try:
+            db.run(f"UPDATE {table} SET folder=? || substr(folder, ?) WHERE {where}", (new, len(old) + 1, *args))
+        except Exception as exc:  # noqa: BLE001 - plugin_bodies exists only with local-index
+            if "no such table" not in str(exc):
+                raise
+
+
+def drop_folder(account_id, folder):
+    """A folder is gone: forget its cached headers and sync state."""
+    forget(account_id, folder)
+    db.run("DELETE FROM folder_state WHERE account_id=? AND folder=?", (account_id, folder))
+
+
 def count(account_id, folder):
     return db.one("SELECT COUNT(*) AS n FROM messages WHERE account_id=? AND folder=?", (account_id, folder))["n"]
 

@@ -106,7 +106,7 @@ function renderSidebar() {
   }
   for (const acc of S.accounts) {
     html += '<div class="nav-section">';
-    if (multi) html += `<div class="nav-account">${esc(acc.email)}</div>`;
+    html += `<div class="nav-title"><span>${esc(multi ? acc.email : 'Folders')}</span><button class="icon-btn" data-act="new-folder" data-account="${acc.id}" aria-label="New folder" data-tip="New folder">${icon('plus')}</button></div>`;
     if (acc.error) html += `<div class="nav-error">${esc(acc.error)}</div>`;
     for (const f of acc.folders || []) {
       html += navItem({
@@ -664,15 +664,68 @@ function moveMenu(anchor, items = selection()) {
   return m;
 }
 
-async function newFolder(account, items) {
-  const name = prompt('Folder name');
-  if (!name) return;
+/* ---- folders: create, rename, delete (right-click a folder, or + above the list) ---- */
+async function newFolder(account, items, parent) {
+  const where = parent ? allFolders().find((x) => x.account === account && x.id === parent) : null;
+  const name = prompt(where ? `New folder inside “${where.path}”` : 'New folder name');
+  if (!name?.trim()) return;
   try {
-    await api('/api/folders', { method: 'POST', body: { account, name } });
+    const res = await api('/api/folders', { method: 'POST', body: { account, name: name.trim(), parent: parent || null } });
     await loadFolders();
-    const f = allFolders().find((x) => x.account === account && x.path === name);
+    const f = allFolders().find((x) => x.account === account && x.id === res.folder);
     if (f && items?.length) moveTo({ account, folder: f.id }, items);
+    else toast(`Folder “${f?.path || name.trim()}” created`);
   } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function renameFolder(account, folder) {
+  const f = allFolders().find((x) => x.account === account && x.id === folder);
+  if (!f) return;
+  const name = prompt(`Rename “${f.path}” to`, f.name);
+  if (!name?.trim() || name.trim() === f.name) return;
+  try {
+    const res = await api('/api/folders/rename', { method: 'POST', body: { account, folder, name: name.trim() } });
+    S.me.prefs = (await api('/api/me')).prefs;      // Folders & actions may have followed the rename
+    await loadFolders();
+    if (String(S.cur.account) === String(account) && (S.cur.folder === folder || S.cur.folder.startsWith(folder + (f.delim || '/')))) {
+      const now = allFolders().find((x) => x.account === account && x.id === res.folder + S.cur.folder.slice(folder.length));
+      if (now) goFolder({ account, folder: now.id, label: now.name, role: now.role });
+    }
+    toast(`Renamed to “${name.trim()}”`);
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function deleteFolder(account, folder) {
+  const f = allFolders().find((x) => x.account === account && x.id === folder);
+  if (!f) return;
+  const what = f.total ? ` Its ${f.total.toLocaleString()} message${f.total === 1 ? '' : 's'} will be moved to ${actionFolderName(account, 'trash')}.` : '';
+  if (!confirm(`Delete the folder “${f.path}”?${what}`)) return;
+  try {
+    const res = await api('/api/folders/delete', { method: 'POST', body: { account, folder } });
+    if (String(S.cur.account) === String(account) && S.cur.folder === folder) {
+      const inbox = allFolders().find((x) => x.account === account && x.role === 'inbox');
+      if (inbox) goFolder({ account, folder: inbox.id, label: 'Inbox', role: 'inbox' });
+    }
+    await loadFolders();
+    toast(res.moved ? `Folder deleted. ${res.moved.toLocaleString()} moved to ${actionFolderName(account, 'trash')}` : 'Folder deleted');
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+function folderContextMenu(anchor, account, folder) {
+  const f = allFolders().find((x) => x.account === account && x.id === folder);
+  if (!f) return;
+  const special = Boolean(f.role);
+  const items = [
+    { label: 'Open', icon: folderIcon(f), onClick: () => goFolder({ account, folder, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role }) },
+    { label: 'New subfolder…', icon: 'plus', onClick: () => newFolder(account, null, folder) },
+  ];
+  if (!special) {
+    items.push({ label: 'Rename…', icon: 'pen', onClick: () => renameFolder(account, folder) });
+    items.push('-', { label: 'Delete folder…', icon: 'trash', danger: true, onClick: () => deleteFolder(account, folder) });
+  } else {
+    items.push('-', { title: 'Special folders can\'t be renamed or deleted' });
+  }
+  menu(anchor, items);
 }
 
 function tagMenu(anchor, items = selection()) {
@@ -1172,6 +1225,7 @@ function bind() {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.act === 'new-tag') return newTag();
+    if (b.dataset.act === 'new-folder') return newFolder(Number(b.dataset.account));
     if (b.dataset.act === 'outbox') return flushOutbox();
     if (b.dataset.act === 'local-drafts') return localDraftsMenu(b);
     if (b.dataset.sectionAct) return navSections.find((x) => x.id === b.dataset.sectionAct)?.action?.onClick(b, appApi);
@@ -1181,6 +1235,8 @@ function bind() {
   el.nav.addEventListener('contextmenu', (e) => {
     const b = e.target.closest('[data-tag]');
     if (b) { e.preventDefault(); return tagContextMenu(b, Number(b.dataset.tag)); }
+    const fb = e.target.closest('.nav-item[data-drop]');
+    if (fb) { e.preventDefault(); return folderContextMenu({ x: e.clientX, y: e.clientY }, Number(fb.dataset.account), fb.dataset.folder); }
     const n = e.target.closest('.nav-item[data-key]');
     const sec = n && navSections.find((x) => x.id === n.closest('[data-section]')?.dataset.section);
     if (sec?.contextMenu) { e.preventDefault(); sec.contextMenu(n, n.dataset.key, appApi); }

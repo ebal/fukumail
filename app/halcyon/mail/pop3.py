@@ -138,11 +138,35 @@ class Pop3Backend:
                 return fid
         return None
 
-    def create_folder(self, name):
+    def create_folder(self, name, parent=None, delim="/"):
+        name = (parent + delim if parent else "") + name
         extra = db.kv_get(f"pop3_folders:{self.account.id}", [])
         if name not in extra and name not in [f[0] for f in LOCAL_FOLDERS]:
             extra.append(name)
             db.kv_set(f"pop3_folders:{self.account.id}", extra)
+        return name
+
+    def rename_folder(self, folder, new_id, delim="/"):
+        key = f"pop3_folders:{self.account.id}"
+        extra = db.kv_get(key, [])
+        if folder not in extra:
+            raise MailError("Only folders you created can be renamed")
+        db.kv_set(key, [new_id if f == folder else f for f in extra])
+        db.run("UPDATE local_messages SET folder=? WHERE account_id=? AND folder=?", (new_id, self.account.id, folder))
+        cache.rename_folder(self.account.id, folder, new_id, delim)
+
+    def delete_folder(self, folder, trash=None):
+        key = f"pop3_folders:{self.account.id}"
+        extra = db.kv_get(key, [])
+        if folder not in extra:
+            raise MailError("Only folders you created can be deleted")
+        n = db.one("SELECT COUNT(*) AS n FROM local_messages WHERE account_id=? AND folder=?",
+                   (self.account.id, folder))["n"]
+        db.run("UPDATE local_messages SET folder=? WHERE account_id=? AND folder=?",
+               (trash or "Trash", self.account.id, folder))
+        db.kv_set(key, [f for f in extra if f != folder])
+        cache.drop_folder(self.account.id, folder)
+        return n
 
     def _backfill_threads(self, folder):
         rows = db.q("SELECT m.uid, l.raw FROM messages m JOIN local_messages l ON l.id=m.uid AND l.account_id=m.account_id "

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Added
+
+- Create, rename and delete folders: **+** next to "Folders" in the sidebar, or right-click any folder for New subfolder, Rename and Delete folder. Deleting moves the folder's messages to Trash first. Inbox, Sent, Drafts, Archive, Junk and Trash are protected, and so are folders chosen in Folders & actions.
+- Renaming keeps the local cache (subfolders included), so nothing is downloaded again, and Folders & actions settings follow the new name.
+- REST `POST /api/folders` with `parent`, `POST /api/folders/rename` and `POST /api/folders/delete`; MCP tools `create_folder`, `rename_folder` and `delete_folder` (needs `confirm: true`).
+
 ## [0.4.1] - 2026-12-03
 
 ### Fixed

@@ -19,6 +19,9 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/folders` | Accounts and folders with unread and total counts |
+| POST | `/api/folders` | `{account, name, parent?}`: create a folder, inside `parent` when given. Returns `{folder}` (its id) |
+| POST | `/api/folders/rename` | `{account, folder, name}`: rename in place; subfolders follow. Special folders get 400 |
+| POST | `/api/folders/delete` | `{account, folder}`: messages go to Trash first, then the folder is deleted. Returns `{moved, trash}`. Special folders, folders used by Folders & actions, and folders with subfolders get 400 |
 | GET | `/api/events` | Server-sent events: `event: mail` with `{account, folder, new, gone, changed}` when a folder changes on the server. New mail arrives within seconds (IMAP IDLE). `sync.push: false` turns it off (404) |
 | GET | `/api/sync/status` | Per folder: messages on the server and in the cache, `complete`, `synced_at`; per account: IDLE `push.mode` (`idle`, `polling`, `retrying`, `off`) |
 | POST | `/api/sync/run` | Sync every folder of your accounts now, in the background |
@@ -96,6 +99,8 @@ claude mcp add --transport http halcyon https://mail.example.com/mcp \
 | `move_messages`, `archive_messages` | Organise (Archive uses the person's chosen folder) |
 | `junk_messages` | Mark as junk (`junk: true`) or not junk |
 | `list_identities` | The From addresses this person may use |
+| `create_folder`, `rename_folder` | Make or rename folders |
+| `delete_folder` | Delete a folder (its messages go to Trash); needs `confirm: true` |
 | `empty_folder` | Empty the Trash or Junk folder for good; needs `confirm: true` |
 | `list_tags`, `tag_messages` | Tags by id or name (new names are created) |
 | `create_draft` | Write a draft or a reply draft for you to review; `from` picks an identity |

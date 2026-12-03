@@ -97,6 +97,7 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | Every action | Right-click a message (Shift+right-click for the browser's own menu) |
 | Quick actions | Hover over a row: Archive, Junk, Delete, Read, Flag (choose which in Settings → Folders & actions) |
 | Delete for good | Shift+Delete, or set Delete to “Delete for good” in Settings → Folders & actions |
+| Folders | **+** next to "Folders" makes one. Right-click a folder for New subfolder, Rename or Delete (its mail goes to Trash) |
 | Empty Trash or Junk | Open the folder and press **Empty Trash** (or **Empty Junk**) next to its name |
 | Search | Type an expression, or use the filter button to build one; ⌘/Ctrl+S saves it to the sidebar |
 | Send as | The From line while writing, when you have more than one identity (Settings → Writing) |
@@ -114,7 +115,7 @@ claude mcp add --transport http halcyon https://mail.example.com/mcp \
   --header "Authorization: Bearer hal_…"
 ```
 
-Agents get `list_folders`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
+Agents get `list_folders`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
 
 ### REST API
 

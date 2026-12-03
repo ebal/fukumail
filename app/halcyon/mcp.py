@@ -108,6 +108,21 @@ def t_empty(user, a):
     return service.empty_folder(user, a["account"], a["folder"])
 
 
+def t_create_folder(user, a):
+    return service.create_folder(user, a["account"], a["name"], a.get("parent"))
+
+
+def t_rename_folder(user, a):
+    return service.rename_folder(user, a["account"], a["folder"], a["name"])
+
+
+def t_delete_folder(user, a):
+    if not a.get("confirm"):
+        raise HTTPException(400, "Deleting a folder moves its messages to Trash and removes the folder. "
+                                 "Ask the user, then call again with confirm=true.")
+    return service.delete_folder(user, a["account"], a["folder"])
+
+
 def t_identities(user, a):
     ids = user.prefs.get("identities") or []
     if not ids:
@@ -195,6 +210,14 @@ TOOLS = {
     "empty_folder": (t_empty, "Permanently delete every message in the Trash or Junk folder (other folders are "
                               "refused). Needs confirm=true; ask the user first.",
                      _obj({**_SEL, "confirm": {"type": "boolean"}}, ["account", "folder", "confirm"])),
+    "create_folder": (t_create_folder, "Create a mail folder, optionally inside another (parent = folder id).",
+                      _obj({"account": {"type": "integer"}, "name": {"type": "string"},
+                            "parent": {"type": "string"}}, ["account", "name"])),
+    "rename_folder": (t_rename_folder, "Rename a folder in place (not Inbox, Sent, Drafts, Archive, Junk or Trash).",
+                      _obj({**_SEL, "name": {"type": "string"}}, ["account", "folder", "name"])),
+    "delete_folder": (t_delete_folder, "Delete an empty-of-subfolders, non-special folder; its messages go to "
+                                       "Trash. Needs confirm=true; ask the user first.",
+                      _obj({**_SEL, "confirm": {"type": "boolean"}}, ["account", "folder", "confirm"])),
     "list_identities": (t_identities, "List the From addresses the user can send as (for create_draft 'from').",
                         _obj({})),
     "list_tags": (t_tags, "List the user's tags.", _obj({})),

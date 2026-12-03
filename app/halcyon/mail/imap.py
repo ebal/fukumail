@@ -161,6 +161,13 @@ def _internaldate_epoch(value):
         return 0
 
 
+def _text(data):
+    """A server reply as readable text (imaplib gives lists of bytes)."""
+    if isinstance(data, (list, tuple)):
+        data = b" ".join(d if isinstance(d, bytes) else str(d).encode() for d in data if d)
+    return data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
+
+
 def _int(value):
     try:
         return int(value.decode() if isinstance(value, bytes) else value)
@@ -344,6 +351,7 @@ class ImapBackend:
                     "path": decoded,
                     "depth": len(parts) - 1,
                     "role": self._role(name, decoded, lower_flags),
+                    "delim": delim,
                     "special_flags": flags,
                 })
             # Only the first folder found gets a role, so there's one Sent, one Trash...
@@ -398,13 +406,71 @@ class ImapBackend:
             return utf7_encode(create_name)
         return None
 
-    def create_folder(self, name):
+    def create_folder(self, name, parent=None, delim="/"):
+        """Create a folder; with `parent` (a folder id), inside it. Returns the new id."""
+        new_id = (parent + delim if parent else "") + utf7_encode(name)
+
         def work(conn):
-            typ, data = conn.create(quote(utf7_encode(name)))
+            typ, data = conn.create(quote(new_id))
             if typ != "OK":
-                raise MailError(f"Can't create folder: {data}")
-            conn.subscribe(quote(utf7_encode(name)))
+                raise MailError(f"Can't create folder: {_text(data)}")
+            conn.subscribe(quote(new_id))
         self.run(work)
+        return new_id
+
+    def _deselect(self, conn):
+        """Leave the selected folder without expunging (UNSELECT, or EXAMINE INBOX)."""
+        if self.slot.selected is None:
+            return
+        if "UNSELECT" in self.slot.caps:
+            conn._simple_command("UNSELECT")
+        else:
+            conn.select("INBOX", readonly=True)
+        self.slot.selected = None
+
+    def rename_folder(self, folder, new_id, delim="/"):
+        """Rename (or move) a folder. Subfolders follow on the server."""
+        def work(conn):
+            self._deselect(conn)
+            typ, data = conn.rename(quote(folder), quote(new_id))
+            if typ != "OK":
+                raise MailError(f"Can't rename folder: {_text(data)}")
+            for cmd, name in ((conn.subscribe, new_id), (conn.unsubscribe, folder)):
+                try:
+                    cmd(quote(name))
+                except imaplib.IMAP4.error:
+                    pass
+        self.run(work)
+        cache.rename_folder(self.account.id, folder, new_id, delim)
+
+    def delete_folder(self, folder, trash=None):
+        """Delete a folder. Its messages are moved to `trash` first (or deleted with it
+        when there is no Trash). Returns how many messages were moved."""
+        def work(conn):
+            self._select(conn, folder, force=True)
+            moved = self.slot.status.get("exists") or 0
+            if moved and trash and trash != folder:
+                if "MOVE" in self.slot.caps:
+                    typ, data = conn.uid("MOVE", "1:*", quote(trash))
+                else:
+                    typ, data = conn.uid("COPY", "1:*", quote(trash))
+                    if typ == "OK":
+                        conn.store("1:*", "+FLAGS.SILENT", "(\\Deleted)")
+                        conn.expunge()
+                if typ != "OK":
+                    raise MailError(f"Couldn't move the messages to {utf7_decode(trash)}: {_text(data)}")
+            self._deselect(conn)
+            try:
+                conn.unsubscribe(quote(folder))
+            except imaplib.IMAP4.error:
+                pass
+            typ, data = conn.delete(quote(folder))
+            if typ != "OK":
+                raise MailError(f"Can't delete folder: {_text(data)}")
+            return moved
+        moved = self.run(work)
+        cache.drop_folder(self.account.id, folder)
+        return moved
 
     # -- listing and search --
     def _search(self, conn, criteria):

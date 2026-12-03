@@ -1,4 +1,5 @@
 """Mail operations shared by the web UI's REST API and the MCP server."""
+import json
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -162,14 +163,104 @@ def folders(user):
     return out
 
 
-@mail_errors
-def create_folder(user, account_id, name):
+def _find_folder(folders, folder):
+    found = next((f for f in folders if f["id"] == folder), None)
+    if not found:
+        raise HTTPException(404, "Folder not found. It may have been renamed or deleted elsewhere.")
+    return found
+
+
+def _folder_name(name, delim):
     name = (name or "").strip()
     if not name or len(name) > 120:
         raise HTTPException(400, "Folder name is required")
-    _, be = _backend(user, account_id)
-    be.create_folder(name)
-    return {"ok": True}
+    if delim and delim in name:
+        raise HTTPException(400, f"A folder name can't contain “{delim}”. To put a folder inside another, use New subfolder.")
+    return name
+
+
+def _encode_name(acc, name):
+    return imap.utf7_encode(name) if acc.protocol == "imap" else name
+
+
+def _taken(folders, new_id):
+    if any(f["id"].lower() == new_id.lower() for f in folders):
+        raise HTTPException(400, "A folder with that name already exists here")
+
+
+@mail_errors
+def create_folder(user, account_id, name, parent=None):
+    """Create a folder at the top level, or inside `parent` (a folder id)."""
+    acc, be = _backend(user, account_id)
+    folders = be.folders()
+    delim = next((f.get("delim") for f in folders if f.get("delim")), "/")
+    if parent:
+        delim = _find_folder(folders, parent).get("delim") or delim
+    name = _folder_name(name, delim)
+    _taken(folders, (parent + delim if parent else "") + _encode_name(acc, name))
+    new_id = be.create_folder(name, parent=parent or None, delim=delim)
+    return {"ok": True, "folder": new_id}
+
+
+@mail_errors
+def rename_folder(user, account_id, folder, name):
+    """Rename a folder in place (subfolders follow). Special folders can't be renamed."""
+    acc, be = _backend(user, account_id)
+    folders = be.folders()
+    f = _find_folder(folders, folder)
+    if f.get("role"):
+        raise HTTPException(400, "Inbox, Sent, Drafts, Archive, Junk and Trash can't be renamed here")
+    delim = f.get("delim") or "/"
+    name = _folder_name(name, delim)
+    parent = folder.rsplit(delim, 1)[0] if delim in folder else ""
+    new_id = (parent + delim if parent else "") + _encode_name(acc, name)
+    if new_id == folder:
+        return {"ok": True, "folder": folder}
+    if new_id.lower() != folder.lower():
+        _taken(folders, new_id)
+    be.rename_folder(folder, new_id, delim)
+    _retarget_folder_prefs(user, acc.id, folder, new_id, delim)
+    raw_cache.drop_folder(acc.id, folder)
+    return {"ok": True, "folder": new_id}
+
+
+@mail_errors
+def delete_folder(user, account_id, folder):
+    """Delete a folder; its messages go to Trash first. Special folders, folders used by
+    Archive/Junk/Delete, and folders with subfolders are refused."""
+    acc, be = _backend(user, account_id)
+    folders = be.folders()
+    f = _find_folder(folders, folder)
+    if f.get("role"):
+        raise HTTPException(400, "Inbox, Sent, Drafts, Archive, Junk and Trash can't be deleted")
+    for role, chosen in folder_actions(user, acc.id).items():
+        if role in ACTION_ROLES and chosen == folder:
+            raise HTTPException(400, f"This is your {ACTION_ROLES[role]} folder. Choose another one in "
+                                     "Settings → Folders & actions first.")
+    delim = f.get("delim") or "/"
+    if any(x["id"].startswith(folder + delim) for x in folders):
+        raise HTTPException(400, "Delete or move its subfolders first")
+    trash = action_folder(user, acc, be, "trash")
+    moved = be.delete_folder(folder, trash=trash)
+    raw_cache.drop_folder(acc.id, folder)
+    return {"ok": True, "moved": moved, "trash": trash}
+
+
+def _retarget_folder_prefs(user, account_id, old, new, delim):
+    """Folders & actions settings that pointed at a renamed folder follow it."""
+    prefs = dict(user.prefs)
+    actions = dict(prefs.get("folder_actions") or {})
+    mine = dict(actions.get(str(account_id)) or {})
+    changed = False
+    for role, chosen in list(mine.items()):
+        if isinstance(chosen, str) and (chosen == old or chosen.startswith(old + delim)):
+            mine[role] = new + chosen[len(old):]
+            changed = True
+    if changed:
+        actions[str(account_id)] = mine
+        prefs["folder_actions"] = actions
+        user.prefs = prefs
+        db.run("UPDATE users SET prefs=? WHERE id=?", (json.dumps(prefs), user.id))
 
 
 @mail_errors

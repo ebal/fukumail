@@ -181,6 +181,26 @@ check("mcp tools", {"junk_messages", "list_identities", "get_conversation", "mai
 res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
 check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)
 
+# --- folders: create (nested), rename, delete
+call("POST", "/api/folders", {"account": acc, "name": "Projects"})
+res = call("POST", "/api/folders", {"account": acc, "name": "2026", "parent": "Projects"})
+child = res.get("folder", "")
+check("create subfolder", child.startswith("Projects") and child.endswith("2026"), res)
+call("POST", "/api/folders", {"account": acc, "name": "Projects"}, expect=400)            # exists
+call("POST", "/api/folders/rename", {"account": acc, "folder": "INBOX", "name": "X"}, expect=400)
+res = call("POST", "/api/folders/rename", {"account": acc, "folder": "Projects", "name": "Work"})
+check("rename folder", res.get("folder") == "Work", res)
+ids = {f["id"] for f in call("GET", "/api/folders")["accounts"][0]["folders"]}
+check("subfolder followed the rename", any(i.startswith("Work") and i.endswith("2026") for i in ids) and "Projects" not in ids, sorted(ids))
+uid = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=1")["items"][0]["uid"]
+call("POST", "/api/messages/move", {"account": acc, "folder": "INBOX", "uids": [uid], "dest": "Work"})
+call("POST", "/api/folders/delete", {"account": acc, "folder": "Work"}, expect=400)       # has a subfolder
+call("POST", "/api/folders/delete", {"account": acc, "folder": child.replace("Projects", "Work", 1)})
+res = call("POST", "/api/folders/delete", {"account": acc, "folder": "Work"})
+check("delete folder moves mail to trash", res.get("moved") == 1 and res.get("trash"), res)
+ids = {f["id"] for f in call("GET", "/api/folders")["accounts"][0]["folders"]}
+check("folder gone", "Work" not in ids, sorted(ids))
+
 # --- live updates: a new mail reaches an open event stream through IDLE (or polling)
 import queue  # noqa: E402
 import smtplib  # noqa: E402

@@ -162,11 +162,36 @@ def get_folders(user: User = Depends(current_user)):
 class FolderBody(BaseModel):
     account: int
     name: str
+    parent: Optional[str] = None     # create inside this folder id
 
 
 @router.post("/folders")
 def create_folder(body: FolderBody, user: User = Depends(current_user)):
-    return service.create_folder(user, body.account, body.name)
+    """Create a folder (inside `parent` when given). Returns its id as `folder`."""
+    return service.create_folder(user, body.account, body.name, body.parent)
+
+
+class RenameFolderBody(BaseModel):
+    account: int
+    folder: str
+    name: str
+
+
+@router.post("/folders/rename")
+def rename_folder(body: RenameFolderBody, user: User = Depends(current_user)):
+    """Rename a folder in place; subfolders follow. Returns the new id as `folder`."""
+    return service.rename_folder(user, body.account, body.folder, body.name)
+
+
+class FolderRef(BaseModel):
+    account: int
+    folder: str
+
+
+@router.post("/folders/delete")
+def delete_folder(body: FolderRef, user: User = Depends(current_user)):
+    """Delete a folder. Its messages are moved to Trash first (`moved`)."""
+    return service.delete_folder(user, body.account, body.folder)
 
 
 class EmptyBody(BaseModel):

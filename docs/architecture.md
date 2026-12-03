@@ -27,7 +27,9 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
   `service.py`, not in a route.
 - **Backends.** `mail/accounts.backend(acc)` returns an `ImapBackend` or `Pop3Backend`.
   Both expose `folders()`, `role_folder(role)`, `list(folder, offset, limit, q)`,
-  `fetch_raw`, `set_flags`, `move`, `delete` and `append`. POP3 mail is stored in SQLite
+  `fetch_raw`, `set_flags`, `move`, `delete`, `append`, `empty`, and `create_folder`,
+  `rename_folder` and `delete_folder`. `service.py` holds the rules (special folders are
+  protected; a deleted folder's mail goes to Trash). POP3 mail is stored in SQLite
   (`local_messages`), so it acts like a single-folder IMAP account.
 - **Header cache.** Every listed message is upserted into `messages` (with
   `messages_fts`). Search, unified folders, tags, conversations and Mail Wrapped all
