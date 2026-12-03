@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-03
+
+### Fixed
+
+- The API reference at `/api/docs` (linked from Admin → API & MCP) was a blank page: FastAPI's Swagger UI loads its code from a CDN and runs an inline script, both blocked by Halcyon's Content-Security-Policy. It is now Halcyon's own page, drawn from `/api/openapi.json` with no outside code. It groups endpoints by area, lists parameters and JSON body fields, has a filter, and a "Try it" form that sends requests with your session.
+
 ## [0.8.1] - 2026-12-03
 
 ### Changed

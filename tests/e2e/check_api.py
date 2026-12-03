@@ -176,6 +176,11 @@ def mcp(method, params=None):
         return json.loads(r.read())
 
 
+docs = call("GET", "/api/docs", raw=True)
+check("api reference page served without a CDN", "/static/js/apidocs.js" in docs and "cdn." not in docs, docs[:200])
+spec = call("GET", "/api/openapi.json")
+check("openapi lists the routes", "/api/messages" in spec.get("paths", {}) and "/api/plugins/dav/events" in spec.get("paths", {}))
+
 names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
 want = {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain",
         "get_mail_filters", "set_vacation_reply", "list_calendars", "list_events", "create_event", "search_contacts"}

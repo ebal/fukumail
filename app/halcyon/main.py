@@ -23,7 +23,7 @@ config.reload()
 if config.file_error:
     log.warning(config.file_error)
 
-app = FastAPI(title="Halcyon Webmail API", version=__version__, docs_url="/api/docs", redoc_url=None,
+app = FastAPI(title="Halcyon Webmail API", version=__version__, docs_url=None, redoc_url=None,
               openapi_url="/api/openapi.json")
 
 APP_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -85,6 +85,13 @@ def admin_page():
     if not config.get("admin.enabled", True):
         return Response("Admin interface is disabled", status_code=404)
     return _page("admin.html")
+
+
+@app.get("/api/docs", include_in_schema=False)
+def api_docs():
+    """API reference drawn from /api/openapi.json by our own script. FastAPI's Swagger UI
+    loads code from a CDN and runs an inline script, which the CSP blocks (blank page)."""
+    return _page("apidocs.html")
 
 
 @app.get("/sw.js", include_in_schema=False)

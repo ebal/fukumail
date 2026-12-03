@@ -1,0 +1,56 @@
+/* /api/docs: the API reference. Theme tokens only. */
+body { background: var(--bg); color: var(--text); }
+.ad { display: grid; grid-template-columns: 16rem minmax(0, 1fr); min-height: 100dvh; }
+.ad-loading { display: grid; place-items: center; min-height: 60vh; grid-column: 1 / -1; }
+.ad-side { position: sticky; top: 0; align-self: start; height: 100dvh; overflow: auto; display: flex; flex-direction: column; gap: .8rem; padding: 1.2rem .9rem; border-right: 1px solid var(--border); background: var(--surface-2); }
+.ad-brand { display: flex; gap: .6rem; align-items: center; padding: 0 .3rem; }
+.ad-brand > .i { width: 1.4rem; height: 1.4rem; color: var(--accent); }
+.ad-brand div { display: grid; font-size: .9rem; }
+.ad-brand .faint { font-size: .75rem; }
+.ad-side nav { display: grid; gap: .1rem; }
+.ad-side nav a { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem .6rem; border-radius: 8px; color: var(--text-2); text-decoration: none; font-size: .86rem; }
+.ad-side nav a:hover { background: var(--surface); color: var(--text); }
+.ad-raw { display: flex; align-items: center; gap: .4rem; margin-top: auto; padding: .4rem .6rem; color: var(--text-2); font-size: .82rem; text-decoration: none; }
+.ad-raw .i { width: .9rem; height: .9rem; }
+.ad-main { padding: 2rem 2.4rem 4rem; max-width: 64rem; }
+.ad-intro h1 { margin: 0 0 .6rem; font-size: 1.6rem; }
+.ad-intro p { color: var(--text-2); margin: .4rem 0; }
+.ad-code, .ad-out { font-family: var(--font-mono); font-size: .8rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); padding: .7rem .9rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ad-group { margin-top: 2rem; scroll-margin-top: 1rem; }
+.ad-group h2 { font-size: 1.05rem; margin: 0 0 .6rem; text-transform: capitalize; }
+.ad-op { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); margin-bottom: .45rem; overflow: hidden; }
+.ad-op > summary { display: flex; align-items: center; gap: .7rem; padding: .55rem .8rem; cursor: pointer; list-style: none; }
+.ad-op > summary::-webkit-details-marker { display: none; }
+.ad-op > summary:hover { background: var(--surface-2); }
+.ad-method { flex: none; width: 4.2rem; text-align: center; font-size: .7rem; font-weight: 700; letter-spacing: .04em; padding: .2rem 0; border-radius: 6px; background: var(--c-bg); color: var(--c-fg); }
+.m-get { --c-bg: var(--p4-bg); --c-fg: var(--p4-fg); }
+.m-post { --c-bg: var(--p2-bg); --c-fg: var(--p2-fg); }
+.m-put, .m-patch { --c-bg: var(--p3-bg); --c-fg: var(--p3-fg); }
+.m-delete { --c-bg: var(--danger-soft); --c-fg: var(--danger); }
+.ad-path { font-family: var(--font-mono); font-size: .86rem; overflow-wrap: anywhere; }
+.ad-sum { margin-left: auto; color: var(--text-3); font-size: .84rem; text-align: right; }
+.ad-body { padding: .2rem 1rem 1rem; border-top: 1px solid var(--border); }
+.ad-body h4 { font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; color: var(--text-3); margin: 1rem 0 .4rem; }
+.ad-desc { white-space: pre-line; color: var(--text-2); }
+.ad-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.ad-table td { padding: .4rem .5rem; border-top: 1px solid var(--border); vertical-align: top; }
+.ad-table td:first-child { width: 13rem; }
+.ad-table code { font-family: var(--font-mono); font-size: .84rem; }
+.ad-req { margin-left: .4rem; font-size: .68rem; font-weight: 600; color: var(--danger); }
+.ad-type { font-family: var(--font-mono); font-size: .8rem; color: var(--accent-strong); }
+.ad-nested { margin-top: .3rem; padding-left: .6rem; border-left: 2px solid var(--border); }
+.ad-resp { margin: 0; padding-left: 1.1rem; font-size: .86rem; color: var(--text-2); }
+.ad-try { display: grid; gap: .5rem; }
+.ad-try label { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: .6rem; align-items: center; font-size: .84rem; }
+.ad-try .input { height: 2.2rem; font-size: .86rem; }
+.ad-try .ad-json { height: auto; min-height: 7rem; font-family: var(--font-mono); font-size: .8rem; }
+.ad-try-row { display: flex; align-items: center; gap: .7rem; }
+.ad-out { max-height: 26rem; margin: 0; }
+.ad-out[data-ok="false"] { border-color: var(--danger); }
+@media (max-width: 760px) {
+  .ad { grid-template-columns: 1fr; }
+  .ad-side { position: static; height: auto; }
+  .ad-main { padding: 1.2rem; }
+  .ad-sum { display: none; }
+  .ad-try label { grid-template-columns: 1fr; }
+}
