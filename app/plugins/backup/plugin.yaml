@@ -1,0 +1,23 @@
+id: backup
+name: Backup
+description: >-
+  Copies Halcyon's database every night (settings, accounts, tags, filters, calendar
+  links and the search index) into data/backups, compressed, and keeps the last few.
+  Mail itself stays on your mail server. Restoring needs the same APP_SECRET.
+version: 1.0.0
+author: Halcyon
+category: general
+enabled_by_default: true
+settings:
+  - key: hour
+    type: number
+    label: Hour of the day to make the backup (0-23, server time)
+    default: 3
+  - key: keep
+    type: number
+    label: Backups to keep
+    default: 7
+  - key: compress
+    type: boolean
+    label: Compress backups (gzip)
+    default: true

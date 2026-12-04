@@ -1,0 +1,9 @@
+/* Phishing warnings. Theme tokens only. */
+.phish-banner { align-items: flex-start; }
+.phish-banner.lvl-danger { background: var(--danger-soft); border-color: var(--danger); color: var(--text); }
+.phish-banner.lvl-danger > .i { color: var(--danger); }
+.phish-banner.lvl-warn { background: var(--warn-soft); border-color: var(--warn); color: var(--text); }
+.phish-banner.lvl-warn > .i { color: var(--warn); }
+.phish-banner ul { margin: .3rem 0 .35rem; padding-left: 1.1rem; }
+.phish-banner li { margin: .1rem 0; overflow-wrap: anywhere; }
+.phish-banner .faint { font-size: .8rem; }

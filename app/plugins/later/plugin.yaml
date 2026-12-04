@@ -1,0 +1,12 @@
+id: later
+name: Send later and snooze
+description: >-
+  Send a message at a time you choose (the clock next to Send), and snooze a message
+  until later: it leaves the Inbox and comes back unread at that time. Both are listed
+  on the Later page under Apps. Snoozed messages wait in a "Snoozed" folder on the mail
+  server, so they also leave the Inbox on your phone.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings: []

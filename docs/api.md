@@ -79,6 +79,14 @@ Plugins add routes under `/api/plugins/<id>/`. The two with the most:
 | GET | `/api/plugins/feeds/item/{id}` and `…/{id}/body` | One item; its sanitised HTML for a sandboxed frame (with its own CSP; audio and video enclosures play in it) |
 | POST | `/api/plugins/feeds/items/read`, `…/items/read-all`, `…/items/star` | `{ids, read?}`; `{feed?, folder?}`; `{id, starred}` |
 | GET/POST | `/api/plugins/feeds/opml` | Export as OPML; POST `{text}` imports (feeds fill in within a minute) |
+| GET | `/api/plugins/attachment-preview/file`, `…/image`, `…/text`, `…/office`, `…/pdf-info`, `…/pdf-page?page=&width=` | `?account&folder&uid&part`: a PDF for the browser's viewer, a picture, `{name, text, truncated}`, an Office file as `{kind: document\|sheets\|slides, format, …}`, a PDF's page count, one page as PNG. Files are checked by their bytes (415 otherwise) |
+| POST | `/api/plugins/later/send` | Multipart like `/api/send`, with `send_at` (Unix time) in the `message` JSON: send it then. Forwarded attachments are copied now |
+| GET | `/api/plugins/later/items` | `{sends, snoozes}`: scheduled messages (with `status` `waiting`/`failed` and `error`) and snoozed ones |
+| POST | `/api/plugins/later/send/{id}/now`, `…/edit`, `…/retry` | Send now; take it back as a draft; try a failed one again (`{send_at?}`) |
+| POST | `/api/plugins/later/snooze` | `{account, folder, uid, until}`: move it to the Snoozed folder until then. `POST …/snooze/{id}/wake` brings it back now |
+| GET | `/api/plugins/push/key` | The server's VAPID public key, for `pushManager.subscribe` |
+| POST | `/api/plugins/push/subscribe`, `…/unsubscribe`, `…/test` | `{endpoint, keys: {p256dh, auth}, label?}` (https endpoints only); `{endpoint}` or `{id}`; send a test to every device. `GET …/subscriptions` lists them |
+| GET/POST | `/api/plugins/backup/`, `…/run` | Admin only: the backups in `data/backups` and the last result; make one now |
 
 The `message` JSON for send and drafts:
 

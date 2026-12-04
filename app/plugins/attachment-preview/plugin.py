@@ -5,12 +5,16 @@
 - Images are served only when their bytes really are PNG, JPEG, GIF or WebP (/image). SVG
   is never previewed: it can carry scripts.
 - Text files come back as JSON (/text) and are shown escaped, never as HTML.
+- Word, Excel and PowerPoint files (and OpenDocument) are read by office.py into plain
+  data (/office): headings, paragraphs, tables, sheets, slides. No LibreOffice.
 
 Every file is checked by its bytes, not by its name or the type the sender claimed, and
 always served with nosniff.
 """
 import html
+import importlib.util
 import logging
+import os
 import resource
 import shutil
 import subprocess
@@ -24,6 +28,11 @@ from halcyon import service
 from halcyon.security import current_user
 
 log = logging.getLogger("halcyon.plugin.attachment-preview")
+
+_spec = importlib.util.spec_from_file_location("halcyon_plugin_attachment_preview_office",
+                                               os.path.join(os.path.dirname(os.path.abspath(__file__)), "office.py"))
+office = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(office)
 
 # PDF: allowed in a frame of Halcyon only. No `sandbox` (browsers refuse to show PDFs in
 # sandboxed documents) and no default-src (the viewer would be blocked in some browsers).
@@ -170,6 +179,16 @@ def register(api):
         if body is None:
             raise HTTPException(415, "This file isn't text that can be shown here.")
         return {"name": found["filename"], "text": body[:TEXT_MAX], "truncated": len(body) > TEXT_MAX}
+
+    @api.router.get("/office")
+    def office_file(account: int, folder: str, uid: int, part: int, user=Depends(current_user)):
+        if not api.settings.get("office", True):
+            raise HTTPException(404, "Office previews are off.")
+        found = load(user, account, folder, uid, part)
+        try:
+            return {"name": found["filename"], **office.preview(found["data"])}
+        except office.OfficeError as exc:
+            raise HTTPException(415, str(exc)) from exc
 
     @api.router.get("/pdf-info")
     def pdf_info(account: int, folder: str, uid: int, part: int, user=Depends(current_user)):

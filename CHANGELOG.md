@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-04
+
+### Added
+
+- Send later and snooze (`later` plugin). The clock next to **Send** schedules a message (later today, tomorrow morning or afternoon, next week, or any time); its attachments, forwarded ones included, are kept with it. The clock above a message snoozes it: it moves to a **Snoozed** folder on the mail server, so it leaves the Inbox on every device, and comes back unread where it was. **Later** under Apps lists both, with Send now, Edit (back to Drafts), Try again and Back now. A send interrupted by a restart is never retried blindly: it is marked failed with a note to check Sent.
+- Push notifications (`push` plugin): a notification on your phone or computer when new mail reaches your Inbox, even with Halcyon closed. Standard Web Push, encrypted for each browser (RFC 8291) and signed with the server's own VAPID key (RFC 8292). Turn it on per device in Settings → Notifications; admins can hide the sender and subject. Needs HTTPS.
+- Phishing warnings (`phishing-check` plugin): a banner when the sender's domain imitates one you know (look-alike letters, other alphabets, `paypal-secure`), when the sender's name shows another address, when replies would go to a free mail address, and when a link says one site but opens another, a bare IP address or a domain hidden after a known one. Protects well-known brands, the domains you often get mail from (counted in the background every 6 hours, so opening a message never waits), and any the admin adds.
+- Office previews in `attachment-preview`: Word, Excel and PowerPoint files and their OpenDocument versions show their headings, paragraphs (bold, italic, lists), tables, sheets (with tabs, dates as dates) and slide text. Read with the standard library, with no LibreOffice; zip and XML input is size-checked and DOCTYPEs are refused.
+- Nightly backup (`backup` plugin): a checked, gzipped copy of the database in `data/backups` at 03:00, keeping the last 7. It uses `VACUUM INTO`, so mail sync isn't blocked while it runs. Admins can make one now with `POST /api/plugins/backup/run`.
+- `new_mail` plugin hook, called after a sync fetches new messages.
+- A `bell` icon.
+
+### Changed
+
+- The service worker shows push notifications and opens Halcyon when one is clicked.
+
 ## [0.14.0] - 2026-12-03
 
 ### Added

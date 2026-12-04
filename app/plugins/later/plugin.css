@@ -1,0 +1,26 @@
+/* Later: send later and snooze. Theme tokens only. */
+.compose .later-send { padding-inline: .55rem; }
+.later-pick { display: grid; gap: .35rem; padding: .45rem .6rem .55rem; }
+.later-pick label { font-size: .78rem; }
+.later-pick div { display: flex; gap: .4rem; align-items: center; }
+.menu .later-pick .input { flex: 1; min-width: 11rem; width: auto; padding: .35rem .5rem; font-size: .85rem; }
+.menu .later-pick .btn { flex: none; width: auto; justify-content: center; padding: .35rem .8rem; }
+.later-page h2 { display: flex; align-items: center; gap: .45rem; font-size: 1rem; margin: 1.6rem 0 .6rem; }
+.later-page h2 .i { color: var(--accent); }
+.later-row { display: grid; grid-template-columns: 11rem 1fr auto; gap: .8rem; align-items: center; padding: .7rem .9rem; margin-bottom: .45rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.later-row.failed { border-color: var(--danger); background: var(--danger-soft); }
+.later-when { display: flex; align-items: center; gap: .4rem; font-size: .86rem; color: var(--text-2); }
+.later-when .i { color: var(--accent); flex: none; }
+.later-row.failed .later-when .i { color: var(--danger); }
+.later-what { display: grid; min-width: 0; }
+.later-what b, .later-what .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.later-what .faint { font-size: .8rem; }
+.later-error { font-size: .8rem; color: var(--danger); }
+.later-acts { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .later-row { grid-template-columns: 1fr; gap: .4rem; }
+  .later-acts { justify-content: flex-start; }
+}
+.menu .later-pick .btn-primary { background: var(--accent); color: var(--accent-contrast); }
+.menu .later-pick .btn-primary:hover { background: var(--accent-strong); }

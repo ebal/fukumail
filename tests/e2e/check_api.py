@@ -526,5 +526,110 @@ r = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=5")
 check("inbox list from cache has the live mail", r["items"] and r["items"][0]["subject"] == "Live one", [i["subject"] for i in r["items"]])
 print(f"     (IDLE mode: {push})")
 
+# --- office previews
+rp = next(i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"] if i["subject"] == "Report attached")
+rpm = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={rp['uid']}")
+rwhere = urllib.parse.urlencode({"account": acc, "folder": "INBOX", "uid": rp["uid"]})
+docx = next(a for a in rpm["attachments"] if a["filename"] == "minutes.docx")
+xlsx = next(a for a in rpm["attachments"] if a["filename"] == "budget.xlsx")
+d = call("GET", f"/api/plugins/attachment-preview/office?{rwhere}&part={docx['part']}")
+check("word preview", d.get("kind") == "document" and d["blocks"][0]["runs"][0]["text"] == "Meeting minutes"
+      and d["blocks"][-1] == {"t": "table", "rows": [["Who", "What"], ["Ada", "Tests"]]}, d)
+x = call("GET", f"/api/plugins/attachment-preview/office?{rwhere}&part={xlsx['part']}")
+check("excel preview", [sh["name"] for sh in x.get("sheets", [])] == ["Budget", "Notes"]
+      and x["sheets"][0]["rows"] == [["Item", "Cost"], ["Laptop", "1200"], ["Desk", "350.5"]], x)
+call("GET", f"/api/plugins/attachment-preview/office?{rwhere}&part={pdf['part']}", expect=415)
+
+# --- phishing warnings
+smtp = smtplib.SMTP("greenmail", 3025)
+smtp.sendmail("service@paypa1.example", ["me@example.com"], "\r\n".join([
+    "From: PayPal Service <service@paypa1.example>", "To: me@example.com", "Subject: Your account is limited",
+    "Message-ID: <phish-1@paypa1.example>", "MIME-Version: 1.0", "Content-Type: text/html; charset=utf-8", "",
+    '<p>Please <a href="https://login.evil.example/x">https://www.paypal.com/signin</a> to restore access.</p>', ""]).encode())
+smtp.quit()
+ph = None
+for _ in range(20):
+    ph = next((i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"] if i["subject"] == "Your account is limited"), None)
+    if ph:
+        break
+    time.sleep(1.5)
+phm = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={ph['uid']}")
+warn = phm["plugins"].get("phishing-check") or {}
+check("phishing: look-alike sender and deceptive link", warn.get("level") == "danger"
+      and {"lookalike", "mismatch"} <= {w["kind"] for w in warn.get("warnings", [])}, warn)
+check("phishing: quiet on normal mail", rpm["plugins"].get("phishing-check") is None, rpm["plugins"].get("phishing-check"))
+
+
+# --- send later
+def compose_form(body):
+    return (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(body)}\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachments\"; filename=\"later.txt\"\r\n"
+            f"Content-Type: text/plain\r\n\r\nsent later\r\n--{boundary}--\r\n").encode()
+
+
+def post_form(path, body):
+    rq = urllib.request.Request(BASE + path, data=compose_form(body), method="POST",
+                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+    try:
+        with opener.open(rq, timeout=60) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return {"status": e.code, "detail": e.read()[:200]}
+
+
+r = post_form("/api/plugins/later/send", {"account": acc, "to": ["ada@example.org"], "subject": "Sent later", "text": "x", "send_at": int(time.time()) + 2})
+check("send later: scheduled", r.get("ok") and r.get("id"), r)
+r2 = post_form("/api/plugins/later/send", {"account": acc, "to": ["ada@example.org"], "subject": "Changed my mind", "text": "x",
+                                          "send_at": int(time.time()) + 86400})
+r3 = post_form("/api/plugins/later/send", {"account": acc, "to": ["ada@example.org"], "subject": "x", "text": "x", "send_at": int(time.time()) - 3600})
+check("send later: refuses a past time", r3.get("status") == 400, r3)
+its = call("GET", "/api/plugins/later/items")
+check("send later: listed", {x["subject"] for x in its["sends"]} == {"Sent later", "Changed my mind"}, its)
+ed = call("POST", f"/api/plugins/later/send/{r2['id']}/edit")
+drafts_f = next(f["id"] for f in call("GET", "/api/folders")["accounts"][0]["folders"] if f["role"] == "drafts")
+dl = call("GET", f"/api/messages?account={acc}&folder={drafts_f}")
+check("send later: edit moves it back to Drafts", ed.get("ok") and any(i["subject"] == "Changed my mind" for i in dl["items"]), dl["total"])
+started = time.time()
+while time.time() - started < 75 and call("GET", "/api/plugins/later/items")["sends"]:
+    time.sleep(3)
+left = call("GET", "/api/plugins/later/items")["sends"]
+check("send later: sent at its time", not left, left)
+print(f"     (sent after {time.time() - started:.0f}s)")
+sl = [i for i in call("GET", f"/api/messages?account={acc}&folder={sentf}&limit=50")["items"] if i["subject"] == "Sent later"]
+check("send later: copy in Sent with its attachment", len(sl) == 1 and sl[0].get("has_attachments"), sl)
+
+# --- snooze
+inbox_items = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]
+gr = next(i for i in inbox_items if i["subject"] == "Report attached")
+call("POST", "/api/messages/flags", {"account": acc, "folder": "INBOX", "uids": [gr["uid"]], "add": ["\\Seen"]})
+z = call("POST", "/api/plugins/later/snooze", {"account": acc, "folder": "INBOX", "uid": gr["uid"], "until": int(time.time()) + 3600})
+check("snooze: snoozed", z.get("ok"), z)
+fl = call("GET", "/api/folders")["accounts"][0]["folders"]
+snz = next((f["id"] for f in fl if f["id"].split(f.get("delim") or "/")[-1] == "Snoozed"), None)
+check("snooze: Snoozed folder made", snz is not None, [f["id"] for f in fl])
+now_inbox = {i["subject"] for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]}
+check("snooze: gone from the Inbox", gr["subject"] not in now_inbox)
+nz = call("POST", "/api/plugins/later/snooze", {"account": acc, "folder": "INBOX", "uid": 999999, "until": int(time.time()) + 3600}, expect=400)
+w = call("POST", f"/api/plugins/later/snooze/{z['id']}/wake")
+back = next((i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"] if i["subject"] == gr["subject"]), None)
+check("snooze: back in the Inbox, unread", w.get("found") and back and not back.get("seen"), (w, back and back.get("seen")))
+check("snooze: nothing left", not call("GET", "/api/plugins/later/items")["snoozes"])
+
+# --- push notifications
+k = call("GET", "/api/plugins/push/key")
+check("push: a VAPID public key", len(k.get("public_key", "")) == 87, k)
+call("POST", "/api/plugins/push/subscribe", {"endpoint": "http://push.example.com/x", "keys": {"p256dh": "x", "auth": "y"}}, expect=400)
+call("POST", "/api/plugins/push/subscribe", {"endpoint": "https://push.example.com/x", "keys": {"p256dh": "x", "auth": "y"}}, expect=400)
+call("POST", "/api/plugins/push/test", expect=400)
+
+# --- backup (admin only)
+call("GET", "/api/plugins/backup/", expect=401)
+admin_pw = next((ln.split("=", 1)[1].strip() for ln in open("/e2e/test.env") if ln.startswith("ADMIN_PASSWORD=")), "")
+call("POST", "/api/admin/login", {"password": admin_pw})
+b = call("POST", "/api/plugins/backup/run")
+check("backup: made and checked", b.get("ok") and b["backup"]["name"].endswith(".db.gz") and b["backup"]["size"] > 1000, b)
+lb = call("GET", "/api/plugins/backup/")
+check("backup: listed", [x["name"] for x in lb["backups"]] == [b["backup"]["name"]], lb)
+
 print("\n" + ("ALL GOOD" if not fails else f"{len(fails)} FAILED"))
 sys.exit(1 if fails else 0)

@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 17 built-in ones (in
+Everything beyond the basics in Halcyon is a plugin. The 21 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -84,11 +84,14 @@ def register(api):
 | `fulltext_provider` | `ctx` | A function `fts_query -> (sql, params)` selecting `messages.rowid`s that match; ORed into every word search |
 | `fulltext_missing` | `ctx, account_id, folder, limit` | UIDs of that folder your index hasn't read yet (at most `limit`), or `None` if you can't tell. With an answer, word searches in a fully cached folder run locally and ask the mail server only about these |
 | `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you've had mail from |
+| `new_mail` | `account, folder, count` | Nothing. Called after a sync fetched `count` new messages into a folder (from the IDLE watcher, background sync or a page). `account` has `id` and `user_id`; the new rows are already in the `messages` table. Runs in the sync thread: start a thread for slow work (`push` does) |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
 the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions`, `message_view` for invitations), `sieve` (an external protocol, settings tabs and MCP tools), `tracker-blocker` (`transform_html`), `local-index`
-(`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route).
+(`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route), `push`
+(`new_mail`), `later` (a background thread, a page, and buttons in the composer and reader),
+`backup` (admin-only routes with `Depends(current_admin)`).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,
 `auth_results`, `received_spf`, `dkim_signatures`, `list_unsubscribe` and more. See

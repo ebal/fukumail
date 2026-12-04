@@ -1,0 +1,19 @@
+id: push
+name: Push notifications
+description: >-
+  A notification on your phone or computer when new mail reaches your Inbox, even with
+  Halcyon closed. Each person turns it on per device in Settings → Notifications. Uses
+  standard Web Push, end-to-end encrypted. Needs HTTPS (a TLS reverse proxy) or localhost.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: true
+settings:
+  - key: show_content
+    type: boolean
+    label: Show the sender and subject in notifications (off shows only "New mail")
+    default: true
+  - key: contact
+    type: string
+    label: "Contact for push services (a mailto: or https: address)"
+    default: ""

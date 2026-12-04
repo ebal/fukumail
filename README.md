@@ -16,13 +16,16 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
 - **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when Halcyon is closed. Start one from any message with "Filter messages like this".
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
-- **Attachment preview**: click a PDF, picture or text file to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, Halcyon draws the pages. Arrows move between the attachments of a message.
+- **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, Halcyon draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
+- **Send later and snooze**: pick a time next to Send, or snooze a message until tomorrow morning: it leaves the Inbox on every device and comes back unread. The Later page lists both.
+- **Push notifications**: new mail shows a notification on your phone or computer even with Halcyon closed (needs HTTPS).
 - **Feeds**: follow websites and blogs through RSS or Atom, next to your mail. Paste a site's address and Halcyon finds its feed. Folders, starred items, unread counts, OPML import and export, podcasts that play in place, and updates in the background.
 - **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
 - **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
 - **Unified folders**: all inboxes, sent and archives across accounts, plus smart folders such as Unread, Flagged, Today and Attachments.
 - **Privacy**: remote images are blocked by the browser's Content-Security-Policy. You can allow them once, or always for a message, a sender or a domain. Tracking pixels and `utm_` link parameters are removed even when images are allowed. Newsletters get a one-click Unsubscribe.
 - **Sender trust**: an SPF/DKIM/DMARC score in percent, coloured from green to red, plus an A–F grade of the sender domain's mail set-up.
+- **Phishing warnings**: a warning above messages from look-alike domains (paypa1.com, letters from other alphabets), with a fake address in the sender's name, with replies going to a free mail address, or with links that say one site and open another.
 - **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
 - **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. Halcyon signs in once to check a server before saving it.
 - **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
@@ -115,7 +118,10 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
-| Attachments | Click a PDF, picture or text file to preview it; `←`/`→` move between attachments, `Esc` closes. Ctrl-click opens it in a new tab. Click a picture for its actual size |
+| Send later | The clock next to **Send**: later today, tomorrow morning or afternoon, next week, or pick a time. **Later** under Apps lists them: send now, or Edit (back to Drafts) |
+| Snooze | The clock above a message: it moves to a **Snoozed** folder and comes back to where it was, unread, at that time |
+| Notifications | Settings → **Notifications** → Turn on, on each device (needs HTTPS). **Send a test** checks it |
+| Attachments | Click a PDF, picture, text or Office file to preview it; `←`/`→` move between attachments, `Esc` closes. Ctrl-click opens it in a new tab. Click a picture for its actual size |
 | Time format | Settings → Appearance → **Time format**: Automatic, 24-hour or AM/PM, for the message list, messages, the calendar and everything else (also under your calendars on the Calendar page) |
 | Narrow sidebar | The **«** button at the bottom of the sidebar (or `[`) shrinks it to icons; hover an icon for its name and count. **»** brings it back. Remembered per person |
 | Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
@@ -160,6 +166,8 @@ Everything Halcyon keeps is in `./data`:
 
 Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`. For POP3 users, `halcyon.db` holds their mail, so back it up like a mailbox.
 
+The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop Halcyon, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
+
 ### Themes and plugins
 
 - Themes: [docs/themes.md](docs/themes.md). Copy a CSS file, change the colours, done.
@@ -183,7 +191,11 @@ Built-in plugins:
 | `keyboard-shortcuts` | Gmail/vim-style shortcuts, `?` for help |
 | `mail-wrapped` | Your year in mail: stats, top senders, heatmap |
 | `dav` | Calendars and contacts over CalDAV/CardDAV: several accounts and calendars, invitations, contacts in address suggestions |
-| `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures and text files |
+| `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures, text files and Office files (Word, Excel, PowerPoint, OpenDocument) |
+| `phishing-check` | Warns about look-alike sender domains, fake addresses in the sender's name, free-mail Reply-To and links that open a different site than they show |
+| `later` | Send later and snooze, with a Later page under Apps |
+| `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
+| `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 

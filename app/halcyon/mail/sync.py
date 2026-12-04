@@ -110,7 +110,18 @@ def sync_and_notify(acc, folder, be=None, **kw):
     res = be.sync_folder(folder, batch=int(config.get("sync.batch", 500) or 500), **kw)
     if res["new"] or res["gone"] or res["changed"]:
         bus.publish(acc.user_id, {"type": "mail", "account": acc.id, "folder": folder, **res})
+    if res["new"]:
+        _new_mail(acc, folder, res["new"])
     return res
+
+
+def _new_mail(acc, folder, count):
+    """Tell plugins (push notifications) about new messages. Never fails the sync."""
+    try:
+        from ..plugins import plugins
+        plugins.call("new_mail", acc, folder, count)
+    except Exception:
+        log.exception("new_mail hook failed")
 
 
 # --- IDLE watchers ----------------------------------------------------------------

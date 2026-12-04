@@ -1,7 +1,7 @@
 // Attachment preview: a click on a PDF, picture or text attachment opens it in a large
 // preview. PDFs use the browser's own viewer, or pages drawn on the server where the
 // browser has none (Android). Arrows (or ← →) move between the attachments of a message.
-Halcyon.plugin('attachment-preview', (app) => {
+Halcyon.plugin('attachment-preview', (app, settings = {}) => {
   const { esc, icon, qs, api } = app;
   const { fileSize } = app.util;
   const P = '/api/plugins/attachment-preview';
@@ -10,9 +10,16 @@ Halcyon.plugin('attachment-preview', (app) => {
   const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
   const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
   const TEXT_EXT = ['txt', 'log', 'csv', 'tsv', 'md', 'json', 'xml', 'yaml', 'yml', 'ini', 'conf', 'cfg', 'diff', 'patch', 'sh', 'py', 'js', 'css', 'sql'];
+  const OFFICE_EXT = ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp'];
+  const OFFICE_TYPES = ['application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.oasis.opendocument.presentation'];
   const kindOf = (a) => {
     if (a.inline) return null;
     const t = (a.content_type || '').toLowerCase();
+    if (settings.office !== false && (OFFICE_TYPES.includes(t) || OFFICE_EXT.includes(ext(a)))) return 'office';
     if (t === 'application/pdf' || ext(a) === 'pdf') return 'pdf';
     if (IMAGE_TYPES.includes(t) || IMAGE_EXT.includes(ext(a))) return 'image';
     if (t === 'text/plain' || t === 'text/csv' || t === 'text/markdown' || t === 'application/json' || TEXT_EXT.includes(ext(a))) return 'text';
@@ -103,6 +110,22 @@ Halcyon.plugin('attachment-preview', (app) => {
       body.querySelector('img').onerror = () => { body.innerHTML = fallback(msg, a, "This picture can't be shown here."); };
       return;
     }
+    if (kind === 'office') {
+      try {
+        const res = await api(url('office', msg, a));
+        if (!current()) return;
+        body.innerHTML = officeHtml(res);
+        body.addEventListener('click', (e) => {
+          const tab = e.target.closest('[data-sheet]');
+          if (!tab) return;
+          for (const t of body.querySelectorAll('[data-sheet]')) t.classList.toggle('on', t === tab);
+          for (const s of body.querySelectorAll('.prv-sheet')) s.hidden = s.dataset.n !== tab.dataset.sheet;
+        });
+      } catch (err) {
+        if (current()) body.innerHTML = fallback(msg, a, err.message);
+      }
+      return;
+    }
     if (kind === 'text') {
       try {
         const res = await api(url('text', msg, a));
@@ -130,6 +153,42 @@ Halcyon.plugin('attachment-preview', (app) => {
     } catch (err) {
       if (current()) body.innerHTML = fallback(msg, a, err.message);
     }
+  }
+
+  // Office files arrive as plain data; every piece of text goes through esc().
+  const runs = (rs) => rs.map((r) => {
+    let h = esc(r.text);
+    if (r.b) h = `<b>${h}</b>`;
+    if (r.i) h = `<i>${h}</i>`;
+    if (r.u) h = `<u>${h}</u>`;
+    return h;
+  }).join('');
+  const colName = (i) => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+  const table = (rows, heads) => `<div class="prv-table-wrap"><table class="prv-table">
+    ${heads ? `<thead><tr><th></th>${rows[0]?.map((_, i) => `<th>${colName(i)}</th>`).join('') || ''}</tr></thead>` : ''}
+    <tbody>${rows.map((r, n) => `<tr>${heads ? `<th>${n + 1}</th>` : ''}${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const cut = (on) => (on ? '<p class="prv-cut faint">This file is longer: download it to see the rest.</p>' : '');
+  function officeHtml(res) {
+    if (res.kind === 'document') {
+      const html = res.blocks.map((b) => {
+        if (b.t === 'h') return `<h${b.level}>${runs(b.runs)}</h${b.level}>`;
+        if (b.t === 'li') return `<p class="prv-li" style="margin-left:${1.2 + b.level * 1.4}rem">${runs(b.runs)}</p>`;
+        if (b.t === 'table') return table(b.rows, false);
+        if (b.t === 'gap') return '<div class="prv-gap"></div>';
+        return `<p>${runs(b.runs)}</p>`;
+      }).join('');
+      return `<article class="prv-doc">${html || '<p class="faint">This document has no text.</p>'}${cut(res.truncated)}</article>`;
+    }
+    if (res.kind === 'sheets') {
+      if (!res.sheets.length) return '<div class="prv-none"><p>This workbook has no sheets to show.</p></div>';
+      const tabs = res.sheets.length > 1 ? `<div class="prv-tabs" role="tablist">${res.sheets.map((s, i) => `<button class="pill ${i ? '' : 'on'}" role="tab" data-sheet="${i}">${esc(s.name)}</button>`).join('')}</div>` : '';
+      return tabs + res.sheets.map((s, i) => `<section class="prv-sheet" data-n="${i}" ${i ? 'hidden' : ''}>
+        ${s.rows.length ? table(s.rows, true) : '<p class="faint prv-cut">This sheet is empty.</p>'}${cut(s.truncated)}</section>`).join('');
+    }
+    return `<div class="prv-slides">${res.slides.map((s) => `<section class="prv-slide"><span class="prv-slide-n faint">${s.n}</span>
+      ${s.title ? `<h2>${esc(s.title)}</h2>` : ''}${s.paras.map((p) => `<p>${esc(p)}</p>`).join('')}
+      ${!s.title && !s.paras.length ? '<p class="faint">No text on this slide.</p>' : ''}</section>`).join('') || '<p class="faint">No slides.</p>'}
+      <p class="prv-cut faint">Text only: pictures, charts and layout aren't shown. Download the file to see them.</p></div>`;
   }
 
   function close() {

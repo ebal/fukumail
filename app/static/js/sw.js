@@ -68,3 +68,28 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(staleWhileRevalidate(req));
   }
 });
+
+// Push notifications (the push plugin). The payload was encrypted for this browser only.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Halcyon', body: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Halcyon', {
+    body: d.body || '', tag: d.tag || 'halcyon', renotify: true, icon: '/static/icon.svg', badge: '/static/icon.svg',
+    data: { account: d.account, folder: d.folder, uid: d.uid },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find((w) => new URL(w.url).pathname.startsWith('/app')) || wins[0];
+    if (win) {
+      await win.focus();
+      win.postMessage({ type: 'halcyon-open', ...d });
+    } else {
+      await self.clients.openWindow('/app');
+    }
+  })());
+});

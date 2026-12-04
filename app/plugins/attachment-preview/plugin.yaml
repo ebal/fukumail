@@ -1,11 +1,12 @@
 id: attachment-preview
 name: Attachment preview
 description: >-
-  Opens PDFs, pictures and text files in a large preview inside Halcyon. PDFs use the
+  Opens PDFs, pictures, text and Office files (Word, Excel, PowerPoint, OpenDocument)
+  in a large preview inside Halcyon. PDFs use the
   browser's own viewer (zoom, search, print); browsers without one, such as Chrome on
   Android, get the pages drawn on the server. Arrows move between the attachments of a
   message.
-version: 1.1.0
+version: 1.2.0
 author: Halcyon
 category: reading
 enabled_by_default: true
@@ -17,4 +18,8 @@ settings:
   - key: render_pdf
     type: boolean
     label: Draw PDF pages on the server for browsers without a PDF viewer (phones)
+    default: true
+  - key: office
+    type: boolean
+    label: Preview Word, Excel and PowerPoint files (text, tables and slides; no pictures)
     default: true

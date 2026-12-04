@@ -69,6 +69,8 @@ need a shared bus such as Redis.
 
 ## Data (SQLite, `data/halcyon.db`)
 
+The `backup` plugin copies it every night into `data/backups/halcyon-YYYYMMDD-HHMMSS.db.gz`.
+
 | Table | Holds |
 | --- | --- |
 | `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET`. `smtp_secret` is the sending password when it differs from the mail one (NULL = the same), `smtp_username` overrides the SMTP username, `smtp_default` is the default sending server (0 = the account's own) |
@@ -79,6 +81,7 @@ need a shared bus such as Redis.
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
 | `local_messages` | POP3 mail |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
+| `plugin_*` | Plugins' own tables: `plugin_bodies` (local-index), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
 | `kv` | Admin overrides on top of `config.yaml` |
 
 **Schema changes** go in `db.MIGRATIONS` (a list of SQL scripts). Each one runs once,

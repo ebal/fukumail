@@ -1,0 +1,20 @@
+id: phishing-check
+name: Phishing warnings
+description: >-
+  Warns above a message when the sender's domain looks like one you know but isn't
+  (paypa1.com, rn for m, look-alike letters from other alphabets), when the sender's
+  name shows a different address, when replies would go to a free mail address, and
+  when a link says one site but goes to another.
+version: 1.0.0
+author: Halcyon
+category: security
+enabled_by_default: true
+settings:
+  - key: known_domains
+    type: list
+    label: Extra domains to protect (your bank, your company)
+    default: []
+  - key: learn_senders
+    type: boolean
+    label: Also protect domains you often get mail from
+    default: true

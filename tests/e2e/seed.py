@@ -21,6 +21,46 @@ def tiny_png(w=40, h=24):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def _zip(files):
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def tiny_docx():
+    """A small Word document: a heading, a bold line and a table."""
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    return _zip({"[Content_Types].xml": "<Types/>",
+                 "word/styles.xml": f'<w:styles {w}><w:style w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>',
+                 "word/document.xml": f'<w:document {w}><w:body>'
+                 '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Meeting minutes</w:t></w:r></w:p>'
+                 '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Decided:</w:t></w:r><w:r><w:t xml:space="preserve"> ship it.</w:t></w:r></w:p>'
+                 '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Who</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>What</w:t></w:r></w:p></w:tc></w:tr>'
+                 '<w:tr><w:tc><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Tests</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+                 '</w:body></w:document>'})
+
+
+def tiny_xlsx():
+    """A small Excel workbook with two sheets."""
+    s = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    r = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    rel = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
+    sheet = lambda rows: f'<worksheet {s}><sheetData>' + "".join(  # noqa: E731
+        f'<row r="{i}">' + "".join(f'<c r="{chr(65 + j)}{i}" t="inlineStr"><is><t>{v}</t></is></c>' if isinstance(v, str)
+                                   else f'<c r="{chr(65 + j)}{i}"><v>{v}</v></c>' for j, v in enumerate(row)) + "</row>"
+        for i, row in enumerate(rows, 1)) + "</sheetData></worksheet>"
+    return _zip({"xl/workbook.xml": f'<workbook {s} {r}><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/>'
+                                    '<sheet name="Notes" sheetId="2" r:id="rId2"/></sheets></workbook>',
+                 "xl/_rels/workbook.xml.rels": f'<Relationships {rel}><Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+                                               '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+                 "xl/worksheets/sheet1.xml": sheet([["Item", "Cost"], ["Laptop", 1200], ["Desk", 350.5]]),
+                 "xl/worksheets/sheet2.xml": sheet([["Ask finance"]])})
+
+
 def tiny_pdf(pages):
     """A small valid PDF with one line of text per page (for the PDF preview)."""
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
@@ -59,6 +99,8 @@ def mk(frm, subj, body, **kw):
         m.add_attachment(tiny_pdf(['Quarterly report', 'Page two: the numbers']), maintype='application', subtype='pdf', filename='quarterly-report.pdf')
         m.add_attachment(tiny_png(), maintype='image', subtype='png', filename='chart.png')
         m.add_attachment('Totals\nQ1 12\nQ2 15\n<b>not bold</b>\n'.encode(), maintype='text', subtype='plain', filename='notes.txt')
+        m.add_attachment(tiny_docx(), maintype='application', subtype='vnd.openxmlformats-officedocument.wordprocessingml.document', filename='minutes.docx')
+        m.add_attachment(tiny_xlsx(), maintype='application', subtype='vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename='budget.xlsx')
     msgs.append(m)
     return mid
 
