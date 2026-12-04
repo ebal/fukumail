@@ -18,12 +18,14 @@ Halcyon.plugin('dav', (app) => {
   const myPrefs = () => app.prefs.plugin_prefs?.dav || {};
   const setMyPref = (k, v) => app.setPref('plugin_prefs', { ...(app.prefs.plugin_prefs || {}), dav: { ...myPrefs(), [k]: v } });
 
-  // Time format: 'auto' (the browser's language), '24' (14:30) or '12' (2:30 PM).
+  // Time format: the person's choice for all of Halcyon (Settings → Appearance), also
+  // offered here: 'auto' (the browser's language), '24' (14:30) or '12' (2:30 PM).
   const CLOCKS = [['auto', 'Automatic'], ['24', '24-hour (14:30)'], ['12', 'AM/PM (2:30 PM)']];
-  const clock = () => (['24', '12'].includes(myPrefs().clock) ? myPrefs().clock : 'auto');
-  const clockOpts = () => (clock() === '24' ? { hourCycle: 'h23' } : clock() === '12' ? { hour12: true } : {});
-  const timeLabel = (d) => fmt(d, { hour: clock() === '24' ? '2-digit' : 'numeric', minute: '2-digit', ...clockOpts() });
-  const hourLabel = (h) => (clock() === '24' ? `${pad(h)}:00` : fmt(new Date(2000, 0, 1, h), { hour: 'numeric', ...clockOpts() }));
+  const clock = () => app.util.clock();
+  const timeLabel = (d) => app.util.timeOf(d);
+  const hourLabel = (h) => app.util.timeOf(new Date(2000, 0, 1, h), { hourOnly: true });
+  // Before 0.14 the calendar had its own setting: carry it over once.
+  if (['24', '12'].includes(myPrefs().clock) && !app.prefs.time_format) app.setPref('time_format', myPrefs().clock);
   const clockSelect = (attrs) => `<select class="input dv-clock" ${attrs} aria-label="Time format">${CLOCKS.map(([v, l]) => `<option value="${v}" ${clock() === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   // A time typed in the event form: 14:30, 1430, 14h30, 2:30 pm, 2pm… → "HH:MM", or null.
   function parseTime(text) {
@@ -114,10 +116,13 @@ Halcyon.plugin('dav', (app) => {
   }
 
   function setClock(value) {
-    setMyPref('clock', value);
-    drawCalendar();
+    app.setPref('time_format', value);     // redraws through the 'clock' event below
     for (const s of document.querySelectorAll('.dv-clock')) s.value = clock();   // the other copy (Settings or the calendar)
   }
+  app.on('clock', () => {
+    drawCalendar();
+    for (const s of document.querySelectorAll('.dv-clock')) s.value = clock();
+  });
 
   function drawCalendar() {
     const el = cal.el;
@@ -551,8 +556,8 @@ Halcyon.plugin('dav', (app) => {
   /* ===================================================================== settings */
   async function renderSettings(el) {
     el.insertAdjacentHTML('beforeend', `<h3>Calendars &amp; contacts</h3>
-      <div class="field dv-clock-set"><label>Time format in the calendar ${clockSelect('data-dv-clock')}</label>
-        <p class="hint">Automatic follows your browser's language.</p></div>
+      <div class="field dv-clock-set"><label>Time format ${clockSelect('data-dv-clock')}</label>
+        <p class="hint">For all of Halcyon, also in Settings → Appearance. Automatic follows your browser's language.</p></div>
       <div class="dv-set"><div class="spinner"></div></div>`);
     el.querySelector('.dv-clock-set select').onchange = (e) => { setClock(e.target.value); toast('Saved'); };
     const box = el.querySelector('.dv-set');

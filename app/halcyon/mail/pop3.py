@@ -178,7 +178,7 @@ class Pop3Backend:
                 db.run("UPDATE messages SET thread=? WHERE account_id=? AND folder=? AND uid=?",
                        (thread, self.account.id, folder, r["uid"]))
 
-    def list(self, folder, offset=0, limit=50, q="", fulltext=None):
+    def list(self, folder, offset=0, limit=50, q="", fulltext=None, deep=False):
         if folder == "INBOX":
             self.sync()
         self._backfill_threads(folder)

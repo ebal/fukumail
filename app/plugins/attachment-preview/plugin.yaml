@@ -1,0 +1,20 @@
+id: attachment-preview
+name: Attachment preview
+description: >-
+  Opens PDFs, pictures and text files in a large preview inside Halcyon. PDFs use the
+  browser's own viewer (zoom, search, print); browsers without one, such as Chrome on
+  Android, get the pages drawn on the server. Arrows move between the attachments of a
+  message.
+version: 1.1.0
+author: Halcyon
+category: reading
+enabled_by_default: true
+settings:
+  - key: max_mb
+    type: number
+    label: Largest file to preview (MB)
+    default: 40
+  - key: render_pdf
+    type: boolean
+    label: Draw PDF pages on the server for browsers without a PDF viewer (phones)
+    default: true

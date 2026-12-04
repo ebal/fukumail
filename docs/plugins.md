@@ -82,6 +82,7 @@ def register(api):
 | `after_send` | `ctx, email_message` | — |
 | `transform_html` | `body, ctx, parsed, msg` | The new sanitised HTML (or `None` to leave it). Runs in a chain: each plugin gets the previous one's output |
 | `fulltext_provider` | `ctx` | A function `fts_query -> (sql, params)` selecting `messages.rowid`s that match; ORed into every word search |
+| `fulltext_missing` | `ctx, account_id, folder, limit` | UIDs of that folder your index hasn't read yet (at most `limit`), or `None` if you can't tell. With an answer, word searches in a fully cached folder run locally and ask the mail server only about these |
 | `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you've had mail from |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
@@ -134,6 +135,7 @@ Halcyon.plugin('hello', (app, settings) => {
 | `compose` | the composer |
 | `sent` | the payload that was sent |
 | `mail` | `{account, folder, new, gone, changed}`: a folder changed on the server (live updates). The app has already refreshed the list and counts |
+| `clock` | `'auto'`, `'24'` or `'12'`: the time format changed; redraw what shows times |
 | `body` | `{msg, mode, doc, el, frame}` after a body is drawn. `mode` is `html` (inside the sandboxed frame: `doc` is its document), `text` or `plain` |
 
 ### Extension points
@@ -163,7 +165,10 @@ Read-only helpers for plugins: `app.identities()`, `app.signatures()`,
 `app.actionFolderName(account, 'archive'|'junk'|'trash')`, `app.allFolders()`,
 `app.itemByKey(key)`, `app.expand(items)` (rows → real messages), `app.setSearch(q, {everywhere})`,
 `app.rowMenu(anchor, items)`, and `app.util.{textToHtml, displayName, shortDate, longDate,
-avatar, fileSize, debounce, hashIndex}`.
+avatar, fileSize, debounce, hashIndex, timeOf, clockOptions, clock}`. Show times with
+`app.util.timeOf(date)` (or `timeOf(date, {hourOnly: true})`), or pass `app.util.clockOptions()`
+to `Intl.DateTimeFormat`, so they follow the person's time format; `app.util.clock()` is
+`'auto'`, `'24'` or `'12'`.
 
 ### Per-user plugin preferences
 

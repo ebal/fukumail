@@ -9,6 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HALCYON_DATA=/data
 
 WORKDIR /app
+# poppler-utils: pdftoppm/pdfinfo draw PDF pages for browsers without a PDF viewer
+# (the attachment-preview plugin).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
 COPY app/requirements.txt .
 RUN pip install -r requirements.txt
 

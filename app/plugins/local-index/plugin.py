@@ -49,6 +49,7 @@ MATCH_SQL = """SELECT m2.rowid FROM plugin_bodies b
     WHERE b.id IN (SELECT rowid FROM plugin_bodies_fts WHERE plugin_bodies_fts MATCH ?)"""
 
 PAGE = 200
+CLEANUP_CHUNK = 100     # bodies removed per write in cleanup()
 
 
 class Indexer:
@@ -147,11 +148,25 @@ class Indexer:
             time.sleep(0.02)
         return done
 
-    def cleanup(self):
-        """Forget bodies of messages that left the header cache (moved, deleted)."""
-        db.run("""DELETE FROM plugin_bodies WHERE NOT EXISTS (
-                    SELECT 1 FROM messages m WHERE m.account_id=plugin_bodies.account_id
-                    AND m.folder=plugin_bodies.folder AND m.uid=plugin_bodies.uid AND m.msgid=plugin_bodies.msgid)""")
+    def cleanup(self, chunk=CLEANUP_CHUNK, pause=0.05):
+        """Forget bodies of messages that left the header cache (moved, deleted).
+
+        Finding them is a read, which never blocks anyone. Deleting them also removes them
+        from the full-text index, which is slow, so it goes in small batches: the write lock
+        is only held for a moment at a time (one big DELETE once held it for 50 seconds and
+        made the mail sync fail with "database is locked")."""
+        ids = [r["id"] for r in db.q("""SELECT b.id FROM plugin_bodies b WHERE NOT EXISTS (
+                    SELECT 1 FROM messages m WHERE m.account_id=b.account_id
+                    AND m.folder=b.folder AND m.uid=b.uid AND m.msgid=b.msgid)""")]
+        for i in range(0, len(ids), chunk):
+            if not self.api.enabled:
+                break
+            part = ids[i:i + chunk]
+            db.run(f"DELETE FROM plugin_bodies WHERE id IN ({','.join('?' * len(part))})", part)
+            time.sleep(pause)
+        if ids:
+            log.info("Forgot %d indexed messages that left the cache", len(ids))
+        return len(ids)
 
 
 def register(api):
@@ -165,6 +180,19 @@ def register(api):
     @api.hook("fulltext_provider")
     def provider(ctx):
         return lambda fts: (MATCH_SQL, [fts])
+
+    @api.hook("fulltext_missing")
+    def missing(ctx, account_id, folder, limit):
+        """Cached messages of a folder whose text isn't indexed yet, so a folder search can
+        ask the mail server about just those. Folders the indexer skips count as unknown."""
+        if not any(a.id == int(account_id) for a in accounts.for_user(ctx.user.id)):
+            return None
+        rows = db.q("""SELECT m.uid FROM messages m
+                       LEFT JOIN plugin_bodies b ON b.account_id=m.account_id AND b.folder=m.folder
+                            AND b.uid=m.uid AND b.msgid=m.msgid
+                       WHERE m.account_id=? AND m.folder=? AND b.id IS NULL
+                       ORDER BY m.uid DESC LIMIT ?""", (account_id, folder, int(limit)))
+        return [r["uid"] for r in rows]
 
     @api.router.get("/status")
     def status(user=Depends(current_user)):

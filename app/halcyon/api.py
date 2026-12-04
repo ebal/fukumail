@@ -218,6 +218,7 @@ PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "sig
              "after_action",        # "next" | "previous" | "list"
              "theme_light", "theme_dark",  # what the light/dark toggle switches between
              "nav_rail",            # true: the sidebar is collapsed to icons (wide screens)
+             "time_format",         # "auto" | "24" | "12": how times are shown everywhere
              "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
              "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
              }
@@ -339,13 +340,13 @@ def sync_run(user: User = Depends(current_user)):
 
 @router.get("/messages")
 def list_messages(folder: str = "INBOX", account: Optional[int] = None, offset: int = 0, limit: int = 50,
-                  q: str = "", user: User = Depends(current_user)):
+                  q: str = "", deep: int = 0, user: User = Depends(current_user)):
     if account is None and not folder.startswith("__"):
         accs = accounts.for_user(user.id)
         if not accs:
             raise HTTPException(404, "No mail account")
         account = accs[0].id
-    return service.list_messages(user, account, folder, offset, limit, q)
+    return service.list_messages(user, account, folder, offset, limit, q, deep=bool(deep))
 
 
 @router.get("/message")

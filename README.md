@@ -16,7 +16,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
 - **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when Halcyon is closed. Start one from any message with "Filter messages like this".
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
-- **PDF preview**: click a PDF attachment to read it in a large preview, with your browser's own viewer (zoom, search, print). Arrows move between several PDFs in one message.
+- **Attachment preview**: click a PDF, picture or text file to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, Halcyon draws the pages. Arrows move between the attachments of a message.
 - **Feeds**: follow websites and blogs through RSS or Atom, next to your mail. Paste a site's address and Halcyon finds its feed. Folders, starred items, unread counts, OPML import and export, podcasts that play in place, and updates in the background.
 - **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
 - **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
@@ -115,8 +115,8 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
-| PDF attachments | Click one to preview it; `←`/`→` move between PDFs, `Esc` closes. Ctrl-click opens it in a new tab |
-| Calendar times | Calendar page → **Time format** under your calendars (or Settings → Calendars & contacts): Automatic, 24-hour or AM/PM |
+| Attachments | Click a PDF, picture or text file to preview it; `←`/`→` move between attachments, `Esc` closes. Ctrl-click opens it in a new tab. Click a picture for its actual size |
+| Time format | Settings → Appearance → **Time format**: Automatic, 24-hour or AM/PM, for the message list, messages, the calendar and everything else (also under your calendars on the Calendar page) |
 | Narrow sidebar | The **«** button at the bottom of the sidebar (or `[`) shrinks it to icons; hover an icon for its name and count. **»** brings it back. Remembered per person |
 | Undo | Archive, delete and move wait 4 seconds; press **Undo** on the toast |
 
@@ -183,7 +183,7 @@ Built-in plugins:
 | `keyboard-shortcuts` | Gmail/vim-style shortcuts, `?` for help |
 | `mail-wrapped` | Your year in mail: stats, top senders, heatmap |
 | `dav` | Calendars and contacts over CalDAV/CardDAV: several accounts and calendars, invitations, contacts in address suggestions |
-| `pdf-preview` | Opens PDF attachments in a preview inside Halcyon, using the browser's own PDF viewer |
+| `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures and text files |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 

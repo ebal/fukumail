@@ -250,3 +250,120 @@ def test_idle_connection_closed():
     idler = _idler([b"+ idling\r\n", b""])
     with pytest.raises(EOFError):
         idler.wait(60)
+
+
+# --- searching a fully cached folder locally -------------------------------------------
+
+class TextConn(FakeConn):
+    """Records SEARCH criteria; 'text' matches are the UIDs in `body_hits`."""
+
+    def __init__(self, server, body_hits=()):
+        super().__init__(server)
+        self.body_hits = set(body_hits)
+        self.criteria = []
+
+    def uid(self, cmd, *args):
+        if cmd != "SEARCH":
+            return super().uid(cmd, *args)
+        self.s.calls.append("SEARCH")
+        crit = [a for a in args if a not in ("CHARSET", "UTF-8")]
+        self.criteria.append(crit)
+        if crit == ["ALL"]:
+            return "OK", [" ".join(str(u) for u in sorted(self.s.msgs)).encode()]
+        if crit[:1] == ["UID"]:
+            within = {int(u) for u in crit[1].split(",")}
+            return "OK", [" ".join(str(u) for u in sorted(within & self.body_hits)).encode()]
+        return "OK", [" ".join(str(u) for u in sorted(self.body_hits)).encode()]
+
+
+def _cached(backend, n=6, body_hits=()):
+    srv = FakeServer()
+    for _ in range(n):
+        srv.add()
+    be = backend(srv)
+    be.slot.conn = TextConn(srv, body_hits)
+    be.sync_folder("INBOX")
+    srv.calls.clear()
+    be.slot.conn.criteria.clear()
+    return srv, be
+
+
+def _index(missing):
+    """A stand-in body index: matches nothing itself, reports which UIDs it hasn't read."""
+    def fulltext(fts):
+        return []
+    fulltext.missing = lambda account_id, folder, limit: list(missing)[:limit]
+    return fulltext
+
+
+def test_header_search_in_cached_folder_never_asks_the_server(backend):
+    srv, be = _cached(backend)
+    res = be.list("INBOX", 0, 50, 'subject:"Message 3"')
+    assert [i["uid"] for i in res["items"]] == [3] and res["total"] == 1
+    assert "SEARCH" not in srv.calls
+
+
+def test_flag_and_attachment_terms_are_local_too(backend):
+    srv, be = _cached(backend)
+    db.run("UPDATE messages SET flags='\\Seen' WHERE uid IN (1, 2)")
+    res = be.list("INBOX", 0, 50, "is:unread")
+    assert [i["uid"] for i in res["items"]] == [6, 5, 4, 3]
+    assert "SEARCH" not in srv.calls
+
+
+def test_word_search_with_a_complete_index_is_local(backend):
+    srv, be = _cached(backend)
+    res = be.list("INBOX", 0, 50, "Message", fulltext=_index([]))
+    assert res["total"] == 6 and [i["uid"] for i in res["items"]][:2] == [6, 5]
+    assert "SEARCH" not in srv.calls
+
+
+def test_unindexed_new_mail_is_searched_on_the_server_by_uid(backend):
+    srv, be = _cached(backend, body_hits={6})
+    res = be.list("INBOX", 0, 50, "zanzibar", fulltext=_index([6, 5]))
+    assert [i["uid"] for i in res["items"]] == [6]
+    assert be.slot.conn.criteria == [["UID", "6,5", "TEXT", '"zanzibar"']]
+
+
+def test_word_search_without_an_index_uses_the_server(backend):
+    srv, be = _cached(backend, body_hits={2})
+    res = be.list("INBOX", 0, 50, "zanzibar")
+    assert [i["uid"] for i in res["items"]] == [2]
+    assert ["ALL"] in be.slot.conn.criteria
+
+
+def test_too_much_unindexed_mail_uses_the_server(backend):
+    srv, be = _cached(backend, body_hits={4})
+    many = list(range(1000, 1000 + imap.LOCAL_SEARCH_MAX_UNINDEXED + 1))
+    res = be.list("INBOX", 0, 50, "zanzibar", fulltext=_index(many))
+    assert [i["uid"] for i in res["items"]] == [4]
+    assert ["ALL"] in be.slot.conn.criteria
+
+
+def test_local_search_pages(backend):
+    srv, be = _cached(backend, n=8)
+    res = be.list("INBOX", 2, 3, "Message", fulltext=_index([]))
+    assert res["total"] == 8 and [i["uid"] for i in res["items"]] == [6, 5, 4]
+
+
+def test_local_word_search_is_marked_and_deep_asks_the_server(backend):
+    srv, be = _cached(backend, body_hits={2})
+    res = be.list("INBOX", 0, 50, "zanzibar", fulltext=_index([]))
+    assert res["local"] is True and res["total"] == 0 and "SEARCH" not in srv.calls
+    res = be.list("INBOX", 0, 50, "zanzibar", fulltext=_index([]), deep=True)
+    assert [i["uid"] for i in res["items"]] == [2] and "local" not in res
+    assert "SEARCH" in srv.calls
+
+
+def test_header_search_is_not_marked_local(backend):
+    srv, be = _cached(backend)
+    assert be.list("INBOX", 0, 50, "is:unread")["local"] is False
+
+
+def test_search_right_after_a_sync_skips_the_server_check(backend):
+    srv, be = _cached(backend)
+    be.list("INBOX", 0, 50, "subject:Message")
+    assert srv.calls == []                     # synced moments ago: no SELECT either
+    db.run("UPDATE folder_state SET synced_at=0")
+    be.list("INBOX", 0, 50, "subject:Message")
+    assert srv.calls == ["SELECT"]

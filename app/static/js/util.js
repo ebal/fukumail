@@ -40,12 +40,43 @@ const lang = (() => {
   }
   return 'en';
 })();
-const fmtTime = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' });
 const fmtDay = new Intl.DateTimeFormat(lang, { weekday: 'short' });
 const fmtMonth = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' });
 const fmtYear = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' });
-const fmtLong = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const rel = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+
+/* Time format, a per-person preference: 'auto' (the browser's language), '24' (14:30) or
+   '12' (2:30 PM). Every time Halcyon shows goes through these. */
+let clock = 'auto';
+let fmtTime;
+let fmtLong;
+export const getClock = () => clock;
+export function clockOptions() {
+  return clock === '24' ? { hourCycle: 'h23' } : clock === '12' ? { hour12: true } : {};
+}
+function buildTimeFormats() {
+  const hm = { hour: clock === '24' ? '2-digit' : 'numeric', minute: '2-digit', ...clockOptions() };
+  fmtTime = new Intl.DateTimeFormat(lang, hm);
+  fmtLong = new Intl.DateTimeFormat(lang, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', ...hm });
+}
+buildTimeFormats();
+/** Set the time format; returns true when it changed. */
+export function setClock(mode) {
+  const next = ['24', '12'].includes(String(mode)) ? String(mode) : 'auto';
+  if (next === clock) return false;
+  clock = next;
+  buildTimeFormats();
+  return true;
+}
+/** A time of day in the chosen format (14:30 / 2:30 PM). `hourOnly`: 14:00 / 2 PM. */
+export function timeOf(date, { hourOnly = false } = {}) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (hourOnly) {
+    if (clock === '24') return `${String(d.getHours()).padStart(2, '0')}:00`;
+    return new Intl.DateTimeFormat(lang, { hour: 'numeric', ...clockOptions() }).format(d);
+  }
+  return fmtTime.format(d);
+}
 
 export function shortDate(epoch) {
   if (!epoch) return '';

@@ -264,7 +264,7 @@ def _retarget_folder_prefs(user, account_id, old, new, delim):
 
 
 @mail_errors
-def list_messages(user, account_id, folder, offset=0, limit=50, q=""):
+def list_messages(user, account_id, folder, offset=0, limit=50, q="", deep=False):
     limit = max(1, min(int(limit), 200))
     offset = max(0, int(offset))
     if folder == UNIFIED or folder.startswith(UNIFIED_PREFIX):
@@ -276,7 +276,7 @@ def list_messages(user, account_id, folder, offset=0, limit=50, q=""):
         extra = f" tag:{_tag_name(user, folder[len(TAG_PREFIX):])}"
         return _search_everywhere(user, (q or "") + extra, offset, limit)
     acc, be = _backend(user, account_id)
-    result = be.list(folder, offset, limit, q or "", fulltext=_fulltext(user))
+    result = be.list(folder, offset, limit, q or "", fulltext=_fulltext(user), deep=bool(deep))
     if acc.protocol == "imap" and not q and not imap.folder_complete(acc.id, folder):
         sync.manager.nudge(acc, folder)   # cache the whole folder, so next time it opens from the cache
     _with_tags(user, result["items"])
@@ -329,6 +329,15 @@ def _fulltext(user):
             if res:
                 out.append(res)
         return out
+
+    def missing(account_id, folder, limit):
+        """UIDs of the folder the body index hasn't read yet (at most `limit`), or None when
+        no plugin can tell; then folder searches for words go to the mail server."""
+        for _, ans in plugins.call("fulltext_missing", Context(user, None), account_id, folder, limit):
+            if ans is not None:
+                return list(ans)
+        return None
+    run.missing = missing
     return run
 
 

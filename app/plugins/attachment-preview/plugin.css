@@ -1,0 +1,32 @@
+/* Attachment preview: a large panel over the app. Theme tokens only. */
+.attachment.prv-chip { position: relative; }
+.prv-eye { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; margin-left: .2rem; border-radius: 8px; color: var(--accent-strong); background: var(--accent-soft); flex: none; }
+.prv-eye .i { width: .9rem; height: .9rem; }
+/* No fade-in: Chromium doesn't paint its PDF viewer in a frame that loads while invisible. */
+.prv { position: fixed; inset: 0; z-index: 120; background: var(--scrim); display: grid; place-items: center; padding: 1.5rem; }
+.prv-panel { width: min(70rem, 100%); height: 100%; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-l); box-shadow: var(--shadow-2); overflow: hidden; }
+.prv-bar { display: flex; align-items: center; gap: .3rem; padding: .55rem .7rem .55rem 1rem; border-bottom: 1px solid var(--border); }
+.prv-icon { display: inline-flex; color: var(--accent); }
+.prv-icon.k-pdf { color: var(--danger); }
+.prv-name { flex: 1; min-width: 0; display: grid; line-height: 1.25; margin-left: .35rem; }
+.prv-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: .92rem; }
+.prv-name .faint { font-size: .76rem; }
+.prv-fwd .i { transform: rotate(180deg); }
+.prv-body { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-2); overflow: auto; }
+.prv-body > .spinner { margin: auto; }
+.prv-frame { flex: 1; width: 100%; border: 0; }
+.prv-img { flex: 1; display: grid; place-items: center; padding: 1rem; min-height: 100%; }
+.prv-img img { max-width: 100%; max-height: calc(100dvh - 9rem); object-fit: contain; border-radius: var(--radius); box-shadow: var(--shadow-1); cursor: zoom-in; background: repeating-conic-gradient(var(--surface) 0 25%, var(--surface-2) 0 50%) 0 0 / 16px 16px; }
+.prv-img img.full { max-width: none; max-height: none; cursor: zoom-out; }
+.prv-text { margin: 0; padding: 1.2rem 1.4rem; font: .85rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); white-space: pre-wrap; word-break: break-word; background: var(--surface); flex: 1; }
+.prv-body.pages { align-items: center; gap: .8rem; padding: 1rem; }
+.prv-page { width: 100%; max-width: 60rem; height: auto; min-height: 12rem; border-radius: 4px; box-shadow: var(--shadow-1); }
+.prv-cut { text-align: center; padding: .6rem 1rem 1rem; font-size: .82rem; }
+.prv-none { margin: auto; display: grid; justify-items: center; gap: .4rem; text-align: center; padding: 2rem; color: var(--text-2); }
+.prv-none > .i { width: 2.6rem; height: 2.6rem; color: var(--accent); }
+.prv-none p { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin: .3rem 0; }
+@media (max-width: 760px) {
+  .prv { padding: 0; }
+  .prv-panel { border-radius: 0; }
+  .prv-bar .prv-name .faint { display: none; }
+}

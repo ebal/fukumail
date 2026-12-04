@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-03
+
+### Added
+
+- One time format for all of Halcyon: Settings → Appearance → **Time format** (Automatic, 24-hour or AM/PM), saved per person (`time_format` preference). The message list, message dates, reply and forward headers, the calendar, Mail Wrapped and the search index status all follow it, and they redraw as soon as it changes. The calendar's own choice from 0.12.0 now sets this one and is carried over once.
+- Previews for pictures (PNG, JPEG, GIF, WebP) and text files next to PDFs. Arrows and `←`/`→` move through all previewable attachments of a message; click a picture to see it at its actual size. Text is shown as text (escaped), never as HTML, and SVG is never previewed.
+- PDFs on browsers without a PDF viewer (such as Chrome on Android): the pages are drawn on the server with poppler's `pdftoppm` and load as you scroll (up to 200 pages, kept in a small cache). Admins can switch this off (`render_pdf`). The Docker image now includes `poppler-utils`.
+- `app.util.timeOf`, `app.util.clockOptions`, `app.util.clock` and a `clock` event for plugins.
+
+### Changed
+
+- The `pdf-preview` plugin is now `attachment-preview` (routes under `/api/plugins/attachment-preview/`). Every file is recognised by its bytes, not its name or claimed type.
+
+### Fixed
+
+- "Database is locked" errors came from the search index's cleanup: one `DELETE` held the database for 50 seconds (found by the slow-write log added in 0.13.0). It now finds stale rows with a read and removes them in batches of 100, so the lock is only held for a moment at a time.
+
+## [0.13.1] - 2026-12-03
+
+### Fixed
+
+- Searching inside a folder was slow (4–5 seconds in a 9,000-message Inbox) because every search went to the mail server, even for folders Halcyon has fully cached. Searches in a cached folder now run on the local cache and body index, and only mail the index hasn't read yet (up to 500 new messages) is searched on the server, by UID. Searches by sender, subject, date, size, flags, attachments and tags never ask the server.
+- Halcyon's index covers headers, the message text and attachment names; the mail server also looks inside attachments and every part of a message. A word search answered from the index says so under the results, with **Search the mail server too** to run it there (also `deep=1` on `GET /api/messages`).
+- A search typed within 30 seconds of the folder's last sync doesn't wait for another check with the server.
+- The search box showed two clear buttons in Chromium-based browsers.
+- While typing, search waits for 2 characters (or an operator such as `is:unread`), instead of searching for a single letter; Enter still searches anything.
+
+### Added
+
+- A `fulltext_missing` plugin hook, so a body index can say which messages it hasn't read yet. The local search index plugin answers it.
+
 ## [0.13.0] - 2026-12-03
 
 ### Added

@@ -9,6 +9,18 @@ msgs = []
 
 
 
+def tiny_png(w=40, h=24):
+    """A small valid PNG: a lavender block (for the picture preview)."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes((180, 160, 230)) * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 def tiny_pdf(pages):
     """A small valid PDF with one line of text per page (for the PDF preview)."""
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
@@ -45,6 +57,8 @@ def mk(frm, subj, body, **kw):
         m.add_alternative(kw['html'], subtype='html')
     if kw.get('attach'):
         m.add_attachment(tiny_pdf(['Quarterly report', 'Page two: the numbers']), maintype='application', subtype='pdf', filename='quarterly-report.pdf')
+        m.add_attachment(tiny_png(), maintype='image', subtype='png', filename='chart.png')
+        m.add_attachment('Totals\nQ1 12\nQ2 15\n<b>not bold</b>\n'.encode(), maintype='text', subtype='plain', filename='notes.txt')
     msgs.append(m)
     return mid
 

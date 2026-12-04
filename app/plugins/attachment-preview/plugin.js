@@ -1,0 +1,143 @@
+// Attachment preview: a click on a PDF, picture or text attachment opens it in a large
+// preview. PDFs use the browser's own viewer, or pages drawn on the server where the
+// browser has none (Android). Arrows (or ← →) move between the attachments of a message.
+Halcyon.plugin('attachment-preview', (app) => {
+  const { esc, icon, qs, api } = app;
+  const { fileSize } = app.util;
+  const P = '/api/plugins/attachment-preview';
+  const pdfViewer = navigator.pdfViewerEnabled !== false;     // false on Android Chrome and some others
+  const ext = (a) => ((a.filename || '').split('.').pop() || '').toLowerCase();
+  const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+  const TEXT_EXT = ['txt', 'log', 'csv', 'tsv', 'md', 'json', 'xml', 'yaml', 'yml', 'ini', 'conf', 'cfg', 'diff', 'patch', 'sh', 'py', 'js', 'css', 'sql'];
+  const kindOf = (a) => {
+    if (a.inline) return null;
+    const t = (a.content_type || '').toLowerCase();
+    if (t === 'application/pdf' || ext(a) === 'pdf') return 'pdf';
+    if (IMAGE_TYPES.includes(t) || IMAGE_EXT.includes(ext(a))) return 'image';
+    if (t === 'text/plain' || t === 'text/csv' || t === 'text/markdown' || t === 'application/json' || TEXT_EXT.includes(ext(a))) return 'text';
+    return null;
+  };
+  let box = null;
+
+  const where = (msg, a) => ({ account: msg.account, folder: msg.folder, uid: msg.uid, part: a.part });
+  const url = (path, msg, a, extra = {}) => `${P}/${path}?${qs({ ...where(msg, a), ...extra })}`;
+  const downloadUrl = (msg, a) => `/api/attachment?${qs(where(msg, a))}`;
+
+  app.on('message', ({ msg, el }) => {
+    const files = (msg.attachments || []).filter((a) => kindOf(a));
+    if (!files.length || !el) return;
+    for (const chip of el.querySelectorAll('.attachment')) {
+      const part = Number(new URL(chip.href, location.href).searchParams.get('part'));
+      const i = files.findIndex((a) => a.part === part);
+      if (i < 0) continue;
+      chip.classList.add('prv-chip');
+      chip.dataset.tip = 'Preview';
+      chip.insertAdjacentHTML('beforeend', `<span class="prv-eye" aria-hidden="true">${icon('eye')}</span>`);
+      chip.addEventListener('click', (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;   // keep "open in new tab" etc.
+        e.preventDefault();
+        open(msg, files, i);
+      });
+    }
+  });
+
+  function open(msg, files, i) {
+    close();
+    const a = files[i];
+    const kind = kindOf(a);
+    const many = files.length > 1;
+    const openUrl = kind === 'pdf' ? url('file', msg, a) : kind === 'image' ? url('image', msg, a) : downloadUrl(msg, a) + '&inline=1';
+    box = document.createElement('div');
+    box.className = 'prv';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', `Preview of ${a.filename}`);
+    box.innerHTML = `<div class="prv-panel">
+      <header class="prv-bar">
+        <span class="prv-icon k-${kind}">${icon(kind === 'image' ? 'image' : 'file')}</span>
+        <span class="prv-name"><b>${esc(a.filename)}</b><span class="faint">${fileSize(a.size)}${many ? ` · ${i + 1} of ${files.length}` : ''}</span></span>
+        ${many ? `<button class="icon-btn" data-prv="prev" data-tip="Previous (←)" aria-label="Previous attachment" ${i === 0 ? 'disabled' : ''}>${icon('back')}</button>
+          <button class="icon-btn prv-fwd" data-prv="next" data-tip="Next (→)" aria-label="Next attachment" ${i === files.length - 1 ? 'disabled' : ''}>${icon('back')}</button>` : ''}
+        <a class="icon-btn" href="${esc(openUrl)}" target="_blank" rel="noopener" data-tip="Open in a new tab" aria-label="Open in a new tab">${icon('external')}</a>
+        <a class="icon-btn" href="${esc(downloadUrl(msg, a))}" download="${esc(a.filename)}" data-tip="Download" aria-label="Download">${icon('download')}</a>
+        <button class="icon-btn" data-prv="close" data-tip="Close (Esc)" aria-label="Close">${icon('x')}</button>
+      </header>
+      <div class="prv-body k-${kind}"><div class="spinner"></div></div>
+    </div>`;
+    document.body.append(box);
+    const body = box.querySelector('.prv-body');
+    const mine = box;
+    show(kind, msg, a, body, () => box === mine);
+
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-prv]');
+      if (e.target === box || b?.dataset.prv === 'close') return close();
+      if (b?.dataset.prv === 'prev' && i > 0) open(msg, files, i - 1);
+      if (b?.dataset.prv === 'next' && i < files.length - 1) open(msg, files, i + 1);
+      const img = e.target.closest('.prv-img img');
+      if (img) img.classList.toggle('full');           // click a picture: actual size / fit
+    });
+    box._keys = (e) => {
+      if (!box) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft' && many && i > 0) open(msg, files, i - 1);
+      else if (e.key === 'ArrowRight' && many && i < files.length - 1) open(msg, files, i + 1);
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    // While the preview is open, keys belong to it, not to the mail shortcuts underneath.
+    box._block = (e) => { if (box && !['Escape', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) e.stopImmediatePropagation(); };
+    addEventListener('keydown', box._keys, true);
+    addEventListener('keydown', box._block, true);
+    box.querySelector('[data-prv="close"]').focus();
+  }
+
+  const fallback = (msg, a, text) => `<div class="prv-none">${icon('file')}<p>${esc(text)}</p>
+    <p><a class="btn btn-primary" href="${esc(downloadUrl(msg, a))}" download="${esc(a.filename)}">${icon('download')}Download</a></p></div>`;
+
+  async function show(kind, msg, a, body, current) {
+    if (kind === 'image') {
+      body.innerHTML = `<div class="prv-img"><img alt="${esc(a.filename)}" src="${esc(url('image', msg, a))}"></div>`;
+      body.querySelector('img').onerror = () => { body.innerHTML = fallback(msg, a, "This picture can't be shown here."); };
+      return;
+    }
+    if (kind === 'text') {
+      try {
+        const res = await api(url('text', msg, a));
+        if (!current()) return;
+        body.innerHTML = `<pre class="prv-text">${esc(res.text)}</pre>${res.truncated ? '<p class="prv-cut faint">The file is longer: download it to see the rest.</p>' : ''}`;
+      } catch (err) {
+        if (current()) body.innerHTML = fallback(msg, a, err.message);
+      }
+      return;
+    }
+    if (pdfViewer) {
+      body.innerHTML = `<iframe class="prv-frame" title="${esc(a.filename)}" src="${esc(url('file', msg, a))}"></iframe>`;
+      return;
+    }
+    // No PDF viewer in this browser: pages drawn on the server, loaded as you scroll.
+    try {
+      const info = await api(url('pdf-info', msg, a));
+      if (!current()) return;
+      if (!info.render) { body.innerHTML = fallback(msg, a, "This browser can't show PDFs inside the page."); return; }
+      const width = Math.min(1800, Math.round((body.clientWidth || 800) * (devicePixelRatio || 1)));
+      body.classList.add('pages');
+      body.innerHTML = [...Array(info.shown)].map((_, n) => `<img class="prv-page" loading="lazy" alt="Page ${n + 1}"
+          src="${esc(url('pdf-page', msg, a, { page: n + 1, width }))}">`).join('')
+        + (info.pages > info.shown ? `<p class="prv-cut faint">Showing ${info.shown} of ${info.pages} pages. Download the PDF to read the rest.</p>` : '');
+    } catch (err) {
+      if (current()) body.innerHTML = fallback(msg, a, err.message);
+    }
+  }
+
+  function close() {
+    if (!box) return;
+    removeEventListener('keydown', box._keys, true);
+    removeEventListener('keydown', box._block, true);
+    box.remove();
+    box = null;
+  }
+  app.on('folder', close);
+});

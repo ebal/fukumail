@@ -3,6 +3,7 @@ import { icon, injectSprite, ROLE_ICONS } from './icons.js';
 import { store } from './store.js';
 import {
   $, $$, esc, debounce, avatar, displayName, shortDate, longDate, fileSize, textToHtml, toast, menu,
+  setClock, getClock, clockOptions, timeOf,
   closeMenu, hashIndex, installTooltips,
 } from './util.js';
 import { Composer } from './compose.js';
@@ -93,6 +94,12 @@ function applyPrefs() {
   const dark = themeMode() === 'dark';
   $('#theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');
   applyRail();
+  // The time format changed: redraw what shows times (the list, the open message).
+  if (setClock(p.time_format) && S.list) {
+    if (!S.cur.view && S.list.items?.length) renderList();
+    if (S.open?.msg) for (const w of document.querySelectorAll('.msg-meta .when')) w.textContent = longDate(S.open.msg.date);
+    emit('clock', getClock());
+  }
   resizeFrame();
 }
 
@@ -374,11 +381,14 @@ async function loadList({ append = false, silent = false } = {}) {
   const q = buildQuery();
   const everywhere = S.filters.has('everywhere') && q;
   const folder = everywhere ? '__all__' : S.cur.folder;
+  // "Search the mail server too" holds for this folder and query only.
+  const deep = !!q && S.list.deepFor === `${S.cur.account}|${folder}|${q}`;
   if (!append && !silent) renderSkeleton();
   S.list.loading = true;
   try {
-    const res = await api('/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q }));
+    const res = await api('/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q, deep: deep ? 1 : undefined }));
     if (token !== S.list.token) return;
+    S.list.searched = !q ? '' : deep ? 'server' : res.local ? 'index' : '';
     const gone = pendingKeys();
     const fresh = gone.size ? res.items.filter((i) => !gone.has(keyOf(i))) : res.items;
     S.list.raw = append ? S.list.raw.concat(fresh) : fresh;
@@ -451,6 +461,17 @@ function rowActionsHtml(i) {
   }).join('')}</div>`;
 }
 
+// Under a search answered from Halcyon's index: offer the (slower) server search, which
+// also looks inside attachments and every part of a message.
+function searchNote() {
+  if (S.list.searched === 'index') {
+    return `<li class="list-note">Searched Halcyon's index of this folder.
+      <button class="linkish" data-act="deep">Search the mail server too</button><span class="faint"> · slower, also looks inside attachments</span></li>`;
+  }
+  if (S.list.searched === 'server') return '<li class="list-note faint">Searched on the mail server.</li>';
+  return '';
+}
+
 function renderList() {
   el.list.classList.remove('skeleton');
   const items = S.list.items;
@@ -462,13 +483,14 @@ function renderList() {
     el.list.innerHTML = `<li class="list-empty">
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="var(--p1-bg)"/><circle cx="84" cy="40" r="14" fill="var(--p4-bg)"/>
       <path d="M38 64c6 8 14 12 22 12s16-4 22-12" stroke="var(--p1-fg)" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
-      <div>${esc(S.list.error || (searching ? 'No messages match.' : 'All clear. Nothing here.'))}</div></li>`;
+      <div>${esc(S.list.error || (searching ? 'No messages match.' : 'All clear. Nothing here.'))}</div></li>${searchNote()}`;
     S.list.error = null;
     renderBulk();
     return;
   }
   let html = items.map(rowHtml).join('');
   if (items.length < S.list.total) html += `<li class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></li>`;
+  html += searchNote();
   el.list.innerHTML = html;
   renderBulk();
 }
@@ -1454,6 +1476,11 @@ function bind() {
   // list
   el.list.addEventListener('click', (e) => {
     if (e.target.closest('[data-act="more"]')) return loadList({ append: true });
+    if (e.target.closest('[data-act="deep"]')) {
+      const q = buildQuery();
+      S.list.deepFor = `${S.cur.account}|${S.filters.has('everywhere') && q ? '__all__' : S.cur.folder}|${q}`;
+      return loadList();
+    }
     const li = e.target.closest('.msg');
     if (!li || !li.dataset.key) return;
     const key = li.dataset.key;
@@ -1504,7 +1531,15 @@ function bind() {
   });
 
   // search & filters
-  const runSearch = debounce(() => { S.list.q = el.search.value; $('#search-clear').hidden = !el.search.value; loadList(); }, 350);
+  // While typing, wait for 2 characters (or an operator such as is:unread); Enter searches anything.
+  const runSearch = debounce(() => {
+    const v = el.search.value;
+    $('#search-clear').hidden = !v;
+    if (v.trim() && v.trim().length < 2 && !v.includes(':')) return;
+    if (v === S.list.q) return;
+    S.list.q = v;
+    loadList();
+  }, 350);
   el.search.addEventListener('input', runSearch);
   $('#search-form').onsubmit = (e) => { e.preventDefault(); S.list.q = el.search.value; loadList(); };
   $('#search-clear').onclick = () => { el.search.value = ''; S.list.q = ''; $('#search-clear').hidden = true; loadList(); el.search.focus(); };
@@ -1612,7 +1647,7 @@ const appApi = {
     }
     return true;
   },
-  util: { textToHtml, displayName, shortDate, longDate, avatar, fileSize, debounce, hashIndex },
+  util: { textToHtml, displayName, shortDate, longDate, avatar, fileSize, debounce, hashIndex, timeOf, clockOptions, clock: getClock },
   renderList, loadList, expand, moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
   tagMenu: (a) => tagMenu(a || $('[data-act="tag"]') || el.list),
   toggleRead: () => setFlag('\\Seen'), toggleFlag: () => setFlag('\\Flagged'), setFlag, tagItems,

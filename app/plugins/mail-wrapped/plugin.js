@@ -5,7 +5,7 @@ Halcyon.plugin('mail-wrapped', (app) => {
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const n = (x) => Number(x || 0).toLocaleString();
   const monthName = (ym) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(undefined, { month: 'short' });
-  const hourName = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+  const hourName = (h) => app.util.timeOf(new Date(2000, 0, 1, h), { hourOnly: true });
   const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
   let period = '12m';
 

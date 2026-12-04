@@ -59,6 +59,7 @@ function render(app, tab, body) {
       <h4>Text</h4>
       ${setting('Text size', 'Also: the + and − buttons above a message', `<div class="row" style="min-width:14rem"><span class="faint">A</span><input type="range" min="0.85" max="1.6" step="0.05" value="${p.font_scale || 1}" data-pref="font_scale" class="grow" aria-label="Text size"><span style="font-size:1.3rem">A</span></div>`)}
       ${setting('Message list', 'Compact hides previews and fits more on screen', seg('density', p.density || 'comfortable', [['comfortable', 'Comfortable'], ['compact', 'Compact']]))}
+      ${setting('Time format', 'Everywhere: the message list, messages, the calendar. Automatic follows your browser\'s language', seg('time_format', ['24', '12'].includes(p.time_format) ? p.time_format : 'auto', [['auto', 'Automatic'], ['24', '24-hour'], ['12', 'AM/PM']]))}
       <p class="hint" style="margin-top:1.4rem">Make your own theme: copy <code>static/themes/light.css</code> into <code>data/themes/</code>, change the colours, and it appears here.</p>`;
   } else if (tab === 'reading') {
     html += `<h3>Reading</h3>

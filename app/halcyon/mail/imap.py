@@ -175,6 +175,13 @@ def _int(value):
         return None
 
 
+# Searching a cached folder locally: terms that look inside the message text, and how many
+# messages the body index may not have read yet before the server does the whole search.
+TEXT_KEYS = {"word", "body", "text"}
+LOCAL_SEARCH_MAX_UNINDEXED = 500
+SEARCH_FRESH_SECONDS = 30      # a folder synced this recently isn't checked again before a search
+
+
 def _uidset(uids):
     return ",".join(str(int(u)) for u in uids)
 
@@ -501,13 +508,22 @@ class ImapBackend:
             raise MailError("Search failed")
         return uids
 
-    def list(self, folder, offset=0, limit=50, q="", fulltext=None):
+    def list(self, folder, offset=0, limit=50, q="", fulltext=None, deep=False):
+        """A page of a folder, newest first. With a query, a fully cached folder is searched
+        locally; `deep` makes the mail server do the search (it also looks inside every part)."""
         tree = query.parse(q)
-        if tree is None and folder_complete(self.account.id, folder):
-            # The whole folder is in the cache: catch up on what changed, then page locally.
+        if folder_complete(self.account.id, folder) and not (deep and tree is not None):
+            # The whole folder is in the cache: catch up on what changed, then answer locally.
+            # A search right after a sync (typing a query) skips the round trip to the server.
             try:
-                self.sync_folder(folder)
-                return cache.page(self.account.id, folder, offset, limit)
+                fresh = tree is not None and time.time() - (state(self.account.id, folder).get("synced_at") or 0) < SEARCH_FRESH_SECONDS
+                if not fresh:
+                    self.sync_folder(folder)
+                if tree is None:
+                    return cache.page(self.account.id, folder, offset, limit)
+                found = self._local_search(folder, tree, fulltext, offset, limit)
+                if found is not None:
+                    return found
             except MailError:
                 raise
             except Exception:  # noqa: BLE001 - fall back to the slow path below
@@ -541,6 +557,41 @@ class ImapBackend:
             return {"total": len(uids), "items": items}
 
         return self.run(work)
+
+    def _local_search(self, folder, tree, fulltext, offset, limit):
+        """Search a fully cached folder without asking the server (milliseconds instead of
+        seconds). Headers, flags, sizes, dates and tags are all in the cache. Words in the
+        message text need a body index (fulltext): messages it hasn't read yet (new mail)
+        are searched on the server, by UID, when there are few of them. Returns None when
+        the server has to do the whole search."""
+        aid = self.account.id
+        texty = any(t.key in TEXT_KEYS for t in query.terms(tree))
+        unindexed = []
+        if texty:
+            missing = getattr(fulltext, "missing", None)
+            unindexed = missing(aid, folder, LOCAL_SEARCH_MAX_UNINDEXED + 1) if missing else None
+            if unindexed is None or len(unindexed) > LOCAL_SEARCH_MAX_UNINDEXED:
+                return None
+        from .. import db
+
+        where, params = query.sql_where(tree, user_id=self.account.user_id, fulltext=fulltext)
+        hits = {r["uid"]: r["date"] for r in db.q(
+            f"SELECT m.uid, m.date FROM messages m WHERE m.account_id=? AND m.folder=? AND {where}",
+            (aid, folder, *params))}
+        if unindexed and query.server_ok(tree):
+            def work(conn):
+                self._select(conn, folder)
+                return self._search(conn, ["UID", _uidset(unindexed), *query.imap_criteria(tree)]) or []
+            extra = [u for u in self.run(work) if u not in hits]
+            if extra:
+                rows = cache.get(aid, folder, extra)
+                hits.update({u: rows[u]["date"] for u in extra if u in rows})
+        # newest UID first, like cache.page and the server path
+        uids = sorted(hits, reverse=True)
+        page = uids[offset:offset + limit]
+        rows = cache.get(aid, folder, page)
+        # `local`: words were looked up in Halcyon's index; the page can offer a server search.
+        return {"total": len(uids), "items": [cache.row_to_item(rows[u], aid) for u in page if u in rows], "local": texty}
 
     def _refresh(self, conn, folder, uids):
         if not uids:
