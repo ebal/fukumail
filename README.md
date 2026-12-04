@@ -42,7 +42,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 ### Steps
 
 ```bash
-cd webmail
+cd fukumail
 cp .env.example .env
 ```
 

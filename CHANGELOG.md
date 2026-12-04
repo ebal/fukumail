@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The repository is now `fukumail` (Gitea and GitHub), and the Docker Compose project is `fukumail` instead of `webmail`, so its network is `fukumail_default`. A reverse proxy that joins the old `webmail_default` network must join the new one. The feed reader's User-Agent links to the new repository.
+
 ## [0.15.0] - 2026-12-04
 
 ### Added

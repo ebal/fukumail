@@ -1,4 +1,4 @@
-name: webmail
+name: fukumail
 
 # Halcyon: a calm, self-hosted webmail.
 #   1. cp .env.example .env   and set APP_SECRET and ADMIN_PASSWORD

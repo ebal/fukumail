@@ -27,7 +27,7 @@ import feedparser
 MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT = 20
 REDIRECTS = 5
-USER_AGENT = "Halcyon-Feeds/1.0 (+https://github.com/ebal/webmail)"
+USER_AGENT = "Halcyon-Feeds/1.0 (+https://github.com/ebal/fukumail)"
 FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/feed+json",
               "application/xml", "text/xml")
 
