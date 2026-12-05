@@ -231,3 +231,8 @@ dialog[open] { animation: rise 220ms var(--ease) both; }
 .blobs span:nth-child(1) { width: 46vmax; height: 46vmax; background: var(--blob-1); top: -18vmax; left: -12vmax; }
 .blobs span:nth-child(2) { width: 38vmax; height: 38vmax; background: var(--blob-2); bottom: -16vmax; right: -10vmax; }
 .blobs span:nth-child(3) { width: 26vmax; height: 26vmax; background: var(--blob-3); bottom: 8vmax; left: 18vmax; }
+
+/* iOS zooms into any field with text under 16px when you tap it, and doesn't zoom back */
+@media (pointer: coarse), (max-width: 760px) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable="true"] { font-size: max(16px, 1rem) !important; }
+}

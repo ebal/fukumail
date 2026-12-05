@@ -51,7 +51,7 @@ Halcyon.plugin('push', (app) => {
       return;
     }
     if (!supported()) {
-      box.innerHTML = `<div class="banner">${icon('info')}<span class="text">This browser can't show notifications from websites. On an iPhone or iPad, add Halcyon to the Home Screen first.</span></div>`;
+      box.innerHTML = `<div class="banner">${icon('info')}<span class="text">This browser can't show notifications from websites. On an iPhone or iPad, tap Share, then Add to Home Screen, and open Halcyon from its new icon: notifications work there.</span></div>`;
       return;
     }
     const [sub, list] = await Promise.all([current(), api(`${P}/subscriptions`).catch(() => ({ subscriptions: [] }))]);

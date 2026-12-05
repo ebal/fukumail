@@ -436,7 +436,10 @@ async function loadTokens(body) {
   } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
 }
 
-export function openSettings(app, tab = 'appearance') {
+export function openSettings(app, tab) {
+  // Phones: start at the list of sections, like the iPhone's Settings app, unless asked for one.
+  const atList = !tab && matchMedia('(max-width: 760px)').matches;
+  tab = tab || 'appearance';
   let dlg = $('#settings');
   if (!dlg) {
     dlg = document.createElement('dialog');
@@ -445,9 +448,10 @@ export function openSettings(app, tab = 'appearance') {
     document.body.append(dlg);
   }
   const tabs = [...TABS.slice(0, -2), ...app.settingsTabs, ...TABS.slice(-2)];
-  dlg.innerHTML = `<div class="settings-wrap"><nav class="settings-nav"><h2>Settings</h2>
-    ${tabs.map((t) => `<button class="nav-item" data-tab="${esc(t.id)}">${icon(t.icon || 'box')}<span class="label">${esc(t.label)}</span></button>`).join('')}
-    </nav><div class="settings-body"></div></div>`;
+  dlg.innerHTML = `<div class="settings-wrap"><nav class="settings-nav"><div class="settings-nav-head"><h2>Settings</h2><button class="icon-btn only-phone" data-close aria-label="Close">${icon('x')}</button></div>
+    ${tabs.map((t) => `<button class="nav-item" data-tab="${esc(t.id)}">${icon(t.icon || 'box')}<span class="label">${esc(t.label)}</span><span class="chev only-phone">${icon('back')}</span></button>`).join('')}
+    </nav><button class="settings-back only-phone" data-settings-back>${icon('back')}<span>Settings</span></button><div class="settings-body"></div></div>`;
+  dlg.classList.toggle('at-list', atList);
   const body = $('.settings-body', dlg);
   const show = (id) => {
     $$('[data-tab]', dlg).forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
@@ -458,8 +462,9 @@ export function openSettings(app, tab = 'appearance') {
   dlg.onclick = async (e) => {
     if (e.target === dlg) return dlg.close();
     if (await accountsClick(app, body, e)) return;
+    if (e.target.closest('[data-settings-back]')) return dlg.classList.add('at-list');
     const t = e.target.closest('[data-tab]');
-    if (t) return show(t.dataset.tab);
+    if (t) { dlg.classList.remove('at-list'); return show(t.dataset.tab); }
     if (e.target.closest('[data-close]')) return dlg.close();
     const theme = e.target.closest('[data-theme]');
     if (theme) {

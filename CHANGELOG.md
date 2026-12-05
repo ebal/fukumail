@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- iPhone home-screen icon (`apple-touch-icon.png`, also in the web app manifest) and app title.
+- A round **New message** button at the bottom of the list on phones; before, writing started from the folder drawer.
+- On phones, an open message is a step in the browser history: Safari's swipe from the edge, Android's back button, and a swipe right on the message go back to the list instead of leaving Halcyon.
+- Touch screens: swipe a message in the list right to archive it or left to delete it, with Undo. A short swipe springs back; Safari's edge swipe stays the browser's Back.
+- Touch screens: pull the message list down at the top to refresh it.
+
+### Changed
+
+- Phones: the message toolbar fits the screen (Back, Reply, Archive, Delete, Move) and a **More** menu holds the rest, plugin actions included. Before, about 20 buttons scrolled sideways.
+- Phones: Settings opens as a list of sections, like the iPhone's Settings app, with a back button in each section, instead of a strip of 17 tabs scrolling sideways.
+- Phones: room for the notch or Dynamic Island, the home bar and rounded corners (`env(safe-area-inset-*)`) in the list, the message, the drawer, compose, settings and notifications.
+- Phones: compose fits the part of the screen the keyboard leaves free, so **Send** stays visible while you type.
+- Touch screens: buttons are at least 44 points, as Apple recommends; filters, menu rows and the Cc/Bcc links are bigger too.
+- The browser's bar colour follows the theme, so it is no longer lavender in dark themes.
+- The Notifications tab tells iPhone users exactly how to add Halcyon to the Home Screen.
+
+### Fixed
+
+- iOS no longer zooms in when you tap a text field (they were 15px; iOS zooms under 16px) on the sign-in page, search, compose and settings.
+- Calendar, Contacts, Feeds, Later and Mail Wrapped had no way back to the folders on phones and tablets: a menu button now opens the folder drawer.
+- Tablets in portrait (761–1180px wide): the message list was squeezed to nothing and the reader took its place.
+
 ## [0.15.1] - 2026-12-04
 
 ### Changed

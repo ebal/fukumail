@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#b9a7f5">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="__APP_NAME__">
+  <meta name="mobile-web-app-capable" content="yes">
   <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
   <script src="/static/js/theme-boot.js?v=__VERSION__"></script>
   <link rel="stylesheet" href="/static/css/base.css?v=__VERSION__">
@@ -49,7 +52,9 @@
         </div>
       </header>
       <div class="bulk" id="bulk" hidden></div>
+      <div class="ptr" id="ptr" aria-hidden="true"><svg class="i"><use href="#i-refresh"/></svg></div>
       <ul class="msg-list" id="list" role="listbox" aria-label="Messages" tabindex="0"></ul>
+      <button class="fab only-phone" id="fab-compose" aria-label="New message"><svg class="i"><use href="#i-pen"/></svg></button>
     </section>
 
     <main class="reader" id="reader" aria-label="Message">
@@ -66,6 +71,7 @@
           <p>Choose a message to read. Enjoy the quiet.</p>
         </div>
       </div>
+      <div class="view-bar" id="view-bar" hidden><button class="icon-btn" id="view-drawer-btn" aria-label="Folders"><svg class="i"><use href="#i-menu"/></svg></button></div>
       <div id="view-host" hidden></div>
       <div id="message-host" hidden style="display:contents"></div>
     </main>

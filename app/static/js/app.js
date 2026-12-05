@@ -91,6 +91,8 @@ function applyPrefs() {
   const link = $('#theme');
   const url = window.halcyonThemeUrl(p.theme || S.me?.app?.default_theme || 'auto');
   if (!link.href.endsWith(url)) link.href = url;
+  link.onload = syncThemeColor;
+  syncThemeColor();
   const dark = themeMode() === 'dark';
   $('#theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');
   applyRail();
@@ -101,6 +103,13 @@ function applyPrefs() {
     emit('clock', getClock());
   }
   resizeFrame();
+}
+
+// Safari and the home-screen app colour the status bar with theme-color: match the page.
+function syncThemeColor() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const bg = getComputedStyle(document.querySelector('.list-pane') || document.body).backgroundColor;
+  if (meta && bg && bg !== 'rgba(0, 0, 0, 0)') meta.content = bg;
 }
 
 function themeMode() {
@@ -943,7 +952,16 @@ async function newTag(items) {
 }
 
 /* ======================================================================== reader */
+const phone = () => matchMedia('(max-width: 760px)').matches;
+let ownPop = false;   // a history.back() we started ourselves: its popstate has nothing left to do
+
+function readerBack() {
+  closeReader();
+  toggleFocus(false);
+}
+
 function closeReader() {
+  if (history.state?.halcyon === 'message') { ownPop = true; history.back(); }
   S.open = null;
   el.host.hidden = true;
   el.empty.hidden = false;
@@ -966,6 +984,7 @@ async function openMessage(item, { focusList = false } = {}) {
   el.empty.hidden = true;
   el.host.hidden = false;
   el.app.dataset.view = 'message';
+  if (phone() && history.state?.halcyon !== 'message') history.pushState({ halcyon: 'message' }, '');
   el.host.innerHTML = `<div class="reader-bar" id="reader-bar"></div><div class="reader-scroll" id="reader-scroll"><div class="reader-inner" style="display:grid;place-items:center;min-height:40vh"><div class="spinner"></div></div></div>`;
   renderReaderBar();
   try {
@@ -991,13 +1010,15 @@ function renderReaderBar() {
   const tb = (act, ic, label, extra = '', pressed) => `<button class="icon-btn ${extra}" data-act="${act}" aria-label="${esc(label)}" data-tip="${esc(label)}"${pressed !== undefined ? ` aria-pressed="${!!pressed}"` : ''}>${icon(ic, pressed && act === 'flag' ? 'i-fill' : '')}</button>`;
   const many = (m.to?.length || 0) + (m.cc?.length || 0) > 1;
   // Grouped, always visible: answer · put away · organise · mark · reading · view
+  // On phones only the everyday actions show; the ones marked tb-x go into the More menu.
   let html = tb('back', 'back', 'Back', 'back');
-  html += `<div class="tb-group">${tb('reply', 'reply', 'Reply')}${many ? tb('replyall', 'replyall', 'Reply all') : ''}${tb('forward', 'forward', 'Forward')}</div>`;
-  html += `<div class="tb-group">${tb('archive', 'archive', `Archive (to ${actionFolderName(m.account, 'archive')})`)}${junkButton()}${tb('trash', 'trash', deleteLabel(), 'danger')}</div>`;
-  html += `<div class="tb-group">${tb('move', 'folder', 'Move to…')}${tb('tag', 'tag', 'Tag…')}</div>`;
-  html += `<div class="tb-group">${tb('read', m.seen ? 'mail' : 'mailopen', m.seen ? 'Mark unread' : 'Mark read')}${tb('flag', 'star', m.flagged ? 'Unflag' : 'Flag', '', !!m.flagged)}</div>`;
+  html += `<div class="tb-group">${tb('reply', 'reply', 'Reply')}${many ? tb('replyall', 'replyall', 'Reply all', 'tb-x') : ''}${tb('forward', 'forward', 'Forward', 'tb-x')}</div>`;
+  html += `<div class="tb-group">${tb('archive', 'archive', `Archive (to ${actionFolderName(m.account, 'archive')})`)}${junkButton('tb-x')}${tb('trash', 'trash', deleteLabel(), 'danger')}</div>`;
+  html += `<div class="tb-group">${tb('move', 'folder', 'Move to…')}${tb('tag', 'tag', 'Tag…', 'tb-x')}</div>`;
+  html += `<div class="tb-group tb-x">${tb('read', m.seen ? 'mail' : 'mailopen', m.seen ? 'Mark unread' : 'Mark read')}${tb('flag', 'star', m.flagged ? 'Unflag' : 'Flag', '', !!m.flagged)}</div>`;
+  html += tb('more-actions', 'more', 'More', 'only-phone');
   if (readerActions.length) {
-    html += '<div class="tb-group">';
+    html += '<div class="tb-group tb-x">';
     for (const a of readerActions) {
       if (a.when && S.open.msg && !a.when(S.open.msg)) continue;
       html += `<button class="icon-btn" data-reader-action="${esc(a.id)}" aria-label="${esc(a.label)}" data-tip="${esc(a.label)}">${icon(a.icon || 'zap')}</button>`;
@@ -1005,10 +1026,30 @@ function renderReaderBar() {
     html += '</div>';
   }
   html += '<span class="spacer"></span>';
-  html += `<div class="segmented" role="group" aria-label="View as"><button data-act="view-html" aria-pressed="${S.viewMode === 'html'}">${icon('eye')}<span class="seg-label">Rich</span></button><button data-act="view-text" aria-pressed="${S.viewMode === 'text'}">${icon('text')}<span class="seg-label">Text</span></button></div>`;
-  html += `<div class="tb-group">${tb('font-down', 'minus', 'Smaller text')}${tb('font-up', 'plus', 'Larger text')}</div>`;
-  html += `<div class="tb-group">${tb('source', 'code', 'Show original')}${tb('print', 'printer', 'Print')}${tb('focus', S.focus ? 'unfocus' : 'focus', 'Focus mode', '', S.focus)}</div>`;
+  html += `<div class="segmented tb-x" role="group" aria-label="View as"><button data-act="view-html" aria-label="Rich view" aria-pressed="${S.viewMode === 'html'}">${icon('eye')}<span class="seg-label">Rich</span></button><button data-act="view-text" aria-label="Plain text view" aria-pressed="${S.viewMode === 'text'}">${icon('text')}<span class="seg-label">Text</span></button></div>`;
+  html += `<div class="tb-group tb-x">${tb('font-down', 'minus', 'Smaller text')}${tb('font-up', 'plus', 'Larger text')}</div>`;
+  html += `<div class="tb-group tb-x">${tb('source', 'code', 'Show original')}${tb('print', 'printer', 'Print')}${tb('focus', S.focus ? 'unfocus' : 'focus', 'Focus mode', '', S.focus)}</div>`;
   bar.innerHTML = html;
+}
+
+// Phones: the toolbar buttons that don't fit (hidden, tb-x) as one menu. Each item clicks the
+// real button, so plugin actions and menus (Move, Tag, Snooze) work the same; a menu whose
+// button is hidden opens at the More button instead (see menu() in util.js).
+function readerMoreMenu(anchor) {
+  const bar = $('#reader-bar');
+  if (!bar) return;
+  const items = [];
+  let group = null;
+  for (const b of $$('button', bar)) {
+    if (b.getClientRects().length || !b.closest('.tb-x, button.tb-x')) continue;
+    const g = b.closest('.tb-group, .segmented');
+    if (items.length && g !== group) items.push('-');
+    group = g;
+    const pressed = b.getAttribute('aria-pressed') === 'true';
+    items.push({ label: b.getAttribute('aria-label') || b.textContent.trim(), html: b.querySelector('svg')?.outerHTML || '',
+      active: pressed, danger: b.classList.contains('danger'), onClick: () => b.click() });
+  }
+  menu(anchor, items);
 }
 
 function recipientsLine(msg) {
@@ -1341,6 +1382,7 @@ function showView(id) {
   el.empty.hidden = true;
   el.host.hidden = true;
   el.viewHost.hidden = false;
+  $('#view-bar').hidden = false;               // phones and tablets: the way back to the folders
   el.viewHost.style.cssText = 'flex:1;overflow:auto';
   el.viewHost.innerHTML = '';
   el.app.dataset.view = 'message';
@@ -1356,6 +1398,7 @@ function leaveView() {
   $('.list-pane').hidden = false;
   el.app.style.gridTemplateColumns = '';
   el.viewHost.hidden = true;
+  $('#view-bar').hidden = true;
   el.viewHost.innerHTML = '';
   el.empty.hidden = !!S.open;
   el.host.hidden = !S.open;
@@ -1388,6 +1431,162 @@ function step(delta) {
   if (next) openMessage(next);
 }
 
+function bindPhoneNavigation() {
+  addEventListener('popstate', () => {
+    if (ownPop) { ownPop = false; return; }
+    if (S.open && el.app.dataset.view === 'message') readerBack();
+  });
+  // Swipe right on a message to go back. Safari has its own swipe from the screen edge (the history
+  // entry above handles it), so there we leave the edge alone; the home-screen app has none.
+  // The part of the screen the keyboard leaves free, for the composer (see app.css).
+  const vv = window.visualViewport;
+  if (vv) {
+    const fit = () => {
+      document.documentElement.style.setProperty('--vv-height', `${vv.height}px`);
+      document.documentElement.style.setProperty('--vv-top', `${vv.offsetTop}px`);
+    };
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    fit();
+  }
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  let start = null;
+  el.app.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    start = e.touches.length === 1 && el.app.dataset.view === 'message' && phone() && (standalone || t.clientX > 30)
+      && !e.target.closest('input, textarea, [contenteditable], .menu, .attachments, pre, table') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }, { passive: true });
+  el.app.addEventListener('touchend', (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x, dy = Math.abs(t.clientY - start.y);
+    if (dx > 90 && dy < dx / 2.5 && Date.now() - start.at < 700 && !getSelection().toString()) readerBack();
+    start = null;
+  }, { passive: true });
+}
+
+/* Touch gestures on the message list: swipe a row right to archive it or left to delete it,
+   and pull the list down at the top to refresh. Rows keep their buttons and menu too. */
+function bindListGestures() {
+  const touch = () => matchMedia('(pointer: coarse)').matches;
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const ptr = $('#ptr');
+  let g = null;
+  let swipedAt = 0;
+
+  const canArchive = () => S.cur.role !== 'archive';
+  const under = (li) => {
+    const u = document.createElement('li');
+    u.className = 'swipe-under';
+    u.setAttribute('aria-hidden', 'true');
+    u.innerHTML = `<span class="sw-archive">${icon('archive')}Archive</span><span class="sw-delete">Delete${icon('trash')}</span>`;
+    u.style.top = `${li.offsetTop}px`;
+    u.style.height = `${li.offsetHeight}px`;
+    li.before(u);
+    return u;
+  };
+  const settle = (li, u, x) => {
+    li.style.transition = 'transform 180ms var(--ease)';
+    li.style.transform = x ? `translateX(${x}px)` : '';
+    setTimeout(() => {
+      li.style.transition = '';
+      if (!x) { li.classList.remove('swiping'); li.style.transform = ''; u.remove(); }
+    }, 190);
+  };
+  const setPull = (d) => {
+    el.list.style.transform = d ? `translateY(${d}px)` : '';
+    ptr.style.setProperty('--pull', `${d}px`);
+    ptr.style.setProperty('--pull-p', Math.min(1, d / 64));
+    ptr.classList.toggle('armed', d >= 64);
+  };
+
+  el.list.addEventListener('touchstart', (e) => {
+    g = null;
+    if (e.touches.length !== 1 || !touch() || S.cur.view || S.checked.size || ptr.classList.contains('busy')) return;
+    const t = e.touches[0];
+    const li = e.target.closest('.msg[data-key]');
+    g = { x: t.clientX, y: t.clientY, li, top: el.list.scrollTop <= 0, mode: null };
+  }, { passive: true });
+
+  el.list.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.mode) {
+      // Decide early, before the browser starts scrolling and stops letting us cancel it.
+      if (g.top && dy > 0 && dy > Math.abs(dx) && e.cancelable) e.preventDefault();
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      // In Safari a swipe from the left edge is the browser's own Back.
+      const edge = !standalone && g.x < 30 && dx > 0;
+      if (g.li && !edge && Math.abs(dx) > Math.abs(dy) * 1.5 && e.cancelable && (dx < 0 || canArchive())) {
+        g.mode = 'swipe';
+        g.under = under(g.li);
+        g.li.classList.add('swiping');
+        g.width = g.li.offsetWidth;
+      } else if (g.top && dy > 0 && dy > Math.abs(dx) && e.cancelable) {
+        g.mode = 'pull';
+      } else {
+        g = null;
+        return;
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    if (g.mode === 'swipe') {
+      const x = dx > 0 && !canArchive() ? 0 : dx;
+      g.dx = x;
+      g.armed = Math.abs(x) > Math.min(140, g.width * 0.35);
+      g.li.style.transform = `translateX(${x}px)`;
+      g.under.dataset.dir = x > 0 ? 'archive' : 'delete';
+      g.under.classList.toggle('armed', g.armed);
+    } else {
+      g.pull = Math.min(110, Math.max(0, dy) * 0.5);
+      setPull(g.pull);
+    }
+  }, { passive: false });
+
+  const end = async () => {
+    if (!g?.mode) { g = null; return; }
+    const cur = g;
+    g = null;
+    if (cur.mode === 'swipe') {
+      swipedAt = Date.now();
+      const item = itemByKey(cur.li.dataset.key);
+      if (!cur.armed || !item) return settle(cur.li, cur.under, 0);
+      const right = cur.dx > 0;
+      settle(cur.li, cur.under, right ? cur.width : -cur.width);
+      const items = expand([item]);
+      setTimeout(() => {
+        // Delete forever may ask first; if the answer is no, the row comes back.
+        if (right) archive(items); else trash(items);
+        if (cur.li.isConnected) settle(cur.li, cur.under, 0);
+      }, 190);
+      return;
+    }
+    if (cur.pull < 64) {
+      el.list.style.transition = 'transform 180ms var(--ease)';
+      setPull(0);
+      setTimeout(() => { el.list.style.transition = ''; }, 190);
+      return;
+    }
+    ptr.classList.add('busy');
+    el.list.style.transition = 'transform 180ms var(--ease)';
+    setPull(56);
+    try {
+      await Promise.all([loadFolders(), loadList({ silent: true })]);
+    } finally {
+      ptr.classList.remove('busy');
+      setPull(0);
+      setTimeout(() => { el.list.style.transition = ''; }, 190);
+    }
+  };
+  el.list.addEventListener('touchend', end);
+  el.list.addEventListener('touchcancel', end);
+  // A swipe is not a tap: don't open the message underneath.
+  el.list.addEventListener('click', (e) => {
+    if (Date.now() - swipedAt < 400) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
 function toggleDrawer(open) {
   const isOpen = open ?? !el.app.classList.contains('drawer-open');
   el.app.classList.toggle('drawer-open', isOpen);
@@ -1403,10 +1602,14 @@ function toggleDrawer(open) {
 /* ======================================================================== DOM events */
 function bind() {
   $('#compose-btn').onclick = () => compose();
-  $('#settings-btn').onclick = () => openSettings(appApi);
+  $('#fab-compose').onclick = () => compose();
+  bindPhoneNavigation();
+  bindListGestures();
+  $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
   el.emptyBtn.onclick = emptyFolder;
   $('#drawer-btn').onclick = () => toggleDrawer();
+  $('#view-drawer-btn').onclick = () => toggleDrawer();
   $('#rail-btn').onclick = () => toggleRail();
   applyRail();
   $('#theme-toggle').onclick = () => {
@@ -1563,7 +1766,8 @@ function bind() {
       return a && a.onClick(S.open?.msg, appApi, b);
     }
     const actions = {
-      back: () => { closeReader(); toggleFocus(false); },
+      back: () => readerBack(),
+      'more-actions': () => readerMoreMenu(b),
       archive: () => archive(), trash: () => trash(selection(), { permanent: e.shiftKey }), move: () => moveMenu(b), tag: () => tagMenu(b),
       junk: () => junk(selection(), true), notjunk: () => junk(selection(), false),
       source: () => showSource(), print: () => window.print(),

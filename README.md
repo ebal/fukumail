@@ -30,7 +30,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. Halcyon signs in once to check a server before saving it.
 - **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
 - **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
-- **Responsive** for phones and tablets, and installable as an app over HTTPS.
+- **Responsive** for phones and tablets, and installable as an app over HTTPS. On a phone: a toolbar that fits the screen with a **More** menu, a round button to write, swipe right to go back, swipe a message to archive or delete it, pull to refresh, settings as a list, and room for the notch and home bar.
 
 ## Installation
 
@@ -128,6 +128,16 @@ Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatic
 
 With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive, `!` junk,
 `#` delete, `r`/`a`/`f` reply, reply all, forward, `[` narrow sidebar).
+
+### On an iPhone
+
+1. Open your Halcyon address (`https://…`) in Safari and sign in.
+2. Tap **Share**, then **Add to Home Screen**. Open Halcyon from its new icon from now on: it runs full screen, like an app.
+3. In **Settings → Notifications**, tap **Turn on** and allow notifications. iOS shows web notifications only for apps on the Home Screen.
+
+In a message, the toolbar keeps Back, Reply, Archive, Delete and Move; everything else is under **⋯**. Swipe right to go back to the list. The round pen button at the bottom right writes a new message.
+
+In the list, swipe a message right to archive it or left to delete it (**Undo** in the note that appears), and pull the list down to refresh it.
 
 ### Connect an AI agent (MCP)
 

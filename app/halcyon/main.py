@@ -109,7 +109,8 @@ def manifest():
     return JSONResponse({
         "name": name, "short_name": name, "start_url": "/", "display": "standalone",
         "background_color": "#f7f5f2", "theme_color": "#b9a7f5",
-        "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}],
+        "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
+                  {"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}],
     }, media_type="application/manifest+json")
 
 

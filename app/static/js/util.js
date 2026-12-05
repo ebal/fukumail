@@ -171,7 +171,10 @@ export function toast(message, { action, onAction, error = false, timeout = 4500
 let openMenu = null;
 export function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; } }
 
+let lastAnchor = null;
 export function menu(anchor, items, { width, focus = true } = {}) {
+  if (anchor instanceof Element && !anchor.getClientRects().length && lastAnchor?.isConnected) anchor = lastAnchor;
+  if (anchor instanceof Element) lastAnchor = anchor;
   closeMenu();
   const el = document.createElement('div');
   el.className = 'menu';
