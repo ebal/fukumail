@@ -1,11 +1,11 @@
 """SMTP sending (SSL, STARTTLS or plain) and building outgoing messages."""
-import ipaddress
 import smtplib
 import socket
 import time
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
+from ..net import blocked
 from .imap import MailError, tls_context
 
 
@@ -34,9 +34,7 @@ def public_address(host, port, allow_private=False):
     except OSError as exc:
         raise MailError(f"Can't find the server {host} ({exc.strerror or exc})") from exc
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not allow_private and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-                                  or ip.is_multicast or ip.is_unspecified):
+        if not allow_private and blocked(info[4][0]):
             raise MailError(f"{host} is on a private network, which your administrator doesn't allow for your own servers")
     return infos[0][4][0]
 

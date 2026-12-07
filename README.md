@@ -90,7 +90,13 @@ mail.example.com {
 }
 ```
 
-Halcyon trusts `X-Forwarded-*` headers, so cookies are marked `Secure` automatically behind TLS.
+Halcyon believes `X-Forwarded-*` headers from the proxies in `FORWARDED_ALLOW_IPS`, so cookies are marked `Secure` automatically behind TLS and the sign-in rate limit sees each visitor's own address. The default (`127.0.0.1,::1,172.16.0.0/12`) covers a proxy on the same host or in a Docker container. If your proxy runs on another machine, add its address in `.env`:
+
+```bash
+FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12,192.168.1.10
+```
+
+Never set it to `*`: anyone could then fake their address and get past the rate limit.
 
 ### Everyday use
 

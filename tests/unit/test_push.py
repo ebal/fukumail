@@ -72,9 +72,10 @@ def test_endpoint_checks():
     for bad in ("http://push.example.com/x", "javascript:alert(1)", "", "https://" + "a" * 1000):
         with pytest.raises(HTTPException):
             push.check_endpoint(bad)
-    assert push.public_host("127.0.0.1") is False
-    assert push.public_host("192.168.1.3") is False
-    assert push.public_host("169.254.169.254") is False
+    # Delivery goes through halcyon.net, which refuses these (and pins the address it checked).
+    for private in ("127.0.0.1", "192.168.1.3", "169.254.169.254"):
+        with pytest.raises(push.net.BlockedAddress):
+            push.net.resolve(private, 443)
 
 
 def test_notification_text():

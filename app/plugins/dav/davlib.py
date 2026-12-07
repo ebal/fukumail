@@ -14,7 +14,6 @@ import base64
 import datetime as dt
 import hashlib
 import http.client
-import ipaddress
 import re
 import socket
 import ssl
@@ -24,6 +23,8 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import icalendar
 import recurring_ical_events
+
+from halcyon import net
 
 D, C, CARD, CS, ICAL = "DAV:", "urn:ietf:params:xml:ns:caldav", "urn:ietf:params:xml:ns:carddav", \
     "http://calendarserver.org/ns/", "http://apple.com/ns/ical/"
@@ -43,28 +44,6 @@ def tag(ns, name):
 
 # --- HTTP -------------------------------------------------------------------------------
 
-def _blocked(ip):
-    ip = ipaddress.ip_address(ip)
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-
-
-class _Pinned(http.client.HTTPConnection):
-    def __init__(self, host, port, ip, timeout):
-        super().__init__(host, port, timeout=timeout)
-        self._ip = ip
-
-    def connect(self):
-        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
-
-
-class _PinnedTLS(http.client.HTTPSConnection):
-    def __init__(self, host, port, ip, timeout, context):
-        super().__init__(host, port, timeout=timeout, context=context)
-        self._ip = ip
-
-    def connect(self):
-        sock = socket.create_connection((self._ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
 def parse_challenge(header):
@@ -129,11 +108,11 @@ class Client:
         except OSError as exc:
             raise DavError(f"Can't find the server {host}") from exc
         ip = infos[0][4][0]
-        if not self.allow_private and any(_blocked(i[4][0]) for i in infos):
+        if not self.allow_private and any(net.blocked(i[4][0]) for i in infos):
             raise DavError(f"{host} is on a private network. Ask your administrator to allow private servers.")
         if parts.scheme == "https":
-            return _PinnedTLS(host, port, ip, self.timeout, self.ctx)
-        return _Pinned(host, port, ip, self.timeout)
+            return net.PinnedHTTPSConnection(host, port, ip, self.timeout, self.ctx)
+        return net.PinnedHTTPConnection(host, port, ip, self.timeout)
 
     def request(self, method, href, body=None, headers=None, depth=None, ok=(200, 201, 204, 207)):
         url = self.url(href)

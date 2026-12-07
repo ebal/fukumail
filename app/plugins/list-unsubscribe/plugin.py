@@ -3,17 +3,14 @@
 The one-click POST is made by the server, so it only goes to public https addresses:
 private, loopback and link-local targets are refused (no requests into your network).
 """
-import ipaddress
+import http.client
 import re
-import socket
-import urllib.error
-import urllib.request
 from urllib.parse import unquote, urlsplit
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
-from halcyon import service
+from halcyon import net, service
 from halcyon.mail import parse
 from halcyon.security import current_user
 
@@ -38,40 +35,22 @@ def options(parsed):
     }
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def _public(host):
-    try:
-        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            return False
-    return True
-
-
 def one_click(url):
-    parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or not _public(parts.hostname):
+    """POST the one-click unsubscribe (RFC 8058). Only public https addresses, connected to
+    the address that was checked, and no redirects."""
+    if urlsplit(url).scheme != "https":
         raise HTTPException(400, "This unsubscribe address isn't a public https address")
-    req = urllib.request.Request(url, data=b"List-Unsubscribe=One-Click", method="POST",
-                                 headers={"Content-Type": "application/x-www-form-urlencoded",
-                                          "User-Agent": "Halcyon Webmail (one-click unsubscribe)"})
-    opener = urllib.request.build_opener(_NoRedirect)
     try:
-        with opener.open(req, timeout=10) as res:
-            return res.status
-    except urllib.error.HTTPError as exc:
-        if 200 <= exc.code < 400:
-            return exc.code
-        raise HTTPException(502, f"The sender's server answered {exc.code}") from exc
-    except (urllib.error.URLError, OSError) as exc:
+        status = net.request("POST", url, body=b"List-Unsubscribe=One-Click", headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "Halcyon Webmail (one-click unsubscribe)"})
+    except net.BlockedAddress as exc:
+        raise HTTPException(400, "This unsubscribe address isn't a public https address") from exc
+    except (OSError, http.client.HTTPException) as exc:
         raise HTTPException(502, f"Couldn't reach the sender's server: {exc}") from exc
+    if not 200 <= status < 400:
+        raise HTTPException(502, f"The sender's server answered {status}")
+    return status
 
 
 class Target(BaseModel):

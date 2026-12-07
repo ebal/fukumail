@@ -159,26 +159,44 @@ def check_admin_password(password: str) -> bool:
 # --- rate limiting --------------------------------------------------------------
 
 class RateLimiter:
-    """Slows down password guessing: after 5 failures from one address, wait."""
+    """Slows down password guessing: after 5 failures from one address, wait.
 
-    def __init__(self, max_failures=5, window=900):
+    Remembers at most `max_keys` addresses, so many addresses can't grow it without end:
+    expired entries go first, then the ones whose last failure is oldest."""
+
+    def __init__(self, max_failures=5, window=900, max_keys=10000):
         self.max_failures = max_failures
         self.window = window
+        self.max_keys = max_keys
         self._fails = {}
         self._lock = threading.Lock()
+
+    def _trim(self, now):
+        if len(self._fails) < self.max_keys:
+            return
+        self._fails = {k: v for k, v in self._fails.items() if v and now - v[-1] < self.window}
+        if len(self._fails) >= self.max_keys:
+            newest = sorted(self._fails.items(), key=lambda kv: kv[1][-1])[len(self._fails) - self.max_keys + 1:]
+            self._fails = dict(newest)
 
     def check(self, key):
         now = time.time()
         with self._lock:
             fails = [t for t in self._fails.get(key, []) if now - t < self.window]
-            self._fails[key] = fails
+            if fails:
+                self._fails[key] = fails
+            else:
+                self._fails.pop(key, None)
             if len(fails) >= self.max_failures:
                 wait = int(self.window - (now - fails[0]))
                 raise HTTPException(429, f"Too many failed attempts. Try again in {wait // 60 + 1} minutes.")
 
     def fail(self, key):
+        now = time.time()
         with self._lock:
-            self._fails.setdefault(key, []).append(time.time())
+            if key not in self._fails:
+                self._trim(now)
+            self._fails.setdefault(key, []).append(now)
 
     def ok(self, key):
         with self._lock:

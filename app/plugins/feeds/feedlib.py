@@ -12,7 +12,6 @@ import calendar
 import hashlib
 import html
 import http.client
-import ipaddress
 import re
 import socket
 import ssl
@@ -23,6 +22,8 @@ from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
 import feedparser
+
+from halcyon import net
 
 MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT = 20
@@ -36,28 +37,6 @@ class FeedError(Exception):
     pass
 
 
-def _blocked(ip):
-    ip = ipaddress.ip_address(ip)
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-
-
-class _Pinned(http.client.HTTPConnection):
-    def __init__(self, host, port, ip, timeout):
-        super().__init__(host, port, timeout=timeout)
-        self._ip = ip
-
-    def connect(self):
-        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
-
-
-class _PinnedTLS(http.client.HTTPSConnection):
-    def __init__(self, host, port, ip, timeout, context):
-        super().__init__(host, port, timeout=timeout, context=context)
-        self._ip = ip
-
-    def connect(self):
-        sock = socket.create_connection((self._ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
 def normalise_url(url):
@@ -86,7 +65,7 @@ def _address(host, port, allow_private):
     except OSError as exc:
         raise FeedError(f"Can't find {host}") from exc
     for info in infos:
-        if not allow_private and _blocked(info[4][0]):
+        if not allow_private and net.blocked(info[4][0]):
             raise FeedError(f"{host} is on a private network, which isn't allowed for feeds")
     return infos[0][4][0]
 
@@ -105,9 +84,9 @@ def fetch(url, etag=None, modified=None, allow_private=False, verify=True):
             if not verify:
                 ctx.check_hostname = False
                 ctx.verify_mode = ssl.CERT_NONE
-            conn = _PinnedTLS(parts.hostname, port, ip, TIMEOUT, ctx)
+            conn = net.PinnedHTTPSConnection(parts.hostname, port, ip, TIMEOUT, ctx)
         else:
-            conn = _Pinned(parts.hostname, port, ip, TIMEOUT)
+            conn = net.PinnedHTTPConnection(parts.hostname, port, ip, TIMEOUT)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate",
                    "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.5, */*;q=0.1"}

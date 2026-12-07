@@ -6,7 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HALCYON_CONFIG=/config/config.yaml \
-    HALCYON_DATA=/data
+    HALCYON_DATA=/data \
+    FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12
+
+# FORWARDED_ALLOW_IPS: the proxies whose X-Forwarded-For / -Proto Halcyon believes, as
+# addresses or networks. The default is this container's loopback and Docker's own networks,
+# which is where a reverse proxy on the host (or in another container) connects from. Never
+# use "*": anyone could then pick the address the login rate limiter sees.
 
 WORKDIR /app
 # poppler-utils: pdftoppm/pdfinfo draw PDF pages for browsers without a PDF viewer
@@ -24,4 +30,4 @@ COPY app/static /app/static
 
 EXPOSE 8780
 CMD ["uvicorn", "halcyon.main:app", "--host", "0.0.0.0", "--port", "8780", \
-     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+     "--proxy-headers", "--no-server-header"]

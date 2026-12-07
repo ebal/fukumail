@@ -11,15 +11,12 @@ Browsers allow this only on HTTPS (or localhost), with the service worker runnin
 import base64
 import hashlib
 import hmac
-import ipaddress
+import http.client
 import json
 import os
-import socket
 import struct
 import threading
 import time
-import urllib.error
-import urllib.request
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -28,7 +25,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 
-from halcyon import db, security
+from halcyon import db, net, security
 from halcyon.security import current_user
 
 SCHEMA = """
@@ -108,29 +105,11 @@ def vapid_header(key, endpoint, subject, now=None):
     return f"vapid t={jwt}, k={b64u(_raw_public(key))}"
 
 
-def public_host(host):
-    """True when every address of `host` is public (no LAN, loopback or metadata services)."""
-    try:
-        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
-    except OSError:
-        return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            return False
-    return bool(infos)
-
-
 def check_endpoint(endpoint):
     parts = urlsplit(str(endpoint or ""))
     if parts.scheme != "https" or not parts.hostname or len(endpoint) > 1000:
         raise HTTPException(400, "This isn't a push address Halcyon can use")
     return endpoint
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 def notification(rows, show_content=True):
@@ -169,19 +148,16 @@ def register(api):
         """Send one push. Returns the HTTP status (0 on network trouble)."""
         endpoint = sub["endpoint"]
         host = urlsplit(endpoint).hostname
-        if not public_host(host):
-            api.log.warning("Push address %s isn't public; not sending", host)
-            return 0
         body = encrypt(json.dumps(message).encode(), sub["p256dh"], sub["auth"])
-        req = urllib.request.Request(endpoint, data=body, method="POST", headers={
-            "Authorization": vapid_header(server_key(), endpoint, subject()), "TTL": "86400", "Urgency": "normal",
-            "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Topic": message.get("tag", "mail")[:32]})
+        headers = {"Authorization": vapid_header(server_key(), endpoint, subject()), "TTL": "86400", "Urgency": "normal",
+                   "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Topic": message.get("tag", "mail")[:32]}
         try:
-            with urllib.request.build_opener(_NoRedirect).open(req, timeout=10) as res:
-                status = res.status
-        except urllib.error.HTTPError as exc:
-            status = exc.code
-        except (urllib.error.URLError, OSError) as exc:
+            # Connects to the address that was checked, so DNS can't point it at the LAN.
+            status = net.request("POST", endpoint, body=body, headers=headers)
+        except net.BlockedAddress as exc:
+            api.log.warning("Push address %s isn't usable: %s; not sending", host, exc)
+            return 0
+        except (OSError, http.client.HTTPException) as exc:
             api.log.info("Push to %s failed: %s", host, exc)
             status = 0
         if status in (200, 201, 202):
