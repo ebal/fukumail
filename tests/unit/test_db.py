@@ -121,3 +121,61 @@ def test_checkpoint_empties_a_large_wal(fresh, monkeypatch):
     assert res and res["busy"] == 0
     assert os.path.getsize(db.DB_PATH + "-wal") == 0
     assert db.one("SELECT COUNT(*) AS n FROM t")["n"] == 300
+
+
+# --- migrations -------------------------------------------------------------------
+
+def version():
+    return db.one("PRAGMA user_version")[0]
+
+
+def columns(table):
+    return {r[1] for r in db.q(f"PRAGMA table_info({table})")}
+
+
+def test_migration_is_applied_and_counted(fresh):
+    c = db.conn()
+    db.migrate(c, 1, "ALTER TABLE t ADD COLUMN a TEXT; ALTER TABLE t ADD COLUMN b TEXT;")
+    assert version() == 1 and {"a", "b"} <= columns("t")
+    assert not c.in_transaction
+
+
+def test_failed_migration_changes_nothing(fresh):
+    """The second statement fails: the first one is rolled back and the version stays, so
+    the next start can run the whole migration again."""
+    c = db.conn()
+    with pytest.raises(sqlite3.OperationalError):
+        db.migrate(c, 1, "ALTER TABLE t ADD COLUMN a TEXT; ALTER TABLE missing ADD COLUMN b TEXT;")
+    assert version() == 0
+    assert "a" not in columns("t")
+    assert not c.in_transaction
+    db.migrate(c, 1, "ALTER TABLE t ADD COLUMN a TEXT;")          # and it can run again
+    assert version() == 1 and "a" in columns("t")
+
+
+def test_interrupted_migration_leaves_nothing_behind(fresh, tmp_path):
+    """A process that dies mid-migration: its transaction never commits, so another
+    connection sees neither the column nor a new version."""
+    c = db.conn()
+    c.executescript("BEGIN IMMEDIATE; ALTER TABLE t ADD COLUMN a TEXT;")   # ... and the process stops here
+    other = sqlite3.connect(db.DB_PATH)
+    try:
+        assert other.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert "a" not in {r[1] for r in other.execute("PRAGMA table_info(t)")}
+    finally:
+        other.close()
+    c.execute("ROLLBACK")
+
+
+def test_init_runs_all_migrations(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    try:
+        db.init()
+        assert version() == len(db.MIGRATIONS)
+        assert {"thread"} <= columns("messages") and {"smtp_default"} <= columns("accounts")
+        db.init()                                                  # a second start changes nothing
+        assert version() == len(db.MIGRATIONS)
+    finally:
+        db._local.conn.close()
+        db._local.conn = None

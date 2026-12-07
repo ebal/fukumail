@@ -269,13 +269,28 @@ MIGRATIONS = [
 ]
 
 
+def migrate(c, number, sql):
+    """Apply migration `number` and record it in one transaction. If it fails or the process
+    stops half-way, the database stays as it was, and the next start tries again from there
+    (instead of finding half of its columns already added).
+
+    executescript() commits any open transaction before it runs, so the transaction has to
+    be inside the script itself."""
+    try:
+        c.executescript(f"BEGIN IMMEDIATE;\n{sql};\nPRAGMA user_version = {int(number)};\nCOMMIT;")
+    except Exception:
+        if c.in_transaction:
+            c.execute("ROLLBACK")
+        log.exception("Migration %s failed; the database is unchanged", number)
+        raise
+
+
 def init():
     c = conn()
     c.executescript(SCHEMA)
     version = c.execute("PRAGMA user_version").fetchone()[0]
     for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
-        c.executescript(sql)
-        c.execute(f"PRAGMA user_version = {i}")
+        migrate(c, i, sql)
 
 
 def q(sql, params=()):
