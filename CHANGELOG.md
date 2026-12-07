@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `folder-colors` plugin (off by default): give your folders a colour from the theme's palette, from a folder's right-click menu or in Settings → Folder colours. Only the folder's icon is coloured, so folders don't look like tags. An admin setting decides whether Inbox, Sent and the other special folders can be coloured too.
+- Plugins can add items to a folder's right-click menu (`app.addFolderMenuItems`) and react to the sidebar being drawn (the `sidebar` event).
+
 ### Security
 
 - Fix a way around the sign-in rate limit: Halcyon believed `X-Forwarded-For` from anyone, so each attempt could claim a new address. It now believes only the proxies in `FORWARDED_ALLOW_IPS` (by default this host and Docker's networks; set it in `.env` for a proxy on another machine).

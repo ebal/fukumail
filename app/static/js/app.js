@@ -35,6 +35,7 @@ const views = [];
 const dragOpen = { key: null, timer: null };
 const settingsTabs = [];
 const navSections = [];     // plugin sidebar sections: {id, title, items: [{label, icon, folder, account, query}]}
+const folderMenuItems = []; // plugin items for the folder context menu: fn({account, folder, name, role, key}, anchor) -> [items]
 const listTransforms = [];  // plugin functions items -> items (e.g. group conversations)
 const interceptors = {};    // name -> [async fn]; any returning false cancels (e.g. beforeSend)
 const plugins = {};
@@ -216,6 +217,7 @@ function renderSidebar() {
   }
   markActiveNav();
   renderOutbox();
+  emit('sidebar', { el: el.nav });
 }
 
 /* ---- the sidebar collapsed to icons (wide screens; narrower ones use the drawer) ---- */
@@ -917,6 +919,9 @@ function folderContextMenu(anchor, account, folder) {
   }
   if (f.role !== 'inbox') {
     items.push({ label: isHidden ? 'Show in sidebar' : 'Hide from sidebar', icon: isHidden ? 'eye' : 'eyeoff', onClick: () => setFolderHidden(key, !isHidden) });
+  }
+  for (const fn of folderMenuItems) {
+    try { items.push(...(fn({ account, folder, name: f.name, role: f.role || '', key }, anchor) || [])); } catch (e) { console.error('[halcyon] folder menu item failed', e); }
   }
   if (!special) {
     items.push({ label: 'Rename…', icon: 'pen', onClick: () => renameFolder(account, folder) });
@@ -1861,6 +1866,7 @@ const appApi = {
   addReaderAction(a) { readerActions.push(a); renderReaderBar(); },
   addView(v) { views.push(v); if (S.me) renderSidebar(); },
   addSettingsTab(t) { settingsTabs.push(t); },
+  addFolderMenuItems(fn) { folderMenuItems.push(fn); },
   get settingsTabs() { return settingsTabs; },
   get composer() { return composer && !composer.closed ? composer : null; },
   renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree, toggleRail,

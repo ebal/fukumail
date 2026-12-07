@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 21 built-in ones (in
+Everything beyond the basics in Halcyon is a plugin. The 22 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -140,6 +140,7 @@ Halcyon.plugin('hello', (app, settings) => {
 | `mail` | `{account, folder, new, gone, changed}`: a folder changed on the server (live updates). The app has already refreshed the list and counts |
 | `clock` | `'auto'`, `'24'` or `'12'`: the time format changed; redraw what shows times |
 | `body` | `{msg, mode, doc, el, frame}` after a body is drawn. `mode` is `html` (inside the sandboxed frame: `doc` is its document), `text` or `plain` |
+| `sidebar` | `{el}` after the sidebar is drawn (it is redrawn from scratch each time). Folder buttons carry `data-fkey` (`<account>:<folder path>`), `data-account`, `data-folder` and `data-role`; `folder-colors` uses this |
 
 ### Extension points
 
@@ -159,6 +160,11 @@ app.addNavSection({
 // Change the message list before it is drawn (conversations groups by thread).
 // A row with `members: [...]` stands for several messages; every action applies to all.
 app.addListTransform((items, { folder }) => items);
+
+// Items for a folder's right-click menu in the sidebar (see folder-colors). Called each
+// time the menu opens with {account, folder, name, role, key}; return a list of menu items
+// (as for app.menu) or [].
+app.addFolderMenuItems((f, anchor) => (f.role ? [] : [{ label: 'Say hi', icon: 'zap', onClick: () => app.toast(`Hi from ${f.name}`) }]));
 
 // Veto or change something before it happens. Return false to stop.
 app.intercept('beforeSend', async (payload, composer) => true);

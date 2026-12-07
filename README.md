@@ -198,6 +198,7 @@ Built-in plugins:
 | `sender-trust` | SPF / DKIM / DMARC score in percent, coloured green → red, and an A–F domain grade (SPF, DMARC, DKIM, MTA-STS, TLS-RPT, BIMI) |
 | `list-unsubscribe` | One-click unsubscribe (RFC 8058), by mail or web link, with an optional archive afterwards |
 | `conversations` | Groups the list by thread and shows earlier messages above the one you read |
+| `folder-colors` | Each person colours their folders' icons from the theme's palette, from the right-click menu or Settings (off by default) |
 | `unified-folders` | All inboxes / sent / archives across accounts, and smart folders (Unread, Today, Attachments, Large…) |
 | `search-plus` | Search builder, saved searches in the sidebar, “More from this sender” |
 | `local-index` | Background full-text index of message bodies and attachment names, for fast search across all folders |

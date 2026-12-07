@@ -1,0 +1,36 @@
+/* Folder colours: only the folder's icon takes the colour, so folders don't look like tags. */
+.fc-0 { --fc: var(--p0-fg); }
+.fc-1 { --fc: var(--p1-fg); }
+.fc-2 { --fc: var(--p2-fg); }
+.fc-3 { --fc: var(--p3-fg); }
+.fc-4 { --fc: var(--p4-fg); }
+.fc-5 { --fc: var(--p5-fg); }
+.fc-6 { --fc: var(--p6-fg); }
+.fc-7 { --fc: var(--p7-fg); }
+
+.nav-item.fc > .i { color: var(--fc); }
+.fc-dot { --c-fg: var(--fc); }
+
+/* Settings tab: one row per folder, with a row of swatches */
+.fc-list { display: flex; flex-direction: column; gap: .15rem; margin-top: .8rem; }
+.fc-account { margin: 1.2rem 0 .3rem; font-size: .8rem; font-weight: 600; color: var(--text-3); }
+.fc-row { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; flex-wrap: wrap; }
+.fc-row .fc-name { display: flex; align-items: center; gap: .45rem; flex: 1 1 10rem; min-width: 0; }
+.fc-row .fc-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-row .fc-name .i { color: var(--fc, var(--text-3)); flex: none; }
+.fc-swatches { display: flex; gap: .3rem; flex-wrap: wrap; }
+.fc-swatch {
+  width: 1.5rem; height: 1.5rem; border-radius: 50%; padding: 0; cursor: pointer;
+  background: var(--fc, transparent); border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text-3);
+}
+.fc-swatch .i { width: .9rem; height: .9rem; }
+.fc-swatch[data-fc=""] { background: none; }       /* "No colour" doesn't take the row's colour */
+.fc-swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.fc-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fc-empty { color: var(--text-3); }
+
+@media (pointer: coarse) {
+  .fc-swatch { width: 2.75rem; height: 2.75rem; }
+}

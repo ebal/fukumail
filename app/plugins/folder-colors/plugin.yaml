@@ -1,0 +1,16 @@
+id: folder-colors
+name: Folder colours
+description: >-
+  Lets people give their folders a colour from the theme's palette, from a folder's
+  right-click menu or in Settings → Folder colours. Only the folder's icon is coloured,
+  so folders stay easy to tell apart from tags. Each person's choices follow them to
+  every device.
+version: 1.0.0
+author: Halcyon
+category: productivity
+enabled_by_default: false
+settings:
+  - key: special_folders
+    type: boolean
+    label: Let people colour special folders too (Inbox, Sent, Drafts, Archive, Junk, Trash)
+    default: false
