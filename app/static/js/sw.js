@@ -35,6 +35,9 @@ async function networkFirst(req, cacheName) {
   try {
     const res = await fetch(req);
     if (res.ok) cache.put(req, res.clone());
+    // Signed out: the session expired or was revoked. Mail saved for offline reading goes
+    // with it, so the next person on this device can't read it.
+    else if (res.status === 401) await caches.delete(API);
     return res;
   } catch {
     return (await cache.match(req)) || offlineJson();

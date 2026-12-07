@@ -631,5 +631,12 @@ check("backup: made and checked", b.get("ok") and b["backup"]["name"].endswith("
 lb = call("GET", "/api/plugins/backup/")
 check("backup: listed", [x["name"] for x in lb["backups"]] == [b["backup"]["name"]], lb)
 
+# --- signing out (last: it ends the session) -------------------------------------
+call("GET", "/api/me")
+with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:
+    check("sign out: tells the browser to drop cached files", r.headers.get("Clear-Site-Data") == '"cache"', r.headers.get("Clear-Site-Data"))
+gone = call("GET", "/api/me", expect=401)
+check("sign out: the session is gone", isinstance(gone, dict) and gone.get("detail") == "Not signed in", gone)
+
 print("\n" + ("ALL GOOD" if not fails else f"{len(fails)} FAILED"))
 sys.exit(1 if fails else 0)

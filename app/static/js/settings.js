@@ -98,7 +98,7 @@ function render(app, tab, body) {
   } else if (tab === 'offline') {
     const secure = window.isSecureContext;
     html += `<h3>Offline</h3>
-      <p class="muted">Recently listed messages are saved on this device, so you can read them and write replies on a plane. Messages you send while offline wait in the Outbox and go out when you reconnect.</p>
+      <p class="muted">Recently listed messages are saved on this device, so you can read them and write replies on a plane. Messages you send while offline wait in the Outbox and go out when you reconnect. Saved messages are removed when you sign out or your session ends.</p>
       ${secure ? '' : '<div class="banner">' + icon('lock') + '<span class="text">Offline mode needs HTTPS (or localhost). Ask your administrator to put Halcyon behind a TLS reverse proxy.</span></div>'}
       ${setting('Messages to keep per folder', 'The newest ones in each folder you open', `<input type="number" class="input" style="width:6rem" min="0" max="500" step="10" data-pref-num="prefetch" value="${p.prefetch ?? me.app.offline?.prefetch_messages ?? 50}">`)}
       ${setting('Saved data', '', '<button class="btn btn-sm" data-clear-cache>Clear saved data</button>')}`;

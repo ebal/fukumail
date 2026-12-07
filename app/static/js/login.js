@@ -1,6 +1,17 @@
 import { api } from './api.js';
 import { $, esc } from './util.js';
 
+// Nobody is signed in here, so nothing of the last session stays on this device: mail
+// saved for offline reading, and the cached account details. Every way a session ends
+// (Sign out, expiry, a revoked session) leads to this page. Unsent drafts and the outbox
+// stay, so nothing written is lost.
+(async () => {
+  try {
+    localStorage.removeItem('halcyon.me');
+    if ('caches' in window) for (const k of await caches.keys()) if (k.includes('api')) await caches.delete(k);
+  } catch { /* storage blocked */ }
+})();
+
 const msg = (html, cls = 'error') => { $('#msg').innerHTML = html ? `<div class="${cls}">${html}</div>` : ''; };
 
 (async () => {

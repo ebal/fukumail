@@ -96,6 +96,9 @@ def login(body: LoginBody, request: Request, response: Response):
 def logout(request: Request, response: Response):
     drop_session(request.cookies.get(SESSION_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/")
+    # Attachments are kept in the browser's HTTP cache for a day; drop them with the session.
+    # ("cache" only: "storage" would also delete unsent drafts and the outbox.)
+    response.headers["Clear-Site-Data"] = '"cache"'
     return {"ok": True}
 
 
