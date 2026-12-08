@@ -172,6 +172,8 @@ Interactive reference: `http://<host>:8780/api/docs`.
 | `config.yaml` | Everything else, commented. Mounted read-only. |
 | Admin interface | Changes are stored as overrides in SQLite on top of `config.yaml`, which is never rewritten. **Configuration file → Clear all overrides** goes back to the file. |
 
+Halcyon looks names up through Docker, which uses the host's resolvers, so mail servers with LAN-only names work. If it can't find a server that the host can, give the container its own resolvers with `dns:` in `docker-compose.yml` (there's a commented example).
+
 ### Data and backups
 
 Everything Halcyon keeps is in `./data`:

@@ -25,12 +25,9 @@ services:
       # Bind to 127.0.0.1 when a reverse proxy on this host serves it over HTTPS.
       - "${BIND_ADDR:-127.0.0.1}:${PORT:-8780}:8780"
 
-    # Public resolvers for this container only: the Docker daemon's DNS server
-    # answers SERVFAIL for some domains (e.g. a CalDAV server's), so Halcyon
-    # couldn't reach them.
-    dns:
-      - 8.8.8.8
-      - 9.9.9.9
+    # DNS comes from Docker (the host's resolvers), so names on your LAN work too.
+    # If a server can't be found, set resolvers for this container only:
+    #   dns: [192.168.1.1]
 
     volumes:
       - ./config.yaml:/config/config.yaml:ro
