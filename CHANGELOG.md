@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every theme now meets WCAG AA contrast: faint text (dates, hints) reaches 4.5:1 on every surface, selected and checked rows included, secondary text stays a clear step above it, and button labels reach 4.5:1 on the accent. Colours moved only as far as needed, so each theme keeps its hues. `scripts/make_theme.py` applies the same rule to new themes. Lighthouse accessibility is now 100.
 - Builds can be reproduced: the image installs exact, hash-checked versions from `app/requirements.lock` (made with `scripts/lock.sh`), and `app/requirements.txt` gives every dependency an upper bound.
 - Halcyon looks names up through Docker (the host's resolvers) again, not Google's and Quad9's, so mail servers with LAN-only names work. Set `dns:` in `docker-compose.yml` if a server can't be found.
 - Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it. Lighthouse accessibility went from 88 to 96.

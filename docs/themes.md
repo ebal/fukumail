@@ -72,4 +72,14 @@ picked last.
 | `--p0-bg` … `--p7-bg`, `--p0-fg` … `--p7-fg` | The eight pastel pairs for tags and avatars |
 | `--blob-1` … `--blob-3` | The soft background shapes on the sign-in page |
 
-Keep text on `--surface` readable: aim for a contrast of at least 4.5:1 for `--text-2`.
+Keep text readable (WCAG AA). Text sits on `--bg`, `--sidebar`, `--surface`,
+`--surface-2`, `--surface-3` (selected row) and `--accent-soft` (checked row), so check
+each:
+
+- `--text-3` (dates, hints): at least 4.5:1 on all of them.
+- `--text-2`: a clear step above that, about 6:1 (or halfway to `--text` when the main
+  text has less to spare).
+- `--accent-contrast` on `--accent` (button labels): at least 4.5:1.
+
+`make_theme.py` does this for you: it moves `--text-2`, `--text-3` and `--accent` only as
+far as they need to go, toward `--text` and `--accent-strong`, so the theme keeps its hues.

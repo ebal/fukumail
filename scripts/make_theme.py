@@ -32,6 +32,40 @@ def mix(a, b, t):
     return hexc(tuple(a[i] * t + b[i] * (1 - t) for i in range(3)))
 
 
+def luminance(h):
+    c = [v / 255 for v in rgb(h)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def ratio(a, b):
+    """WCAG contrast ratio of two colours (1 to 21)."""
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+AA = 4.5          # WCAG AA for normal-size text: faint text (--text-3) and button labels
+SECONDARY = 6.0   # --text-2 aims here, a visible step above --text-3 ...
+
+
+def secondary_need(text, backgrounds):
+    """... but never past halfway to --text, so the three text tiers stay apart even in a
+    theme whose main text has little contrast to spare."""
+    return min(SECONDARY, (AA + min(ratio(text, b) for b in backgrounds)) / 2)
+
+
+def readable(fg, backgrounds, *towards, need=AA):
+    """fg, moved only as far as needed toward each colour in `towards` (in turn) until its
+    contrast on every background reaches `need`. Keeps the theme's hue where it can."""
+    for target in towards:
+        for i in range(101):
+            c = mix(target, fg, i / 100)
+            if min(ratio(c, b) for b in backgrounds) >= need:
+                return c
+        fg = target
+    return fg
+
+
 def rgba(h, alpha):
     r, g, b = rgb(h)
     return f"rgba({r}, {g}, {b}, {alpha})"
@@ -130,11 +164,13 @@ PALETTES = {
 def build(pid, p):
     dark = p["mode"] == "dark"
     bg = p["bg"]
+    # Text on accent-coloured buttons must be readable: deepen the accent toward accent_strong.
+    contrast = p["bg"] if dark else "#ffffff"
+    accent = readable(p["accent"], [contrast], p["accent_strong"], "#ffffff" if dark else "#000000")
     if dark:
-        accent_soft = mix(p["accent"], p["surface"], 0.2)
-        surface3 = mix(p["accent"], p["surface"], 0.16)
+        accent_soft = mix(accent, p["surface"], 0.2)
+        surface3 = mix(accent, p["surface"], 0.16)
         pairs = [(mix(c, p["surface"], 0.22), mix(c, "#ffffff", 0.85)) for c in p["tags"]]
-        contrast = p["bg"]
         shadow1 = "0 1px 2px rgba(0, 0, 0, 0.25)"
         shadow2 = "0 24px 50px -18px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3)"
         scrim = "rgba(5, 4, 10, 0.55)"
@@ -142,16 +178,20 @@ def build(pid, p):
         soft = lambda c: mix(c, p["surface"], 0.18)  # noqa: E731
         blobs = [mix(p["tags"][0], bg, 0.25), mix(p["tags"][5], bg, 0.22), mix(p["tags"][1], bg, 0.2)]
     else:
-        accent_soft = mix(p["accent"], p["surface"], 0.14)
-        surface3 = mix(p["accent"], p["surface"], 0.12)
+        accent_soft = mix(accent, p["surface"], 0.14)
+        surface3 = mix(accent, p["surface"], 0.12)
         pairs = [(mix(c, p["surface"], 0.2), mix(c, "#000000", 0.72)) for c in p["tags"]]
-        contrast = "#ffffff"
         shadow1 = f"0 1px 2px {rgba(p['text'], 0.04)}, 0 1px 3px {rgba(p['text'], 0.05)}"
         shadow2 = f"0 18px 40px -16px {rgba(p['text'], 0.22)}, 0 2px 6px {rgba(p['text'], 0.05)}"
         scrim = rgba(p["text"], 0.28)
         paper = "#ffffff"
         soft = lambda c: mix(c, p["surface"], 0.14)  # noqa: E731
         blobs = [mix(p["tags"][0], bg, 0.22), mix(p["tags"][2], bg, 0.2), mix(p["tags"][1], bg, 0.2)]
+    # Secondary and faint text (dates, hints) must be readable on every surface they sit
+    # on, selected and checked rows included: move them toward the main text colour.
+    surfaces = [bg, p["sidebar"], p["surface"], p["surface2"], surface3, accent_soft]
+    text2 = readable(p["text2"], surfaces, p["text"], need=secondary_need(p["text"], surfaces))
+    text3 = readable(p["text3"], surfaces, p["text"])
     lines = [
         "/*",
         f" * @name  {p['name']}",
@@ -174,10 +214,10 @@ def build(pid, p):
         f"  --border-strong: {mix(p['text3'], p['border'], 0.35)};",
         "",
         f"  --text: {p['text']};",
-        f"  --text-2: {p['text2']};",
-        f"  --text-3: {p['text3']};",
+        f"  --text-2: {text2};",
+        f"  --text-3: {text3};",
         "",
-        f"  --accent: {p['accent']};",
+        f"  --accent: {accent};",
         f"  --accent-strong: {p['accent_strong']};",
         f"  --accent-soft: {accent_soft};",
         f"  --accent-contrast: {contrast};",
@@ -195,7 +235,7 @@ def build(pid, p):
         "",
         f"  --shadow-1: {shadow1};",
         f"  --shadow-2: {shadow2};",
-        f"  --ring: 0 0 0 3px {rgba(p['accent'], 0.35)};",
+        f"  --ring: 0 0 0 3px {rgba(accent, 0.35)};",
         "",
     ]
     for i, (b, f) in enumerate(pairs):
