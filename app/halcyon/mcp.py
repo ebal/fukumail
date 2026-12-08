@@ -306,6 +306,9 @@ def _handle(user, msg):
 async def mcp_post(request: Request):
     if not config.get("mcp.enabled", True):
         return JSONResponse({"error": "MCP is disabled"}, status_code=404)
+    # MCP signs in with personal API tokens, so "Allow API tokens" (api.enabled) covers it too.
+    if not config.get("api.enabled", True):
+        return JSONResponse({"error": "API tokens are turned off by the administrator"}, status_code=403)
     user = await run_in_threadpool(bearer_user, request)
     if not user:
         return JSONResponse({"error": "Bearer token required (create one in Settings → API & agents)"},

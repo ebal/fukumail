@@ -159,7 +159,7 @@ function pageGeneral() {
 function pageApi() {
   return `<h1>API &amp; MCP</h1><p class="lead">People create their own tokens in the app (Settings → API &amp; agents). Here you decide what tokens may do.</p>
     ${section({ id: 'api', title: 'REST API', iconName: 'code', resetSection: 'api',
-      fields: [{ key: 'api.enabled', label: 'Allow API tokens', type: 'bool', hint: 'The web app itself keeps working either way.' }],
+      fields: [{ key: 'api.enabled', label: 'Allow API tokens', type: 'bool', hint: 'Off: tokens stop working for the REST API and for AI agents (MCP). The web app itself keeps working.' }],
       extra: '<p class="hint">Reference: <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a></p>' })}
     ${section({ id: 'mcp', title: 'MCP for AI agents', iconName: 'zap', resetSection: 'mcp',
       fields: [{ key: 'mcp.enabled', label: 'Enable the MCP endpoint (/mcp)', type: 'bool' },

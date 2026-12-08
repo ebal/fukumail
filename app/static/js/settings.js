@@ -106,15 +106,15 @@ function render(app, tab, body) {
     const base = me.app.base_url || location.origin;
     html += `<h3>API &amp; agents</h3>
       <p class="muted">Let scripts and local AI agents read, search, tag and draft mail as you. Each token works like your password: keep it private, revoke it when done.</p>
-      ${me.app.api_enabled ? '' : '<div class="banner">The administrator turned the API off.</div>'}
+      ${me.app.api_enabled ? '' : '<div class="banner">The administrator turned API tokens off, so they don\'t work for scripts or agents right now.</div>'}
       <div class="row" style="margin:1rem 0"><input class="input grow" id="tok-name" placeholder="Token name, e.g. Claude on my laptop"><button class="btn btn-primary" data-new-token>${icon('key')}Create token</button></div>
       <div id="tok-new"></div>
       <div class="list-rows" id="tok-list"><div class="faint">Loading…</div></div>
       <h4>Connect an AI agent (MCP)</h4>
-      ${me.app.mcp_enabled ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
+      ${me.app.mcp_enabled && me.app.api_enabled ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
       <div class="code">claude mcp add --transport http ${esc(me.app.name.toLowerCase().replace(/\W+/g, '-'))} ${esc(base)}/mcp \\
   --header "Authorization: Bearer YOUR_TOKEN"</div>
-      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft; sending is off unless your administrator allows it.</p>` : '<p class="muted">MCP is turned off by the administrator.</p>'}
+      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft; sending is off unless your administrator allows it.</p>` : `<p class="muted">${me.app.mcp_enabled ? 'Agents sign in with an API token, and those are turned off.' : 'MCP is turned off by the administrator.'}</p>`}
       <h4>REST API</h4>
       <div class="code">curl -H "Authorization: Bearer YOUR_TOKEN" ${esc(base)}/api/messages?folder=INBOX&amp;limit=5</div>
       <p class="hint" style="margin-top:.6rem">Every endpoint is described at <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a>.</p>`;

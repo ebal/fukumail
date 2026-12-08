@@ -9,7 +9,7 @@ Authorization: Bearer hal_…
 ```
 
 A token acts as you; revoke it in the same place. The administrator can turn tokens off
-(`api.enabled: false`). The web app itself uses a session cookie, plus an `X-Halcyon: 1`
+(`api.enabled: false`), for the REST API and for `/mcp`. The web app itself uses a session cookie, plus an `X-Halcyon: 1`
 header on changes.
 
 ## REST

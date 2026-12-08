@@ -64,7 +64,7 @@ search:
   engine: sqlite        # SQLite FTS5; the local-index plugin adds message bodies
 
 api:
-  enabled: true         # personal API tokens (Settings → API & agents)
+  enabled: true         # personal API tokens (Settings → API & agents), for the REST API and MCP
 
 mcp:
   enabled: true         # Model Context Protocol endpoint at /mcp for AI agents

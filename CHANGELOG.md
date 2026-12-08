@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Turning API tokens off (Admin → "Allow API tokens") now turns them off for AI agents on `/mcp` too, not only for the REST API.
 - Fix a way around the sign-in rate limit: Halcyon believed `X-Forwarded-For` from anyone, so each attempt could claim a new address. It now believes only the proxies in `FORWARDED_ALLOW_IPS` (by default this host and Docker's networks; set it in `.env` for a proxy on another machine).
 - Keep the rate limiter's memory bounded, however many addresses fail to sign in.
 - One-click unsubscribe and push notifications now connect to the address they checked, so a DNS server can't point them at machines on Halcyon's network (DNS rebinding). Feeds, CalDAV/CardDAV and sending servers share the same check.
