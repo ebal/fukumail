@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-08
+
 ### Added
 
 - `folder-colors` plugin (off by default): give your folders a colour from the theme's palette, from a folder's right-click menu or in Settings → Folder colours. Only the folder's icon is coloured, so folders don't look like tags. An admin setting decides whether Inbox, Sent and the other special folders can be coloured too.
@@ -15,15 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Faster start-up. Halcyon draws the folders and the message list at once from what the device saved last time, then brings them up to date. A saved message opens at once too. On a connection with 80 ms delay, a reload went from about 1.4 s to 0.3 s before the first message shows, and opening a message from 200 ms to 10 ms.
-- Less to download: app and plugin files are cached by the browser until the next release or plugin change, and larger responses are compressed. The first load went from 460 KB to 124 KB, and a reload on the LAN from 232 KB to 8 KB.
+- Less to download: app and plugin files are cached by the browser until they change, and larger responses are compressed. The first load went from 460 KB to 124 KB, and a reload on the LAN from 232 KB to 8 KB.
 
 ### Fixed
 
-- Changes to the app reach browsers again. Static addresses carried only the release number and were cached for a year, so an update without a new release kept the old code and styles. They now carry a hash of the app's files too.
 - Every theme now meets WCAG AA contrast: faint text (dates, hints) reaches 4.5:1 on every surface, selected and checked rows included, secondary text stays a clear step above it, and button labels reach 4.5:1 on the accent. Colours moved only as far as needed, so each theme keeps its hues. `scripts/make_theme.py` applies the same rule to new themes. Lighthouse accessibility is now 100.
 - Builds can be reproduced: the image installs exact, hash-checked versions from `app/requirements.lock` (made with `scripts/lock.sh`), and `app/requirements.txt` gives every dependency an upper bound.
 - Halcyon looks names up through Docker (the host's resolvers) again, not Google's and Quad9's, so mail servers with LAN-only names work. Set `dns:` in `docker-compose.yml` if a server can't be found.
-- Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it. Lighthouse accessibility went from 88 to 96.
+- Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it.
 - Easier to read: the "New message" label is white again (it was grey on purple), and the sidebar's section titles and account names are darker.
 - The app and sign-in pages have a description for search engines and link previews.
 - Database upgrades now run in one transaction each. Before, a restart part-way through one could leave it half done, and Halcyon then failed to start.
