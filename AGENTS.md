@@ -52,6 +52,9 @@ screenshots with Playwright against the e2e stack.
 - Commits: Conventional Commits (`feat(search): ...`, `fix(imap): ...`).
 - Versions: SemVer in `VERSION`. Update `CHANGELOG.md` (Keep a Changelog) under
   `[Unreleased]`.
+- Python dependencies: change the ranges in `app/requirements.txt`, run `scripts/lock.sh`
+  (or `scripts/lock.sh upgrade`), rebuild and test. The image installs only the hashed
+  pins in `app/requirements.lock`.
 - Python: ruff config in `pyproject.toml`, 160 columns. Broad `except Exception`
   is fine around mail parsing and network I/O, and must log or return a safe value.
 - Bash: `#!/bin/bash` and `set -e -u -o pipefail`, quote every expansion, use
@@ -69,4 +72,4 @@ screenshots with Playwright against the e2e stack.
 | `examples/plugins/hello/` | Smallest complete plugin |
 | `docs/plugin.schema.json` | JSON Schema for `plugin.yaml` |
 | `tests/unit/`, `tests/e2e/` | pytest unit tests; GreenMail end-to-end stack |
-| `scripts/` | `test.sh`, `make_theme.py` |
+| `scripts/` | `test.sh`, `make_theme.py`, `lock.sh` (pins Python dependencies) |

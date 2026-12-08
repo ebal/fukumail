@@ -1,10 +1,12 @@
+# What Halcyon needs, with the ranges it is known to work with. The image installs the
+# exact versions in requirements.lock; regenerate that with scripts/lock.sh.
 fastapi>=0.115,<1
-uvicorn>=0.30
-python-multipart>=0.0.9
-PyYAML>=6.0
-nh3>=0.2.18
-cryptography>=42
-dnspython>=2.6
+uvicorn>=0.30,<1
+python-multipart>=0.0.9,<0.1
+PyYAML>=6.0,<7
+nh3>=0.2.18,<0.4
+cryptography>=42,<52
+dnspython>=2.6,<3
 icalendar>=6.1,<8
 recurring-ical-events>=3.3,<4
 feedparser>=6.0.11,<7

@@ -20,8 +20,9 @@ WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils \
  && rm -rf /var/lib/apt/lists/*
-COPY app/requirements.txt .
-RUN pip install -r requirements.txt
+# Exact versions and hashes (scripts/lock.sh writes the lock from requirements.txt).
+COPY app/requirements.lock .
+RUN pip install --require-hashes --no-deps -r requirements.lock
 
 COPY VERSION /app/VERSION
 COPY app/halcyon /app/halcyon

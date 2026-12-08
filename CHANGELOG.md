@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Builds can be reproduced: the image installs exact, hash-checked versions from `app/requirements.lock` (made with `scripts/lock.sh`), and `app/requirements.txt` gives every dependency an upper bound.
 - Halcyon looks names up through Docker (the host's resolvers) again, not Google's and Quad9's, so mail servers with LAN-only names work. Set `dns:` in `docker-compose.yml` if a server can't be found.
 - Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it. Lighthouse accessibility went from 88 to 96.
 - Easier to read: the "New message" label is white again (it was grey on purple), and the sidebar's section titles and account names are darker.
