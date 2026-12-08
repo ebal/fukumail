@@ -135,15 +135,31 @@ mk('Bob <bob@example.org>', 'Long read', 'Intro line. ' * 60 + '\nThe secret wor
 # sent to an alias
 mk('Hedy Lamarr <hedy@example.com>', 'Frequency hopping', 'Sent to your alias address. The rhythm is the key.', ago=7200, to='hello@example.com')
 
-for attempt in range(10):   # GreenMail can refuse the first logins right after it starts
-    try:
-        s = smtplib.SMTP('greenmail', 3025)
-        s.login('me@example.com', 'pw')
-        break
-    except (smtplib.SMTPException, OSError):
-        if attempt == 9:
-            raise
-        time.sleep(2)
+def connect(deadline=60):
+    """Sign in to GreenMail's SMTP, retrying until `deadline` seconds have passed: it can
+    refuse the first sign-ins after it starts. Uses AUTH PLAIN only: smtplib.login() would
+    fall back to AUTH LOGIN, which GreenMail always rejects (it doesn't take LOGIN's initial
+    response), and that error would hide the real one."""
+    started = time.monotonic()
+    while True:
+        s = None
+        try:
+            s = smtplib.SMTP('greenmail', 3025, timeout=15)
+            s.ehlo()
+            s.user, s.password = 'me@example.com', 'pw'
+            s.auth('PLAIN', s.auth_plain)
+            return s
+        except (smtplib.SMTPException, OSError) as exc:
+            if s is not None:
+                s.close()
+            waited = time.monotonic() - started
+            if waited > deadline:
+                raise
+            print(f'seed: GreenMail not ready after {waited:.0f}s ({type(exc).__name__}: {exc}), retrying', flush=True)
+            time.sleep(1)
+
+
+s = connect()
 for m in msgs:
     s.send_message(m, to_addrs=['me@example.com'])
 s.quit()
