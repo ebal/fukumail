@@ -1,6 +1,7 @@
 """End-to-end API checks against GreenMail. Run by scripts/test.sh (after seed.py)."""
 import http.cookiejar
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -632,7 +633,10 @@ lb = call("GET", "/api/plugins/backup/")
 check("backup: listed", [x["name"] for x in lb["backups"]] == [b["backup"]["name"]], lb)
 
 # --- loading fast: caching, versioned modules, compression --------------------------
-ver = call("GET", "/api/public-config")["version"]
+release = call("GET", "/api/public-config")["version"]
+# Static addresses carry the build: the release plus a hash of the app's files.
+ver = re.search(r'/static/css/base\.css\?v=([\w.-]+)"', opener.open(BASE + "/login", timeout=30).read().decode()).group(1)
+check("static: the build is the release plus a hash of the files", re.fullmatch(re.escape(release) + r"-[0-9a-f]{10}", ver), ver)
 
 
 def fetch(path, headers=None):

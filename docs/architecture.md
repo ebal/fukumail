@@ -161,11 +161,13 @@ Actions always call `expand(items)` to turn rows into real messages first. Plugi
 
 ## Start-up and caching
 
-- **Static files.** Pages load the modules as `?v=<VERSION>` (with `modulepreload`), and
-  `/static/js/*` rewrites the imports inside a module to the same version. A versioned
-  URL is cached for a year (`immutable`); without the version the browser asks each time
-  and gets `304` while the ETag matches. Plugin files use the file's modified time
-  (`plugins.asset_version`). A new release or a changed plugin gets new URLs.
+- **Static files.** Pages load the modules as `?v=<build>` (with `modulepreload`), where
+  the build (`main.BUILD`) is the release plus a hash of every file under `static/`. The
+  service worker carries it too. `/static/js/*` rewrites the imports inside a module to
+  the same build. A versioned URL is cached for a year (`immutable`); without the
+  version the browser asks each time and gets `304` while the ETag matches. Plugin files
+  use the file's modified time (`plugins.asset_version`). Any changed file, with or
+  without a new release, gets new URLs.
 - **Compression.** Responses over 1 KB are gzipped, except `text/event-stream`.
 - **Saved copies.** On secure pages the service worker (`sw.js`) keeps the last answer to
   each `/api/*` request in Cache Storage (`halcyon-api`). `boot()` asks for the account,

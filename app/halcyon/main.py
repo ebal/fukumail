@@ -52,14 +52,31 @@ async def security_headers(request: Request, call_next):
 
 
 # --- static files: cached for a year when versioned, checked each time when not ----------
-# Pages ask for /static/...?v=<version>, so a new release has new addresses and the browser
+# Pages ask for /static/...?v=<build>, so changed files get new addresses and the browser
 # never needs to ask again. Anything else is checked with the server each time (a cheap
 # 304 thanks to the ETag), so an upgrade is never mixed with old files.
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
+def _build_id() -> str:
+    """The release plus a hash of every file under static/: any change to the app's files
+    (even without a new VERSION) gives new addresses and a new service worker."""
+    h = hashlib.sha256()
+    for root, dirs, files in os.walk(STATIC):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            h.update(os.path.relpath(path, STATIC).encode() + b"\0")
+            with open(path, "rb") as fh:
+                h.update(fh.read())
+    return f"{__version__}-{h.hexdigest()[:10]}"
+
+
+BUILD = _build_id()
+
+
 def static_cache(request: Request) -> str:
-    return IMMUTABLE if request.query_params.get("v") == __version__ else "no-cache"
+    return IMMUTABLE if request.query_params.get("v") == BUILD else "no-cache"
 
 
 # Compress text over 1 KB: the app's JavaScript and CSS, and mail lists, shrink to about a
@@ -75,7 +92,7 @@ plugins.discover()
 plugins.load(app)
 plugins.start()
 sync.start()
-log.info("Halcyon %s: %d plugins found, %d enabled", __version__, len(plugins.manifests), len(plugins.enabled_ids()))
+log.info("Halcyon %s (static %s): %d plugins found, %d enabled", __version__, BUILD, len(plugins.manifests), len(plugins.enabled_ids()))
 
 _IMPORT = re.compile(r"""(\b(?:from|import)\s*\(?\s*)(['"])(\./[\w-]+\.js)\2""")
 
@@ -88,7 +105,7 @@ def _module(name: str, versioned: bool):
     with open(os.path.join(STATIC, "js", name), encoding="utf-8") as fh:
         src = fh.read()
     if versioned:
-        src = _IMPORT.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}?v={__version__}{m.group(2)}", src)
+        src = _IMPORT.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}?v={BUILD}{m.group(2)}", src)
     body = src.encode()
     return body, '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
 
@@ -98,7 +115,7 @@ def static_module(name: str, request: Request):
     # Registered before the /static mount, so it answers for the app's modules.
     if not re.fullmatch(r"[\w-]+\.js", name) or not os.path.isfile(os.path.join(STATIC, "js", name)):
         return Response(status_code=404)
-    body, etag = _module(name, request.query_params.get("v") == __version__)
+    body, etag = _module(name, request.query_params.get("v") == BUILD)
     headers = {"Cache-Control": static_cache(request), "ETag": etag}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
@@ -111,7 +128,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _page(name):
     with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
         html = fh.read()
-    html = html.replace("__VERSION__", __version__).replace("__APP_NAME__", config.get("app.name", "Halcyon"))
+    html = html.replace("__VERSION__", BUILD).replace("__APP_NAME__", config.get("app.name", "Halcyon"))
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -150,7 +167,7 @@ def api_docs():
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
     with open(os.path.join(STATIC, "js", "sw.js"), encoding="utf-8") as fh:
-        js = fh.read().replace("__VERSION__", __version__)
+        js = fh.read().replace("__VERSION__", BUILD)
     return Response(js, media_type="text/javascript", headers={"Cache-Control": "no-cache",
                                                                 "Service-Worker-Allowed": "/"})
 
