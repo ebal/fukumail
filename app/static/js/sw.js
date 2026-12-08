@@ -8,8 +8,9 @@ const SHELL = [
   v('/static/css/base.css'), v('/static/css/app.css'), v('/static/js/theme-boot.js'), v('/static/js/app.js'),
   v('/static/themes/light.css'), v('/static/themes/dark.css'),
   '/static/themes/light.css', '/static/themes/dark.css',
-  '/static/js/api.js', '/static/js/icons.js', '/static/js/store.js', '/static/js/util.js',
-  '/static/js/compose.js', '/static/js/settings.js',
+  // the modules as app.js imports them (the server adds ?v= to its imports)
+  v('/static/js/api.js'), v('/static/js/icons.js'), v('/static/js/store.js'), v('/static/js/util.js'),
+  v('/static/js/compose.js'), v('/static/js/settings.js'),
 ];
 const NO_CACHE = ['/api/admin', '/api/login', '/api/logout', '/api/tokens', '/api/message/source', '/api/contacts', '/api/events'];
 

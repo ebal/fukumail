@@ -31,6 +31,11 @@ ASSET_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+
                ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp"}
 
 
+def asset_version(path):
+    """A plugin file's version for its address: its modification time in milliseconds."""
+    return str(os.stat(path).st_mtime_ns // 1_000_000)
+
+
 class Storage:
     """Per-user key/value storage for a plugin (JSON values)."""
 
@@ -193,11 +198,18 @@ class PluginManager:
             public = {k: v for k, v in self.settings(pid).items() if k not in secret}
             out.append({
                 "id": pid, "name": m.get("name", pid),
-                "script": f"/plugins/{pid}/{script}" if os.path.isfile(os.path.join(d, script)) else None,
-                "style": f"/plugins/{pid}/{style}" if os.path.isfile(os.path.join(d, style)) else None,
+                "script": self._asset_url(pid, d, script),
+                "style": self._asset_url(pid, d, style),
                 "settings": public,
             })
         return out
+
+    @staticmethod
+    def _asset_url(pid, d, rel):
+        """/plugins/<id>/<file>?v=<when the file last changed>, or None when there is no such
+        file. The version lets browsers keep it for a year: a changed file has a new address."""
+        path = os.path.join(d, rel)
+        return f"/plugins/{pid}/{rel}?v={asset_version(path)}" if os.path.isfile(path) else None
 
     def asset_path(self, pid, rel):
         if pid not in self.dirs:

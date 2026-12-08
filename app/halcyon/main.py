@@ -1,15 +1,19 @@
 """Halcyon application entry point (uvicorn halcyon.main:app)."""
+import functools
+import hashlib
 import logging
 import os
+import re
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, admin, api, db, mcp, themes
 from .config import config
 from .mail import sync
-from .plugins import ASSET_TYPES, plugins
+from .plugins import ASSET_TYPES, asset_version, plugins
 from .security import SESSION_COOKIE, _session_user_id, app_secret
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -39,9 +43,29 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-    if request.url.path.startswith("/api/") and "Cache-Control" not in response.headers:
+    path = request.url.path
+    if path.startswith("/api/") and "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-store" if request.method != "GET" else "private, no-cache"
+    elif path.startswith("/static/") and "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = static_cache(request)
     return response
+
+
+# --- static files: cached for a year when versioned, checked each time when not ----------
+# Pages ask for /static/...?v=<version>, so a new release has new addresses and the browser
+# never needs to ask again. Anything else is checked with the server each time (a cheap
+# 304 thanks to the ETag), so an upgrade is never mixed with old files.
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+def static_cache(request: Request) -> str:
+    return IMMUTABLE if request.query_params.get("v") == __version__ else "no-cache"
+
+
+# Compress text over 1 KB: the app's JavaScript and CSS, and mail lists, shrink to about a
+# third. Server-sent events (/api/events) are left alone by Starlette, so live updates
+# aren't held back.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 
 app.include_router(api.router)
@@ -52,6 +76,34 @@ plugins.load(app)
 plugins.start()
 sync.start()
 log.info("Halcyon %s: %d plugins found, %d enabled", __version__, len(plugins.manifests), len(plugins.enabled_ids()))
+
+_IMPORT = re.compile(r"""(\b(?:from|import)\s*\(?\s*)(['"])(\./[\w-]+\.js)\2""")
+
+
+@functools.lru_cache(maxsize=64)
+def _module(name: str, versioned: bool):
+    """A module of the app, and its ETag. Versioned, its imports of sibling modules get the
+    same ?v=, so the whole module graph can be cached for a year like the page's own
+    <script> (and isn't mixed with an older release's modules after an upgrade)."""
+    with open(os.path.join(STATIC, "js", name), encoding="utf-8") as fh:
+        src = fh.read()
+    if versioned:
+        src = _IMPORT.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}?v={__version__}{m.group(2)}", src)
+    body = src.encode()
+    return body, '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+
+
+@app.get("/static/js/{name}", include_in_schema=False)
+def static_module(name: str, request: Request):
+    # Registered before the /static mount, so it answers for the app's modules.
+    if not re.fullmatch(r"[\w-]+\.js", name) or not os.path.isfile(os.path.join(STATIC, "js", name)):
+        return Response(status_code=404)
+    body, etag = _module(name, request.query_params.get("v") == __version__)
+    headers = {"Cache-Control": static_cache(request), "ETag": etag}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="text/javascript; charset=utf-8", headers=headers)
+
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -120,12 +172,14 @@ def favicon():
 
 
 @app.get("/plugins/{pid}/{path:path}", include_in_schema=False)
-def plugin_asset(pid: str, path: str):
+def plugin_asset(pid: str, path: str, request: Request):
     found = plugins.asset_path(pid, path)
     if not found or not plugins.is_enabled(pid):
         return Response(status_code=404)
+    # Addressed with its current version (as /api/me gives it), it can be kept for a year.
+    fresh = request.query_params.get("v") == asset_version(found)
     return FileResponse(found, media_type=ASSET_TYPES[os.path.splitext(found)[1]],
-                        headers={"Cache-Control": "no-cache"})
+                        headers={"Cache-Control": IMMUTABLE if fresh else "no-cache"})
 
 
 @app.get("/themes/user/{fname}", include_in_schema=False)

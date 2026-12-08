@@ -8,6 +8,11 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
   <script src="/static/js/theme-boot.js?v=__VERSION__"></script>
+  <!-- The app's modules, fetched together instead of one import level at a time -->
+  <link rel="modulepreload" href="/static/js/login.js?v=__VERSION__">
+  <link rel="modulepreload" href="/static/js/api.js?v=__VERSION__">
+  <link rel="modulepreload" href="/static/js/icons.js?v=__VERSION__">
+  <link rel="modulepreload" href="/static/js/util.js?v=__VERSION__">
   <link rel="stylesheet" href="/static/css/base.css?v=__VERSION__">
   <style>
     body { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }

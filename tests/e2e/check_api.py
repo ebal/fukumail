@@ -631,6 +631,48 @@ check("backup: made and checked", b.get("ok") and b["backup"]["name"].endswith("
 lb = call("GET", "/api/plugins/backup/")
 check("backup: listed", [x["name"] for x in lb["backups"]] == [b["backup"]["name"]], lb)
 
+# --- loading fast: caching, versioned modules, compression --------------------------
+ver = call("GET", "/api/public-config")["version"]
+
+
+def fetch(path, headers=None):
+    req = urllib.request.Request(BASE + path, headers=headers or {})
+    try:
+        with opener.open(req, timeout=30) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+st, h, body = fetch(f"/static/js/app.js?v={ver}")
+check("static: a versioned file is cached for a year", st == 200 and "immutable" in h.get("Cache-Control", ""), h.get("Cache-Control"))
+check("static: its imports carry the same version", f"from './api.js?v={ver}'" in body.decode() and "from './api.js'" not in body.decode())
+st, h, _ = fetch("/static/js/app.js")
+etag = h.get("ETag")
+check("static: an unversioned file is checked each time", st == 200 and h.get("Cache-Control") == "no-cache" and etag, (h.get("Cache-Control"), etag))
+st, _, _ = fetch("/static/js/app.js", {"If-None-Match": etag})
+check("static: unchanged, it answers 304", st == 304, st)
+st, h, _ = fetch(f"/static/css/app.css?v={ver}")
+check("static: versioned CSS is cached for a year", "immutable" in h.get("Cache-Control", ""), h.get("Cache-Control"))
+script = next(p["script"] for p in call("GET", "/api/me")["plugins"] if p.get("script"))
+st, h, _ = fetch(script)
+check("plugins: a file at its current version is cached for a year", "?v=" in script and st == 200 and "immutable" in h.get("Cache-Control", ""),
+      (script, h.get("Cache-Control")))
+st, h, _ = fetch(script.split("?")[0])
+check("plugins: without a version it is checked each time", st == 200 and h.get("Cache-Control") == "no-cache", h.get("Cache-Control"))
+st, h, _ = fetch("/static/js/../../halcyon/main.py")
+check("static: no way out of the static folder", st == 404, st)
+st, h, zipped = fetch(f"/static/js/app.js?v={ver}", {"Accept-Encoding": "gzip"})
+check("gzip: JavaScript is compressed", h.get("Content-Encoding") == "gzip" and len(zipped) < len(body) / 2,
+      (h.get("Content-Encoding"), len(zipped), len(body)))
+st, h, _ = fetch("/api/messages?folder=INBOX", {"Accept-Encoding": "gzip"})
+check("gzip: mail lists are compressed", h.get("Content-Encoding") == "gzip", h.get("Content-Encoding"))
+with opener.open(urllib.request.Request(BASE + "/api/events", headers={"Accept-Encoding": "gzip"}), timeout=20) as r:
+    first_line = r.readline().decode(errors="replace")
+    check("gzip: live events stay uncompressed and arrive at once",
+          r.headers.get("Content-Encoding") is None and first_line.startswith(("retry:", "event:", "data:", ":")),
+          (r.headers.get("Content-Encoding"), first_line[:40]))
+
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
 with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:
