@@ -33,16 +33,18 @@ class Account:
             self._password = decrypt(self.secret)
         return self._password
 
+    # A server typed at sign-in comes back marked "_custom": connections to it get the
+    # private-address check (imap.server_pin). The marker is never stored.
     @property
     def incoming(self):
         if self.custom_incoming.get("host"):
-            return self.custom_incoming
+            return {**self.custom_incoming, "_custom": True}
         return dict(config.get(f"mail.{self.protocol}", {}))
 
     @property
     def smtp(self):
         if self.custom_smtp.get("host"):
-            return self.custom_smtp
+            return {**self.custom_smtp, "_custom": True}
         return dict(config.get("mail.smtp", {}))
 
     @property
@@ -117,6 +119,27 @@ def default_protocol():
     if config.get("mail.pop3.enabled", False) and config.get("mail.pop3.host"):
         return "pop3"
     return "imap"
+
+
+def _server_key(protocol, server):
+    port = int(server.get("port") or (993 if protocol == "imap" else 995))
+    return protocol, (server.get("host") or "").strip().lower().rstrip("."), port
+
+
+def signs_in_elsewhere(email, protocol, incoming) -> bool:
+    """True when `email` is already a Halcyon user who reads mail through a different server
+    than `incoming` (a server typed at sign-in). Halcyon knows people by address, so a
+    password checked by someone else's server must not open that person's Halcyon:
+    their tokens, sending servers and saved passwords. Moving to a new server then needs
+    the administrator (Admin → Users: delete the user)."""
+    row = db.one("SELECT a.protocol, a.incoming FROM accounts a JOIN users u ON u.id = a.user_id "
+                 "WHERE u.email=? AND a.email=?", (email, email))
+    if not row:
+        return False
+    stored = json.loads(row["incoming"] or "{}")
+    if not stored.get("host"):
+        stored = dict(config.get(f"mail.{row['protocol']}", {}))
+    return _server_key(row["protocol"], stored) != _server_key(protocol, incoming)
 
 
 def normalise_login(login: str):

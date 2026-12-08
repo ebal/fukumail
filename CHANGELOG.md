@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a way around the sign-in rate limit: Halcyon believed `X-Forwarded-For` from anyone, so each attempt could claim a new address. It now believes only the proxies in `FORWARDED_ALLOW_IPS` (by default this host and Docker's networks; set it in `.env` for a proxy on another machine).
 - Keep the rate limiter's memory bounded, however many addresses fail to sign in.
 - One-click unsubscribe and push notifications now connect to the address they checked, so a DNS server can't point them at machines on Halcyon's network (DNS rebinding). Feeds, CalDAV/CardDAV and sending servers share the same check.
+- With "Let people enter their own servers at sign-in" on, a server someone types can no longer sign them in as a person who already uses Halcyon with a different server. Such a server accepts any password, so it opened that person's Halcyon: their tokens, sending servers and saved passwords. Moving someone to a new server now needs the administrator (Admin → Users).
+- Servers typed at sign-in can't be on private networks any more, so the sign-in page can't be used to probe the machines next to Halcyon. This covers reading mail (IMAP, POP3), sending and filters, and each connection goes to the address that was checked. The new `mail.allow_custom_private` setting allows LAN servers.
 - Mail saved for offline reading is removed when the session ends (expired or revoked) or the sign-in page opens, not only on Sign out, so the next person on a shared device can't read it. Sign out also drops attachments from the browser's cache. Unsent drafts and the outbox are kept.
 
 ## [0.16.0] - 2026-12-05

@@ -38,6 +38,7 @@ mail:
   login_domain: ""      # e.g. example.com, so people can type just "ada"
   username_format: email   # email | localpart | as_typed
   allow_custom_servers: false  # let people type any server at sign-in
+  allow_custom_private: false  # true lets those servers be on private networks (e.g. your LAN)
   save_sent: true       # copy sent mail to the Sent folder (off for Gmail)
   identities:           # extra "From" addresses people add in Settings → Writing
     enabled: true

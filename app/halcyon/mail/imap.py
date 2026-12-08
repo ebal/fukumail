@@ -9,6 +9,7 @@ import threading
 import time
 from email.utils import parsedate_to_datetime
 
+from .. import net
 from . import cache, query
 from .parse import summary_from_headers
 
@@ -88,15 +89,54 @@ def tls_context(verify=True):
     return ctx
 
 
+def server_pin(server: dict, port: int):
+    """The address to connect to for a server someone typed at sign-in (marked "_custom"
+    by accounts.Account and the sign-in route), checked like any address a person chooses:
+    not on a private network unless mail.allow_custom_private is on. None for the
+    administrator's own servers, which may well be on the LAN."""
+    if not server.get("_custom"):
+        return None
+    from ..config import config
+    try:
+        return net.resolve(server.get("host"), port, bool(config.get("mail.allow_custom_private")))
+    except net.BlockedAddress as exc:
+        raise MailError(f"{exc}, which your administrator doesn't allow for servers typed at sign-in"
+                        if "private" in str(exc) else str(exc)) from exc
+
+
+class _PinnedIMAP(imaplib.IMAP4):
+    """IMAP to `host`, connected to the address `pin` when one was checked."""
+
+    def __init__(self, host, port, pin, timeout):
+        self._pin = pin
+        super().__init__(host, port, timeout=timeout)
+
+    def _create_socket(self, timeout):
+        return socket.create_connection((self._pin or self.host, self.port), timeout)
+
+
+class _PinnedIMAPSSL(imaplib.IMAP4_SSL):
+    """IMAP over TLS: connected to `pin`, while the certificate is checked for `host`."""
+
+    def __init__(self, host, port, pin, ssl_context, timeout):
+        self._pin = pin
+        super().__init__(host, port, ssl_context=ssl_context, timeout=timeout)
+
+    def _create_socket(self, timeout):
+        sock = socket.create_connection((self._pin or self.host, self.port), timeout)
+        return self.ssl_context.wrap_socket(sock, server_hostname=self.host)
+
+
 def open_connection(server: dict, verify=True, timeout=20):
     host, port, sec = server.get("host"), int(server.get("port") or 993), server.get("security", "ssl")
     if not host:
         raise MailError("No IMAP server configured. Ask your administrator to finish setup.")
+    pin = server_pin(server, port)
     try:
         if sec == "ssl":
-            conn = imaplib.IMAP4_SSL(host, port, ssl_context=tls_context(verify), timeout=timeout)
+            conn = _PinnedIMAPSSL(host, port, pin, tls_context(verify), timeout)
         else:
-            conn = imaplib.IMAP4(host, port, timeout=timeout)
+            conn = _PinnedIMAP(host, port, pin, timeout)
             if sec == "starttls":
                 conn.starttls(ssl_context=tls_context(verify))
     except (OSError, imaplib.IMAP4.error) as exc:

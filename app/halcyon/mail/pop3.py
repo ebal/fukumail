@@ -1,12 +1,13 @@
 """POP3 backend. POP3 only offers an inbox, so messages are downloaded into SQLite
 and folders (Drafts, Sent, Archive, Trash...) are kept locally."""
 import poplib
+import socket
 import threading
 import time
 
 from .. import db
 from . import cache, query
-from .imap import MailError, tls_context
+from .imap import MailError, server_pin, tls_context
 from .parse import parse_message, snippet, summary_from_headers
 
 LOCAL_FOLDERS = [
@@ -18,15 +19,39 @@ _sync_locks = {}
 _last_sync = {}
 
 
+class _PinnedPOP3(poplib.POP3):
+    """POP3 to `host`, connected to the address `pin` when one was checked."""
+
+    def __init__(self, host, port, pin, timeout):
+        self._pin = pin
+        super().__init__(host, port, timeout)
+
+    def _create_socket(self, timeout):
+        return socket.create_connection((self._pin or self.host, self.port), timeout)
+
+
+class _PinnedPOP3SSL(poplib.POP3_SSL):
+    """POP3 over TLS: connected to `pin`, while the certificate is checked for `host`."""
+
+    def __init__(self, host, port, pin, context, timeout):
+        self._pin = pin
+        super().__init__(host, port, timeout=timeout, context=context)
+
+    def _create_socket(self, timeout):
+        sock = socket.create_connection((self._pin or self.host, self.port), timeout)
+        return self.context.wrap_socket(sock, server_hostname=self.host)
+
+
 def open_connection(server, verify=True, timeout=20):
     host, port, sec = server.get("host"), int(server.get("port") or 995), server.get("security", "ssl")
     if not host:
         raise MailError("No POP3 server configured. Ask your administrator to finish setup.")
+    pin = server_pin(server, port)
     try:
         if sec == "ssl":
-            conn = poplib.POP3_SSL(host, port, timeout=timeout, context=tls_context(verify))
+            conn = _PinnedPOP3SSL(host, port, pin, tls_context(verify), timeout)
         else:
-            conn = poplib.POP3(host, port, timeout=timeout)
+            conn = _PinnedPOP3(host, port, pin, timeout)
             if sec == "starttls":
                 conn.stls(context=tls_context(verify))
     except (OSError, poplib.error_proto) as exc:

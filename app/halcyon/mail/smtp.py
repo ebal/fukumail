@@ -6,7 +6,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
 from ..net import blocked
-from .imap import MailError, tls_context
+from .imap import MailError, server_pin, tls_context
 
 
 class _Pinned:
@@ -67,7 +67,8 @@ def _connect(account, server_id=None):
     from .accounts import outgoing
     from ..config import config
     server, username, password, extra = outgoing(account, server_id)
-    pin = public_address(server["host"], int(server.get("port") or 587), bool(config.get("mail.user_smtp.allow_private"))) if extra else None
+    port = int(server.get("port") or 587)
+    pin = public_address(server["host"], port, bool(config.get("mail.user_smtp.allow_private"))) if extra else server_pin(server, port)
     conn = _open(server, account.tls_verify, pin=pin)
     try:
         if server.get("auth", True):
@@ -96,7 +97,8 @@ def _quit(conn):
 
 def check(server, username, password, verify=True, allow_private=False, extra=True):
     """Connects and signs in, without sending: is this server, username and password right?"""
-    pin = public_address(server["host"], int(server.get("port") or 587), allow_private) if extra else None
+    port = int(server.get("port") or 587)
+    pin = public_address(server["host"], port, allow_private) if extra else server_pin(server, port)
     conn = _open(server, verify, timeout=15, pin=pin)
     try:
         if server.get("auth", True):

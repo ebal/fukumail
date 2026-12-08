@@ -60,7 +60,14 @@ def login(body: LoginBody, request: Request, response: Response):
         protocol = body.protocol if body.protocol in ("imap", "pop3") else "imap"
         incoming = body.incoming.model_dump()
         smtp_cfg = body.smtp.model_dump() if body.smtp and body.smtp.host else {}
-    server = incoming or dict(config.get(f"mail.{protocol}", {}))
+        # Halcyon knows people by address: a server the visitor chose must not sign them in
+        # as someone who reads mail elsewhere (it would accept any password).
+        if accounts.signs_in_elsewhere(email, protocol, incoming):
+            login_limiter.fail(ip)
+            raise HTTPException(401, "This address already uses Halcyon with a different mail server. "
+                                     "Sign in with that server, or ask your administrator.")
+    # "_custom": connections to a server the visitor typed get the private-address check.
+    server = {**incoming, "_custom": True} if incoming else dict(config.get(f"mail.{protocol}", {}))
     verify = bool(config.get("mail.tls_verify", True))
     try:
         if protocol == "imap":
@@ -71,7 +78,7 @@ def login(body: LoginBody, request: Request, response: Response):
         login_limiter.fail(ip)
         raise HTTPException(401, str(exc)) from exc
     if body.smtp_password:
-        out = smtp_cfg or dict(config.get("mail.smtp", {}))
+        out = {**smtp_cfg, "_custom": True} if smtp_cfg else dict(config.get("mail.smtp", {}))
         if out.get("host") and out.get("auth", True):
             try:
                 smtpmod.check(out, out.get("username") or username, body.smtp_password, verify, extra=False)

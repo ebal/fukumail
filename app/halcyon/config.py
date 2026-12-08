@@ -32,6 +32,8 @@ DEFAULTS = {
         "login_domain": "",
         "username_format": "email",
         "allow_custom_servers": False,
+        # Servers typed at sign-in may not be on private networks unless this is on.
+        "allow_custom_private": False,
         "save_sent": True,
         # Extra "From" addresses people may send as. The SMTP server still decides
         # what it accepts; allowed_domains limits the choice here (empty = any).

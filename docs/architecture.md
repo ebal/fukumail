@@ -136,6 +136,14 @@ Sending (`service.send`) works like this:
    address's, else the account's default. A server that no longer exists falls back to the
    default. Servers people added connect only to public addresses, unless
    `mail.user_smtp.allow_private` is on.
+
+**Servers typed at sign-in** (`mail.allow_custom_servers`). Halcyon knows people by
+address, so `accounts.signs_in_elsewhere` refuses such a sign-in when the address is already
+a user who reads mail through a different server (protocol, host and port): that server
+would accept any password. `Account.incoming` and `Account.smtp` return these servers marked
+`_custom` (never stored), and `imap.server_pin` makes every IMAP, POP3, SMTP and ManageSieve
+connection to them refuse private addresses (unless `mail.allow_custom_private`) and
+connect to the address it checked.
 5. The message goes out over SMTP, a copy is saved to Sent, and the `after_send` hook runs.
 
 ## Frontend state

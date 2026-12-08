@@ -19,7 +19,7 @@ from fastapi import Body, Depends, HTTPException
 
 from halcyon.config import config
 from halcyon.mail import accounts
-from halcyon.mail.imap import tls_context
+from halcyon.mail.imap import MailError, server_pin, tls_context
 from halcyon.security import current_user
 
 log = logging.getLogger("halcyon.plugin.sieve")
@@ -247,10 +247,11 @@ class ManageSieve:
     """Just enough of RFC 5804: STARTTLS, AUTHENTICATE PLAIN, LISTSCRIPTS, GETSCRIPT,
     CHECKSCRIPT, PUTSCRIPT, SETACTIVE, LOGOUT."""
 
-    def __init__(self, host, port, security="starttls", verify=True, timeout=15):
+    def __init__(self, host, port, security="starttls", verify=True, timeout=15, address=None):
+        # address: where to connect when it was checked beforehand (TLS still checks host).
         self.host, self.verify = host, verify
         try:
-            sock = socket.create_connection((host, int(port)), timeout=timeout)
+            sock = socket.create_connection((address or host, int(port)), timeout=timeout)
         except OSError as exc:
             raise SieveError(f"Can't reach the filter server {host}:{port} ({exc.strerror or exc})") from exc
         if security == "ssl":
@@ -377,8 +378,13 @@ def register(api):
         host = setting("host", "") or acc.incoming.get("host")
         if not host:
             raise SieveError("No filter server is configured")
-        ms = ManageSieve(host, setting("port", 4190), setting("security", "starttls"),
-                         verify=bool(config.get("mail.tls_verify", True)))
+        port = int(setting("port", 4190))
+        try:   # the account's own server, typed at sign-in: same address check as for mail
+            address = None if setting("host", "") else server_pin(acc.incoming, port)
+        except MailError as exc:
+            raise SieveError(str(exc)) from exc
+        ms = ManageSieve(host, port, setting("security", "starttls"),
+                         verify=bool(config.get("mail.tls_verify", True)), address=address)
         try:
             ms.login(acc.username, acc.password)
         except Exception:

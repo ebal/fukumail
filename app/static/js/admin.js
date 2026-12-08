@@ -118,7 +118,8 @@ function pageMail() {
         { key: 'mail.login_domain', label: 'Default domain', placeholder: 'example.com', hint: 'Lets people type just their name instead of the full address.' },
         { key: 'mail.username_format', label: 'Server username', type: 'select', options: [['email', 'Full email address'], ['localpart', 'Only the part before @'], ['as_typed', 'Exactly what was typed']] },
         { key: 'mail.tls_verify', label: 'Verify TLS certificates', type: 'bool', hint: 'Turn off only for a server with a self-signed certificate on your own network.' },
-        { key: 'mail.allow_custom_servers', label: 'Let people enter their own servers at sign-in', type: 'bool', hint: 'Makes Halcyon usable with any provider. Leave off for a private server.' },
+        { key: 'mail.allow_custom_servers', label: 'Let people enter their own servers at sign-in', type: 'bool', hint: 'Makes Halcyon usable with any provider. Leave off for a private server. An address already in Halcyon keeps the server it signed in with.' },
+        { key: 'mail.allow_custom_private', label: 'Allow their servers on private networks', type: 'bool', hint: 'Off: Halcyon refuses servers typed at sign-in that are at private, loopback or link-local addresses, so the sign-in page can\'t reach machines next to it.' },
         { key: 'mail.save_sent', label: 'Save a copy of sent mail in the Sent folder', type: 'bool', hint: 'Turn off for providers that do this themselves (e.g. Gmail).' },
       ] })}
     ${section({ id: 'user_smtp', title: 'People\'s own sending servers', iconName: 'send', resetSection: 'mail',
