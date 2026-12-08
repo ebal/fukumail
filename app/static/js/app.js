@@ -43,7 +43,7 @@ let composer = null;
 
 const keyOf = (i) => `${i.account}|${i.folder}|${i.uid}`;
 const el = {
-  app: $('#app'), nav: $('#nav'), list: $('#list'), title: $('#list-title'), sub: $('#list-sub'),
+  app: $('#app'), nav: $('#nav'), list: $('#list'), scroll: $('#list-scroll'), extra: $('#list-extra'), title: $('#list-title'), sub: $('#list-sub'),
   search: $('#search'), reader: $('#reader'), empty: $('#reader-empty'), host: $('#message-host'),
   viewHost: $('#view-host'), bulk: $('#bulk'), net: $('#net'), emptyBtn: $('#empty-btn'),
 };
@@ -340,7 +340,7 @@ function updateTitle() {
 // The server pushes `mail` events (GET /api/events) when a folder changes: new mail
 // comes through IMAP IDLE within seconds, other folders within sync.active_seconds.
 function canReloadList() {
-  return !S.cur.view && !S.list.q && !S.filters.size && !el.list.scrollTop && !S.checked.size;
+  return !S.cur.view && !S.list.q && !S.filters.size && !el.scroll.scrollTop && !S.checked.size;
 }
 
 function refreshQuietly() {
@@ -360,7 +360,7 @@ function onMailEvent(ev) {
   if (canReloadList()) liveList();
   else if (ev.new) {
     toast(ev.new > 1 ? `${ev.new} new messages` : 'New message', {
-      action: 'Show', onAction: () => { el.list.scrollTop = 0; loadList(); },
+      action: 'Show', onAction: () => { el.scroll.scrollTop = 0; loadList(); },
     });
   }
 }
@@ -450,8 +450,9 @@ function expand(items) {
 
 function renderSkeleton() {
   el.list.classList.add('skeleton');
+  el.extra.innerHTML = '';
   el.list.innerHTML = Array.from({ length: 8 }, () =>
-    `<li class="msg"><div class="avatar" style="background:var(--surface-2)"></div><div><div class="bar" style="width:40%"></div><div class="bar" style="width:85%"></div><div class="bar" style="width:65%"></div></div></li>`).join('');
+    `<li class="msg" aria-hidden="true"><div class="avatar" style="background:var(--surface-2)"></div><div><div class="bar" style="width:40%"></div><div class="bar" style="width:85%"></div><div class="bar" style="width:65%"></div></div></li>`).join('');
 }
 
 function rowHtml(i) {
@@ -490,10 +491,10 @@ function rowActionsHtml(i) {
 // also looks inside attachments and every part of a message.
 function searchNote() {
   if (S.list.searched === 'index') {
-    return `<li class="list-note">Searched Halcyon's index of this folder.
-      <button class="linkish" data-act="deep">Search the mail server too</button><span class="faint"> · slower, also looks inside attachments</span></li>`;
+    return `<div class="list-note">Searched Halcyon's index of this folder.
+      <button class="linkish" data-act="deep">Search the mail server too</button><span class="faint"> · slower, also looks inside attachments</span></div>`;
   }
-  if (S.list.searched === 'server') return '<li class="list-note faint">Searched on the mail server.</li>';
+  if (S.list.searched === 'server') return '<div class="list-note faint">Searched on the mail server.</div>';
   return '';
 }
 
@@ -505,18 +506,17 @@ function renderList() {
   renderEmptyButton();
   if (!items.length) {
     const searching = buildQuery();
-    el.list.innerHTML = `<li class="list-empty">
+    el.list.innerHTML = '';
+    el.extra.innerHTML = `<div class="list-empty">
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="var(--p1-bg)"/><circle cx="84" cy="40" r="14" fill="var(--p4-bg)"/>
       <path d="M38 64c6 8 14 12 22 12s16-4 22-12" stroke="var(--p1-fg)" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
-      <div>${esc(S.list.error || (searching ? 'No messages match.' : 'All clear. Nothing here.'))}</div></li>${searchNote()}`;
+      <div>${esc(S.list.error || (searching ? 'No messages match.' : 'All clear. Nothing here.'))}</div></div>${searchNote()}`;
     S.list.error = null;
     renderBulk();
     return;
   }
-  let html = items.map(rowHtml).join('');
-  if (items.length < S.list.total) html += `<li class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></li>`;
-  html += searchNote();
-  el.list.innerHTML = html;
+  el.list.innerHTML = items.map(rowHtml).join('');
+  el.extra.innerHTML = (items.length < S.list.total ? '<div class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></div>' : '') + searchNote();
   renderBulk();
 }
 
@@ -1532,21 +1532,21 @@ function bindListGestures() {
     }, 190);
   };
   const setPull = (d) => {
-    el.list.style.transform = d ? `translateY(${d}px)` : '';
+    el.scroll.style.transform = d ? `translateY(${d}px)` : '';
     ptr.style.setProperty('--pull', `${d}px`);
     ptr.style.setProperty('--pull-p', Math.min(1, d / 64));
     ptr.classList.toggle('armed', d >= 64);
   };
 
-  el.list.addEventListener('touchstart', (e) => {
+  el.scroll.addEventListener('touchstart', (e) => {
     g = null;
     if (e.touches.length !== 1 || !touch() || S.cur.view || S.checked.size || ptr.classList.contains('busy')) return;
     const t = e.touches[0];
     const li = e.target.closest('.msg[data-key]');
-    g = { x: t.clientX, y: t.clientY, li, top: el.list.scrollTop <= 0, mode: null };
+    g = { x: t.clientX, y: t.clientY, li, top: el.scroll.scrollTop <= 0, mode: null };
   }, { passive: true });
 
-  el.list.addEventListener('touchmove', (e) => {
+  el.scroll.addEventListener('touchmove', (e) => {
     if (!g) return;
     const t = e.touches[0];
     const dx = t.clientX - g.x, dy = t.clientY - g.y;
@@ -1601,26 +1601,26 @@ function bindListGestures() {
       return;
     }
     if (cur.pull < 64) {
-      el.list.style.transition = 'transform 180ms var(--ease)';
+      el.scroll.style.transition = 'transform 180ms var(--ease)';
       setPull(0);
-      setTimeout(() => { el.list.style.transition = ''; }, 190);
+      setTimeout(() => { el.scroll.style.transition = ''; }, 190);
       return;
     }
     ptr.classList.add('busy');
-    el.list.style.transition = 'transform 180ms var(--ease)';
+    el.scroll.style.transition = 'transform 180ms var(--ease)';
     setPull(56);
     try {
       await Promise.all([loadFolders(), loadList({ silent: true })]);
     } finally {
       ptr.classList.remove('busy');
       setPull(0);
-      setTimeout(() => { el.list.style.transition = ''; }, 190);
+      setTimeout(() => { el.scroll.style.transition = ''; }, 190);
     }
   };
-  el.list.addEventListener('touchend', end);
-  el.list.addEventListener('touchcancel', end);
+  el.scroll.addEventListener('touchend', end);
+  el.scroll.addEventListener('touchcancel', end);
   // A swipe is not a tap: don't open the message underneath.
-  el.list.addEventListener('click', (e) => {
+  el.scroll.addEventListener('click', (e) => {
     if (Date.now() - swipedAt < 400) { e.stopPropagation(); e.preventDefault(); }
   }, true);
 }
@@ -1715,7 +1715,7 @@ function bind() {
   });
 
   // list
-  el.list.addEventListener('click', (e) => {
+  el.scroll.addEventListener('click', (e) => {
     if (e.target.closest('[data-act="more"]')) return loadList({ append: true });
     if (e.target.closest('[data-act="deep"]')) {
       const q = buildQuery();
@@ -1766,9 +1766,9 @@ function bind() {
     keys.forEach((k) => el.list.querySelector(`[data-key="${CSS.escape(k)}"]`)?.classList.add('dragging'));
   });
   el.list.addEventListener('dragend', () => $$('.dragging', el.list).forEach((x) => x.classList.remove('dragging')));
-  el.list.addEventListener('scroll', () => {
+  el.scroll.addEventListener('scroll', () => {
     if (S.list.loading || S.list.items.length >= S.list.total) return;
-    if (el.list.scrollTop + el.list.clientHeight > el.list.scrollHeight - 300) loadList({ append: true });
+    if (el.scroll.scrollTop + el.scroll.clientHeight > el.scroll.scrollHeight - 300) loadList({ append: true });
   });
 
   // search & filters

@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it. Lighthouse accessibility went from 88 to 96.
+- Easier to read: the "New message" label is white again (it was grey on purple), and the sidebar's section titles and account names are darker.
+- The app and sign-in pages have a description for search engines and link previews.
 - Database upgrades now run in one transaction each. Before, a restart part-way through one could leave it half done, and Halcyon then failed to start.
 
 ### Security
