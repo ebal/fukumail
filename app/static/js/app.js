@@ -1,4 +1,4 @@
-import { api, qs } from './api.js';
+import { api, cached, qs } from './api.js';
 import { icon, injectSprite, ROLE_ICONS } from './icons.js';
 import { store } from './store.js';
 import {
@@ -315,9 +315,9 @@ async function renderOutbox() {
   slot.innerHTML = html ? `<div class="nav-title"><span>On this device</span></div>${html}` : '';
 }
 
-async function loadFolders() {
+async function loadFolders(pending) {
   try {
-    const res = await api('/api/folders');
+    const res = await (pending || api('/api/folders'));
     S.accounts = res.accounts;
   } catch (e) {
     if (!e.offline) toast(e.message, { error: true });
@@ -326,8 +326,8 @@ async function loadFolders() {
   updateTitle();
 }
 
-async function loadTags() {
-  try { S.tags = (await api('/api/tags')).tags; } catch { /* offline */ }
+async function loadTags(pending) {
+  try { S.tags = (await (pending || api('/api/tags'))).tags; } catch { /* offline */ }
 }
 
 function updateTitle() {
@@ -394,22 +394,36 @@ async function loadList({ append = false, silent = false } = {}) {
   const folder = everywhere ? '__all__' : S.cur.folder;
   // "Search the mail server too" holds for this folder and query only.
   const deep = !!q && S.list.deepFor === `${S.cur.account}|${folder}|${q}`;
-  if (!append && !silent) renderSkeleton();
-  S.list.loading = true;
-  try {
-    const res = await api('/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q, deep: deep ? 1 : undefined }));
-    if (token !== S.list.token) return;
+  const url = '/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q, deep: deep ? 1 : undefined });
+  const use = (res) => {
     S.list.searched = !q ? '' : deep ? 'server' : res.local ? 'index' : '';
     const gone = pendingKeys();
     const fresh = gone.size ? res.items.filter((i) => !gone.has(keyOf(i))) : res.items;
     S.list.raw = append ? S.list.raw.concat(fresh) : fresh;
     S.list.items = transform(S.list.raw);
     S.list.total = Math.max(0, res.total - (res.items.length - fresh.length));
+  };
+  // A list saved on this device shows at once (no skeleton); the server's answer replaces it.
+  let shown = false;
+  if (!append && !silent) {
+    const saved = await cached(url);
+    if (token !== S.list.token) return;
+    if (saved?.items) { use(saved); renderList(); shown = true; } else renderSkeleton();
+  }
+  S.list.loading = true;
+  try {
+    const res = await api(url);
+    if (token !== S.list.token) return;
+    use(res);
     if (res.errors?.length) toast(res.errors[0], { error: true });
   } catch (e) {
     if (token !== S.list.token) return;
-    if (!append) { S.list.raw = []; S.list.items = []; }
-    S.list.error = e.offline ? 'You are offline, and this folder isn\'t saved on this device yet.' : e.message;
+    if (shown) {
+      if (!e.offline) toast(e.message, { error: true });     // keep showing the saved list
+    } else {
+      if (!append) { S.list.raw = []; S.list.items = []; }
+      S.list.error = e.offline ? 'You are offline, and this folder isn\'t saved on this device yet.' : e.message;
+    }
   } finally {
     S.list.loading = false;
   }
@@ -992,19 +1006,38 @@ async function openMessage(item, { focusList = false } = {}) {
   if (phone() && history.state?.halcyon !== 'message') history.pushState({ halcyon: 'message' }, '');
   el.host.innerHTML = `<div class="reader-bar" id="reader-bar"></div><div class="reader-scroll" id="reader-scroll"><div class="reader-inner" style="display:grid;place-items:center;min-height:40vh"><div class="spinner"></div></div></div>`;
   renderReaderBar();
-  try {
-    const msg = await api('/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid }));
-    if (S.open?.key !== key) return;
-    S.open.msg = msg;
+  const url = '/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid });
+  const show = (m) => {
+    S.open.msg = m;
     S.viewMode = prefs().view_mode === 'text' ? 'text' : 'html';
     renderMessage();
-    clearTimeout(markTimer);
-    if (!msg.seen && prefs().mark_read !== 'never') {
-      markTimer = setTimeout(() => { if (S.open?.key === key) setFlag('\\Seen', true, [item]); }, 700);
-    }
+  };
+  // A copy saved on this device (recent mail is saved ahead) shows at once. The server's
+  // answer then updates it: only the toolbar when just the flags changed, so the message
+  // doesn't redraw under the reader.
+  const saved = await cached(url);
+  if (S.open?.key !== key) return;
+  if (saved) show(saved);
+  let msg;
+  try {
+    msg = await api(url);
+    if (S.open?.key !== key) return;
+    const content = (m) => JSON.stringify({ ...m, flags: null, seen: null, flagged: null });
+    if (!saved || content(saved) !== content(msg)) show(msg);
+    else { S.open.msg = msg; renderReaderBar(); }
   } catch (e) {
     if (S.open?.key !== key) return;
-    $('#reader-scroll').innerHTML = `<div class="reader-empty"><div><h2>${e.offline ? 'Not available offline' : 'Couldn\'t open this message'}</h2><p>${esc(e.offline ? 'This message wasn\'t saved on this device before you went offline.' : e.message)}</p></div></div>`;
+    if (!saved) {
+      $('#reader-scroll').innerHTML = `<div class="reader-empty"><div><h2>${e.offline ? 'Not available offline' : 'Couldn\'t open this message'}</h2><p>${esc(e.offline ? 'This message wasn\'t saved on this device before you went offline.' : e.message)}</p></div></div>`;
+      return;
+    }
+    if (!e.offline) toast(e.message, { error: true });
+    msg = saved;                                   // offline: the saved copy is the best there is
+  }
+  // Read or unread as the server says now (a saved copy may be older).
+  clearTimeout(markTimer);
+  if (!msg.seen && prefs().mark_read !== 'never') {
+    markTimer = setTimeout(() => { if (S.open?.key === key) setFlag('\\Seen', true, [item]); }, 700);
   }
 }
 
@@ -1885,8 +1918,14 @@ function startPlugin(id) {
   try { plugins[id](appApi, meta.settings || {}); } catch (e) { console.error(`[halcyon] plugin ${id} failed`, e); }
 }
 
+const pluginAssets = new Set();   // plugins whose files are already on the page
+
+// Returns a promise that settles once the new plugins' scripts have run (or failed to load).
 function loadPluginAssets() {
+  const loads = [];
   for (const p of S.me.plugins || []) {
+    if (pluginAssets.has(p.id)) continue;
+    pluginAssets.add(p.id);
     if (p.style) {
       const l = document.createElement('link');
       l.rel = 'stylesheet'; l.href = p.style;
@@ -1895,39 +1934,78 @@ function loadPluginAssets() {
     if (p.script) {
       const s = document.createElement('script');
       s.src = p.script; s.defer = true;
-      s.onload = () => plugins[p.id] && startPlugin(p.id);
+      loads.push(new Promise((done) => {
+        s.onload = () => { if (plugins[p.id]) startPlugin(p.id); done(); };
+        s.onerror = done;
+      }));
       document.body.append(s);
     }
   }
+  return Promise.all(loads);
 }
 
 /* ======================================================================== boot */
+// The account as the server sent it: saved for the next start, then put to use.
+function useMe(me) {
+  localStorage.setItem('halcyon.me', JSON.stringify(me));      // before plugins mark themselves started
+  for (const p of me.plugins || []) if (S.me?.plugins?.find((x) => x.id === p.id)?.started) p.started = true;
+  S.me = me;
+  localStorage.setItem('halcyon.prefs', JSON.stringify(me.prefs || {}));
+  localStorage.setItem('halcyon.themes', JSON.stringify(me.themes || []));
+  localStorage.setItem('halcyon.defaultTheme', me.app.default_theme || 'auto');
+  $('#brand-name').textContent = me.app.name;
+  $('#who').textContent = me.user.email;
+  applyPrefs();
+  return loadPluginAssets();
+}
+
+// Start-up draws at once from what this device saved last time (secure pages, where the
+// service worker keeps copies), then brings everything up to date. With nothing saved it
+// waits for the server. Either way the account, folders and tags are asked for together.
 async function boot() {
   bind();
-  try {
-    S.me = await api('/api/me');
-    localStorage.setItem('halcyon.me', JSON.stringify(S.me));
-  } catch (e) {
-    const cached = localStorage.getItem('halcyon.me');
-    if (!e.offline || !cached) { if (!e.offline) toast(e.message, { error: true }); return; }
-    S.me = JSON.parse(cached);
+  const fresh = { me: api('/api/me'), folders: api('/api/folders'), tags: api('/api/tags') };
+  for (const p of Object.values(fresh)) p.catch(() => {});   // each is handled where it's awaited
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('halcyon.me') || 'null'); } catch { /* unreadable: start fresh */ }
+  const savedFolders = saved && await cached('/api/folders');
+  if (savedFolders?.accounts) {
+    const pluginsReady = useMe(saved);
+    S.accounts = savedFolders.accounts;
+    S.tags = (await cached('/api/tags'))?.tags || [];
+    // Plugins that reshape the list (conversations) come from this device too: wait for
+    // them briefly, so the saved list doesn't jump when they start.
+    await Promise.race([pluginsReady, new Promise((r) => setTimeout(r, 400))]);
+    renderSidebar();
+    openFirstFolder();
+    try { useMe(await fresh.me); } catch (e) { if (!e.offline && e.status !== 401) toast(e.message, { error: true }); }
+    await Promise.all([loadFolders(fresh.folders), loadTags(fresh.tags)]);
+    renderSidebar();
+  } else {
+    try {
+      useMe(await fresh.me);
+    } catch (e) {
+      if (!e.offline || !saved) { if (!e.offline) toast(e.message, { error: true }); return; }
+      useMe(saved);
+    }
+    await Promise.all([loadFolders(fresh.folders), loadTags(fresh.tags)]);
+    renderSidebar();
+    openFirstFolder();
   }
-  localStorage.setItem('halcyon.prefs', JSON.stringify(S.me.prefs || {}));
-  localStorage.setItem('halcyon.themes', JSON.stringify(S.me.themes || []));
-  localStorage.setItem('halcyon.defaultTheme', S.me.app.default_theme || 'auto');
-  $('#brand-name').textContent = S.me.app.name;
-  $('#who').textContent = S.me.user.email;
-  applyPrefs();
-  loadPluginAssets();
+  startBackground();
+}
 
-  await Promise.all([loadFolders(), loadTags()]);
-  renderSidebar();
+// The folder in the address (#folder@account), or the Inbox.
+function openFirstFolder() {
   const hash = decodeURIComponent(location.hash.slice(1));
   const [hf, ha] = hash.split('@');
   const f = allFolders().find((x) => x.id === hf && (!ha || String(x.account) === ha)) || allFolders().find((x) => x.role === 'inbox');
   if (f) goFolder({ account: f.account, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role });
   else { S.cur.account = S.accounts[0]?.id; loadList(); }
+}
 
+// Live updates, polling, the service worker and the unsent-drafts reminder.
+async function startBackground() {
   setOnline(navigator.onLine);
   startLive();
   // Polling is the fallback for when live updates are off or the connection dropped.
@@ -1938,6 +2016,15 @@ async function boot() {
   }, poll);
 
   if ('serviceWorker' in navigator && S.me.app.offline?.enabled !== false && window.isSecureContext) {
+    // On the first visit this page loaded before the service worker ran, so nothing was
+    // saved. When the worker takes over, ask once more through it: the next start then
+    // draws at once, and the list load also saves the newest messages (prefetch).
+    if (!navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        for (const p of ['/api/me', '/api/tags']) api(p).catch(() => {});
+        refreshQuietly();
+      }, { once: true });
+    }
     navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service worker not registered', e));
   }
   const drafts = await store.all('drafts').catch(() => []);

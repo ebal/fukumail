@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `folder-colors` plugin (off by default): give your folders a colour from the theme's palette, from a folder's right-click menu or in Settings → Folder colours. Only the folder's icon is coloured, so folders don't look like tags. An admin setting decides whether Inbox, Sent and the other special folders can be coloured too.
 - Plugins can add items to a folder's right-click menu (`app.addFolderMenuItems`) and react to the sidebar being drawn (the `sidebar` event).
 
+### Changed
+
+- Faster start-up. Halcyon draws the folders and the message list at once from what the device saved last time, then brings them up to date. A saved message opens at once too. On a connection with 80 ms delay, a reload went from about 1.4 s to 0.3 s before the first message shows, and opening a message from 200 ms to 10 ms.
+- Less to download: app and plugin files are cached by the browser until the next release or plugin change, and larger responses are compressed. The first load went from 460 KB to 124 KB, and a reload on the LAN from 232 KB to 8 KB.
+
 ### Fixed
 
 - Database upgrades now run in one transaction each. Before, a restart part-way through one could leave it half done, and Halcyon then failed to start.

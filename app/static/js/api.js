@@ -38,4 +38,16 @@ export async function api(path, { method = 'GET', body, form, raw = false, keepa
   return ct.includes('json') ? res.json() : res.text();
 }
 
+// The copy of a GET response saved on this device (the service worker's cache; secure pages
+// only), or null. Used to draw at once, before the server's fresh answer arrives.
+export async function cached(path) {
+  if (!('caches' in window) || !navigator.serviceWorker?.controller) return null;
+  try {
+    const res = await caches.match(path, { cacheName: 'halcyon-api' });
+    return res ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
