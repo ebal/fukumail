@@ -1,0 +1,18 @@
+/* Triage settings. Theme tokens only. */
+.tg { display: grid; gap: .9rem; max-width: 38rem; }
+.tg-row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; cursor: pointer; }
+.tg-row > span:first-child { display: grid; gap: .2rem; }
+.tg-row .muted { font-size: .85rem; }
+.tg-warn { display: flex; gap: .5rem; align-items: flex-start; margin: 0; padding: .6rem .8rem; border-radius: var(--radius-s, 8px); background: var(--warn-soft); color: var(--warn); font-size: .87rem; }
+.tg-warn .i { flex: none; margin-top: .1rem; }
+.tg-labels { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 12px); }
+.tg-labels li { display: grid; grid-template-columns: 10rem 1fr auto; gap: .6rem; align-items: center; padding: .5rem .8rem; border-bottom: 1px solid var(--border); font-size: .88rem; }
+.tg-labels li:last-child { border-bottom: 0; }
+.tg-tag { display: inline-flex; gap: .35rem; align-items: center; justify-self: start; border: 0; background: none; padding: 0; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+.tg-tag .i { width: .9rem; height: .9rem; color: var(--accent); }
+.tg-tag:hover { color: var(--accent); }
+.tg-n { color: var(--text-2); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .tg-labels li { grid-template-columns: 1fr auto; }
+  .tg-labels li .muted { grid-column: 1 / -1; grid-row: 2; font-size: .8rem; }
+}

@@ -247,8 +247,24 @@ Built-in plugins:
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 | `totp` | Two-step sign-in: a code from an authenticator app after the password, with recovery codes. Each person turns it on in Settings. Off by default |
+| `triage` | Tags new inbox mail: Action needed, Personal, Newsletter, Promotion, Notification, Scam, Spam. Rules from the headers, plus an optional small language model on your own server. Off by default |
 
 Every plugin can be switched off in Admin → Plugins, and most have settings there.
+
+### Triage with a language model (optional)
+
+The `triage` plugin sorts clear cases by rules alone. To sort the rest too, and to spot
+mail that needs you, run a small model next to FukuMail, on the CPU:
+
+```bash
+docker compose --profile triage up -d
+```
+
+The first start downloads the model (about 2 GB) into `data/models`. Then turn on
+Admin → Plugins → Triage → **Ask a language model**. On a 2011 Intel i7 it takes about
+3 seconds a message and 2.2 GB of memory; a smaller model is in `.env.example`. Mail
+text goes only to that container, which publishes no port. Any OpenAI-compatible
+server works, such as Ollama.
 
 ## Security notes
 

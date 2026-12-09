@@ -1967,6 +1967,8 @@ const appApi = {
   addReaderAction(a) { readerActions.push(a); renderReaderBar(); },
   addView(v) { views.push(v); if (S.me) renderSidebar(); },
   openView: (id) => showView(id),
+  // Searches all folders, like typing in the search box; leaves a plugin page first.
+  search(q) { if (S.cur.view) goRole('inbox'); setSearch(String(q || ''), { everywhere: true }); },
   // Opens one message in its folder, e.g. the email a task was made from.
   openMessage({ account, folder, uid }) {
     const f = allFolders().find((x) => x.id === folder && String(x.account) === String(account));

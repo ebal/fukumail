@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two-step sign-in (the `totp` plugin, off by default): after the password, a 6-digit code from an authenticator app, with ten recovery codes for a lost phone. Each person turns it on in Settings → Two-step sign-in; turning it on signs out their other devices. Each code works once, and wrong codes are rate limited.
 - The admin sign-in can ask for a code too: set `ADMIN_TOTP_SECRET` in `.env`.
 - A `login_check` hook for plugins that add a sign-in step. If the check itself breaks, nobody gets in.
+- Triage (the `triage` plugin, off by default): new inbox mail gets a tag: Action needed, Personal, Newsletter, Promotion, Notification, Scam or Spam. Rules sort the clear cases from the headers. An optional small language model on your own server sorts the rest: the `triage` Docker Compose profile runs one on the CPU, or point it at Ollama. Each person turns it on in Settings → Triage.
+- Plugins can search with `app.search(q)`.
 
 ### Fixed
 

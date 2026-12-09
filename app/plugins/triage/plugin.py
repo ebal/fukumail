@@ -1,0 +1,191 @@
+"""Triage: tags new inbox mail as Action needed, Personal, Newsletter, Promotion,
+Notification, Scam or Spam.
+
+Each person turns it on for themselves. New mail (the new_mail hook) goes into a queue that
+one background thread works through, so the sync never waits. For each message the rules
+in triagelib.py look at the headers first. What they settle is tagged at once; the rest goes
+to the language model when the administrator turned one on, and stays untagged otherwise.
+
+Every decision is stored in plugin_triage_seen, so a message is sorted once, and a tag the
+person removed is never put back. The tags are ordinary tags: search `tag:Newsletter`,
+rename them, or remove them.
+"""
+import importlib.util
+import os
+import queue
+import threading
+import time
+
+from fastapi import Body, Depends, HTTPException
+
+from halcyon import db, service
+from halcyon.mail import accounts, cache, parse
+from halcyon.security import User, current_user
+
+_spec = importlib.util.spec_from_file_location("halcyon_triage_lib", os.path.join(os.path.dirname(__file__), "triagelib.py"))
+lib = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(lib)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS plugin_triage_seen (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    msgid TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',       -- rule, model, or '' (left untagged)
+    at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, msgid)
+);
+"""
+MAX_PER_BATCH = 50          # newest messages looked at for one new_mail call
+QUEUE_SIZE = 500
+FOLDERS = ("INBOX",)
+
+
+def decide(rule_label, sure, ask_model):
+    """The label to tag with, and where it came from. ask_model() returns a label, or None,
+    or raises OSError; it's None itself when no model is set up."""
+    if sure:
+        return rule_label, "rule"
+    if ask_model is None:
+        return "", ""
+    try:
+        label = ask_model()
+    except OSError:
+        label = None
+    if label == "Action needed" and rule_label == "Scam":
+        # Phishing is written to look urgent: a scam phrase beats "do something now".
+        return "Scam", "rule"
+    if label:
+        return label, "model"
+    # No usable answer: keep the rules' guess, except "Personal", which is only a default.
+    return ("", "") if rule_label == "Personal" else (rule_label, "rule")
+
+
+def register(api):
+    db.conn().executescript(SCHEMA)
+    store = api.storage
+    jobs = queue.Queue(maxsize=QUEUE_SIZE)
+    state = {"model_error": "", "sorted": 0}
+
+    def is_on(user_id):
+        return bool(store(user_id).get("on", False))
+
+    def model_asker(row, parsed):
+        if not api.settings.get("use_model"):
+            return None
+        url = str(api.settings.get("model_url") or "").strip()
+        if not url:
+            return None
+
+        def ask():
+            try:
+                label = lib.ask(url, str(api.settings.get("model") or ""), float(api.settings.get("timeout") or 30),
+                                row["from_name"], row["from_addr"], row["subject"], parsed.get("text") or "")
+                state["model_error"] = ""
+                return label
+            except OSError as exc:
+                if state["model_error"] != str(exc):
+                    api.log.warning("Triage: %s", exc)
+                state["model_error"] = str(exc)
+                raise
+        return ask
+
+    def sort_one(user, acc, be, folder, row):
+        msgid = cache.stable_msgid(acc.id, folder, row["uid"], row["msgid"])
+        if db.one("SELECT 1 FROM plugin_triage_seen WHERE user_id=? AND msgid=?", (user.id, msgid)):
+            return None
+        raw, _flags = service._raw(acc, be, folder, row["uid"])
+        parsed = parse.parse_message(raw)
+        rule, sure = lib.classify(parsed.get("headers") or [], row["from_addr"], row["subject"],
+                                  parsed.get("text") or "", parsed.get("auth_results") or [])
+        label, source = decide(rule, sure, model_asker(row, parsed))
+        db.run("INSERT OR IGNORE INTO plugin_triage_seen(user_id, msgid, label, source, at) VALUES(?,?,?,?,?)",
+               (user.id, msgid, label, source, int(time.time())))
+        if label:
+            service.tag_messages(user, acc.id, folder, [row["uid"]], add=[label])
+            state["sorted"] += 1
+        return label
+
+    def run(user_id, account_id, folder, count):
+        u = db.one("SELECT id, email FROM users WHERE id=?", (user_id,))
+        if not u or not is_on(user_id):
+            return []
+        user = User(id=u["id"], email=u["email"], display_name="")
+        acc = accounts.get(user_id, account_id)
+        be = accounts.backend(acc)
+        rows = db.q("SELECT uid, msgid, subject, from_name, from_addr FROM messages WHERE account_id=? AND folder=? "
+                    "ORDER BY uid DESC LIMIT ?", (acc.id, folder, max(1, min(int(count), MAX_PER_BATCH))))
+        out = []
+        for row in rows:
+            if not api.enabled:
+                break
+            try:
+                out.append(sort_one(user, acc, be, folder, row))
+            except Exception:                # one odd message must not stop the rest
+                api.log.exception("Triage: couldn't sort message %s in %s", row["uid"], folder)
+        return out
+
+    def worker():
+        while True:
+            job = jobs.get()
+            try:
+                if api.enabled:
+                    run(*job)
+            except Exception:
+                api.log.exception("Triage: a batch failed")
+            finally:
+                jobs.task_done()
+
+    @api.hook("startup")
+    def start():
+        threading.Thread(target=worker, name="triage", daemon=True).start()
+
+    @api.hook("new_mail")
+    def new_mail(acc, folder, count):
+        if folder.upper() not in FOLDERS or not is_on(acc.user_id):
+            return
+        try:
+            jobs.put_nowait((acc.user_id, acc.id, folder, count))
+        except queue.Full:
+            api.log.warning("Triage: the queue is full; skipping %s new messages", count)
+
+    r = api.router
+
+    @r.get("/status")
+    def status(user=Depends(current_user)):
+        counts = {row["label"]: row["n"] for row in db.q(
+            "SELECT label, COUNT(*) n FROM plugin_triage_seen WHERE user_id=? AND label<>'' GROUP BY label", (user.id,))}
+        return {"on": is_on(user.id), "labels": list(lib.LABELS), "counts": counts,
+                "model": bool(api.settings.get("use_model")), "model_error": state["model_error"],
+                "waiting": jobs.qsize()}
+
+    @r.put("/me")
+    def set_on(body: dict = Body(...), user=Depends(current_user)):
+        store(user.id).set("on", bool(body.get("on")))
+        return status(user)
+
+    @r.post("/sort-inbox")
+    def sort_inbox(body: dict = Body(default={}), user=Depends(current_user)):
+        """Sort the newest messages of each inbox now (up to 50), for trying it out."""
+        if not is_on(user.id):
+            raise HTTPException(400, "Turn on triage first")
+        n = body.get("count", MAX_PER_BATCH)
+        try:
+            n = max(1, min(int(n), MAX_PER_BATCH))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "count must be a number from 1 to 50") from None
+        queued = 0
+        for acc in accounts.for_user(user.id):
+            for folder in FOLDERS:
+                try:
+                    jobs.put_nowait((user.id, acc.id, folder, n))
+                    queued += 1
+                except queue.Full:
+                    raise HTTPException(429, "Triage is busy. Try again in a minute.") from None
+        return {"queued": queued}
+
+    @r.post("/forget")
+    def forget(user=Depends(current_user)):
+        """Forget which messages were sorted, so they're looked at again. Tags stay."""
+        db.run("DELETE FROM plugin_triage_seen WHERE user_id=?", (user.id,))
+        return {"ok": True}

@@ -204,7 +204,8 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 `app.junk()`, `app.notJunk()`, `app.toggleRead()`,
 `app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`, `app.toggleRail()`,
 `app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`,
-`app.openView(id)` (a page added with `addView`), `app.openMessage({account, folder, uid})` (opens that message in its folder).
+`app.openView(id)` (a page added with `addView`), `app.openMessage({account, folder, uid})` (opens that message in its folder),
+`app.search(q)` (searches all folders, as if typed in the search box).
 
 Icon names are listed in `app/static/js/icons.js`. Style plugins with the theme tokens
 (`var(--accent)` and so on; see [themes.md](themes.md)) so they match every theme.

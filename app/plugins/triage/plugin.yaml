@@ -1,0 +1,32 @@
+id: triage
+name: Triage
+description: >-
+  Sorts new mail in the inbox with tags: Action needed, Personal, Newsletter, Promotion,
+  Notification, Scam and Spam. Clear cases are sorted by rules from the headers, on the
+  spot and without sending anything anywhere. With a small language model on your own
+  server (the optional "triage" Docker Compose profile, CPU only, about 2 GB of memory), it also sorts the rest
+  and spots mail that needs you. Each person turns it on in Settings → Triage.
+version: 0.1.0
+author: FukuMail
+category: productivity
+enabled_by_default: false
+settings:
+  - key: use_model
+    label: Ask a language model about mail the rules can't sort
+    type: boolean
+    default: false
+    help: Needs the model server below. Mail text goes only to that address.
+  - key: model_url
+    label: Model server (OpenAI-compatible)
+    type: string
+    default: http://triage-model:8080/v1
+    help: The "triage" profile in docker-compose.yml runs one at this address. Ollama works too (http://ollama:11434/v1).
+  - key: model
+    label: Model name
+    type: string
+    default: ""
+    help: Leave empty for llama.cpp, which serves one model. For Ollama, its name, like qwen2.5:1.5b.
+  - key: timeout
+    label: Seconds to wait for an answer
+    type: number
+    default: 30
