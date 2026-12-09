@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Screenshots in the README, of the desktop app and of an iPhone. Every message, person and event in them is made up.
 - `scripts/screenshots.sh` takes them again: it fills a fresh test stack with demo data (`tests/e2e/demo.py`) and takes the pictures with Playwright.
 
+### Fixed
+
+- Calendar: in the Week and Work week views, the title and time of an event shorter than an hour no longer overlap. Short events put both on one line, and in a narrow column, as on a phone, the title is kept and the time gives way.
+
 ## [0.19.0] - 2026-12-09
 
 ### Added

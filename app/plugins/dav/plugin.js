@@ -195,7 +195,8 @@ Halcyon.plugin('dav', (app) => {
     const today = new Date();
     const days = [...Array(Math.round((e - s) / 864e5))].map((_, i) => addDays(s, i));
     const allDay = days.map((d) => cal.events.filter((ev) => (ev.all_day || span(ev).e - span(ev).s >= 864e5) && onDay(ev, d)));
-    const H = 2.6;   // rem per hour
+    const H = 2.6;          // rem per hour
+    const TWO_LINES = 2.4;  // rem a block needs for the title above the time (two .76rem lines and padding)
     const cols = days.map((d) => {
       const evs = cal.events.filter((ev) => !ev.all_day && span(ev).e - span(ev).s < 864e5 && onDay(ev, d))
         .map((ev) => ({ ev, ...span(ev) })).sort((a, b) => a.s - b.s);
@@ -219,8 +220,10 @@ Halcyon.plugin('dav', (app) => {
         ${evs.map((x) => {
           const top = Math.max(0, (x.s - d0) / 36e5);
           const end = Math.min(24, (x.e - d0) / 36e5);
-          return `<button class="dv-ev c${x.ev.colour} dv-block ${end - top < .75 ? 'short' : ''}" data-ev="${cal.events.indexOf(x.ev)}" title="${esc(x.ev.title)}"
-            style="top:${top * H}rem;height:${Math.max(.45, end - top) * H - .1}rem;left:${(x.lane / x.n) * 100}%;width:${100 / x.n}%">
+          const height = Math.max(.45, end - top) * H - .1;
+          // Too low for two lines: title and time share one line instead of overlapping.
+          return `<button class="dv-ev c${x.ev.colour} dv-block ${height < TWO_LINES ? 'short' : ''}" data-ev="${cal.events.indexOf(x.ev)}" title="${esc(x.ev.title)}"
+            style="top:${top * H}rem;height:${height}rem;left:${(x.lane / x.n) * 100}%;width:${100 / x.n}%">
             <span class="dv-evt">${esc(x.ev.title || '(no title)')}</span><span class="dv-time">${esc(timeLabel(x.s))}${x.ev.location ? ' · ' + esc(x.ev.location) : ''}</span></button>`;
         }).join('')}
         ${sameDay(d, today) ? `<span class="dv-now" style="top:${((today - d0) / 36e5) * H}rem"></span>` : ''}</div>`;

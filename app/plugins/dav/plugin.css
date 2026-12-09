@@ -85,6 +85,9 @@
 }
 .dv-block::before { display: none; }
 .dv-block.short { flex-direction: row; align-items: center; gap: .35rem; padding-top: 0; padding-bottom: 0; }
+/* On one line in a narrow column, keep the title and let the time give way. */
+.dv-block.short .dv-evt { flex: none; max-width: 100%; }
+.dv-block.short .dv-time { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dv-block .dv-evt { font-weight: 600; }
 .dv-block .dv-time { color: inherit; opacity: .8; }
 .dv-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--danger); pointer-events: none; }
