@@ -179,3 +179,30 @@ def test_init_runs_all_migrations(tmp_path, monkeypatch):
     finally:
         db._local.conn.close()
         db._local.conn = None
+
+
+def test_data_dir_writable_passes(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path / "data"))
+    db.check_data_dir()                                       # creates it, no error
+    assert (tmp_path / "data").is_dir()
+
+
+def test_data_dir_not_writable_says_how_to_fix(tmp_path, monkeypatch):
+    # Docker creates a missing ./data as root; Halcyon runs as PUID:PGID and can't write.
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db.os, "access", lambda path, mode: False)
+    monkeypatch.setattr(db.os, "stat", lambda path: os.stat_result((0o40755, 0, 0, 0, 0, 0, 0, 0, 0, 0)))   # root's
+    with pytest.raises(RuntimeError) as e:
+        db.check_data_dir()
+    msg = str(e.value)
+    assert str(tmp_path) in msg and f"chown -R {os.getuid()}:{os.getgid()} data" in msg
+
+
+def test_data_dir_of_another_user_says_set_puid(tmp_path, monkeypatch):
+    # The folder is yours (uid 374) but .env still has PUID=1000 from .env.example.
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db.os, "access", lambda path, mode: False)
+    monkeypatch.setattr(db.os, "stat", lambda path: os.stat_result((0o40755, 0, 0, 0, 374, 374, 0, 0, 0, 0)))
+    with pytest.raises(RuntimeError) as e:
+        db.check_data_dir()
+    assert "set PUID=374 and PGID=374 in .env" in str(e.value)

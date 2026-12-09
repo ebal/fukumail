@@ -1,3 +1,5 @@
 .env
-data/
+# Your database and backups. The empty folder is kept so a fresh clone owns it.
+data/*
+!data/.gitkeep
 __pycache__/

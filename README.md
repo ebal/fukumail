@@ -87,10 +87,13 @@ mail:
 Start it:
 
 ```bash
-mkdir -p data
 docker compose up -d --build
 docker compose ps        # STATUS shows (healthy) after ~20 s
 ```
+
+Halcyon runs as the `PUID`/`PGID` user from `.env` and keeps its database in `data/`, so set them to your own `id -u` and `id -g`. If the log says it can't write to its data folder, it also says which of the two to fix.
+
+To run a second copy on the same machine, for example to try a new version, first change `name:` and `container_name:` in `docker-compose.yml` and `PORT` in `.env`. Otherwise the second copy replaces the first one's container.
 
 ## Usage
 

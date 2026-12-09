@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A fresh clone now starts. Git didn't keep the empty `data/` folder, so Docker created it as root and Halcyon, which runs as your user, couldn't create its database. The folder is now part of the repository, so it belongs to whoever clones it.
+- If the data folder can't be written anyway, Halcyon stops with one sentence that says how to fix it, instead of a traceback: set `PUID` and `PGID` in `.env` to the folder's owner, or `chown` a folder Docker made as root.
+
+### Changed
+
+- README and `.env.example`: set `PUID` and `PGID` to your own `id -u` and `id -g`, and how to run a second copy next to the first.
+
 ## [0.19.1] - 2026-12-09
 
 ### Added

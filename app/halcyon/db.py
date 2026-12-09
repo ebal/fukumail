@@ -285,7 +285,33 @@ def migrate(c, number, sql):
         raise
 
 
+def check_data_dir() -> None:
+    """Fail fast, with the fix in the message, when the data folder can't be written.
+
+    Docker creates a missing ./data as root, and Halcyon runs as PUID:PGID.
+    """
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+    except OSError:
+        pass
+    if not os.access(DATA_DIR, os.W_OK | os.X_OK):
+        uid, gid = os.getuid(), os.getgid()
+        try:
+            st = os.stat(DATA_DIR)
+            owner, group = st.st_uid, st.st_gid
+        except OSError:
+            owner = group = 0
+        if owner:   # a person's folder: run as them
+            fix = f"it belongs to {owner}:{group}, so set PUID={owner} and PGID={group} in .env (your `id -u` and `id -g`)"
+        else:       # made by Docker as root
+            fix = f"run on the host, next to docker-compose.yml: sudo chown -R {uid}:{gid} data"
+        raise RuntimeError(
+            f"Halcyon can't write to its data folder {DATA_DIR}: it runs as {uid}:{gid} (PUID and PGID in .env), and {fix}. Then start it again."
+        )
+
+
 def init():
+    check_data_dir()
     c = conn()
     c.executescript(SCHEMA)
     version = c.execute("PRAGMA user_version").fetchone()[0]
