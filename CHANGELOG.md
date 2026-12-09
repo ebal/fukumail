@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-09
+
 ### Fixed
 
 - A fresh clone now starts. Git didn't keep the empty `data/` folder, so Docker created it as root and Halcyon, which runs as your user, couldn't create its database. The folder is now part of the repository, so it belongs to whoever clones it.
