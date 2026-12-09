@@ -36,7 +36,7 @@ pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="dav")
 
 def _fail(exc):
     if isinstance(exc, DavError):
-        raise HTTPException(401 if exc.status == 401 else 409 if exc.status == 412 else 502, str(exc)) from exc
+        raise HTTPException(exc.status if exc.status in (400, 401) else 409 if exc.status == 412 else 502, str(exc)) from exc
     raise exc
 
 

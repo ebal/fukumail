@@ -235,3 +235,20 @@ def test_discovers_a_baikal_behind_digest_in_a_subfolder():
             dl.discover(dl.Client(url, "me", "wrong", allow_private=True))
     finally:
         srv.shutdown()
+
+
+@pytest.mark.parametrize("href", ["https://evil.example/x", "//evil.example/x", "http://dav.example.org/x",
+                                  "https://dav.example.org:8443/x"])
+def test_hrefs_never_leave_the_accounts_server(href):
+    """An href comes from the browser or an agent; the password goes with the request."""
+    c = dl.Client("https://dav.example.org/dav.php/", "me", "secret")
+    with pytest.raises(dl.DavError) as e:
+        c.url(href)
+    assert e.value.status == 400
+
+
+def test_hrefs_on_the_same_server_are_fine():
+    c = dl.Client("https://dav.example.org/dav.php/", "me", "secret")
+    assert c.url("/dav.php/calendars/me/x.ics") == "https://dav.example.org/dav.php/calendars/me/x.ics"
+    assert c.url("calendars/me/") == "https://dav.example.org/dav.php/calendars/me/"
+    assert c.url("HTTPS://DAV.example.org/dav.php/").lower() == "https://dav.example.org/dav.php/"

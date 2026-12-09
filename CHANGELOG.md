@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The rule against signing in to a public sending server without encryption now checks the exact address FukuMail connects to, so a name that answers differently the second time can't get around it.
+- Calendars and contacts: an event or contact address naming another server is refused. Before, it made FukuMail send your CalDAV password to that server.
 - Sending servers saved before 0.19.3 are now checked each time they are used. One that would send your password unencrypted over the internet is refused, with a message saying how to fix it.
 
 ## [0.20.0] - 2026-12-09

@@ -98,7 +98,13 @@ class Client:
             self.ctx.verify_mode = ssl.CERT_NONE
 
     def url(self, href):
-        return urljoin(self.base, href)
+        """The full URL for an href from the server or the browser. Only on the account's own
+        server: an href naming another host or scheme would carry the password there."""
+        url = urljoin(self.base, href or "")
+        a, b = urlsplit(url), urlsplit(self.base)
+        if (a.scheme.lower(), a.hostname, a.port) != (b.scheme.lower(), b.hostname, b.port):
+            raise DavError("That address isn't on this account's server", 400)
+        return url
 
     def _connection(self, parts):
         host, port = parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
