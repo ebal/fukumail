@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-09
+
 ### Security
 
 - Every TLS connection (IMAP, POP3, SMTP, ManageSieve, CalDAV/CardDAV, feeds, push) now states TLS 1.2 as the oldest version it accepts. This was already Python's default, so nothing changes in practice; it just can't slip.
