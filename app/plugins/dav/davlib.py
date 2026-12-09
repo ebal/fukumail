@@ -6,6 +6,7 @@
 * `discover` finds the principal, the calendar and address book homes, and every
   collection in them.
 * Events: `calendar_query`, `occurrences` (recurring events expanded), `build_event`.
+* Tasks (VTODO): `todo_query`, `todo_fields`, `build_todo`.
 * Contacts: `list_etags`, `multiget`, `parse_vcard`, `build_vcard`.
 
 Nothing here touches the database or FukuMail users; plugin.py does that.
@@ -274,12 +275,18 @@ def collection(r):
     rt = r["props"].get(tag(D, "resourcetype"))
     if rt is None:
         return None
+    tasks = False
     if rt.find(tag(C, "calendar")) is not None:
-        kind = "calendar"
         comps = r["props"].get(tag(C, "supported-calendar-component-set"))
-        names = {c.get("name", "").upper() for c in comps} if comps is not None else {"VEVENT"}
-        if "VEVENT" not in names:
-            return None     # task lists and journals
+        # Not stated means any kind (RFC 4791 5.2.3); Baïkal and Nextcloud state it.
+        names = {c.get("name", "").upper() for c in comps} if comps is not None else {"VEVENT", "VTODO"}
+        tasks = "VTODO" in names
+        if "VEVENT" in names:
+            kind = "calendar"
+        elif tasks:
+            kind = "tasks"      # a task list only
+        else:
+            return None         # journals
     elif rt.find(tag(CARD, "addressbook")) is not None:
         kind = "addressbook"
     else:
@@ -293,18 +300,20 @@ def collection(r):
     href = r["href"] if r["href"].endswith("/") else r["href"] + "/"
     name = _text(r["props"], D, "displayname") or href.rstrip("/").rsplit("/", 1)[-1]
     return {"href": href, "kind": kind, "name": name, "color": color if re.match(r"^#[0-9a-fA-F]{6}$", color) else "",
-            "readonly": readonly, "ctag": _text(r["props"], CS, "getctag") or _text(r["props"], D, "sync-token")}
+            "readonly": readonly, "ctag": _text(r["props"], CS, "getctag") or _text(r["props"], D, "sync-token"),
+            "tasks": tasks}
 
 
 def make_collection(client, home, kind, name, color=""):
-    """Create a calendar (MKCALENDAR) or address book (extended MKCOL) under `home`."""
+    """Create a calendar or task list (MKCALENDAR) or an address book (extended MKCOL) under `home`."""
     href = home.rstrip("/") + "/" + uuid.uuid4().hex[:12] + "/"
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;")  # noqa: E731
-    if kind == "calendar":
+    if kind in ("calendar", "tasks"):
+        comp = "VEVENT" if kind == "calendar" else "VTODO"
         body = (f'<?xml version="1.0" encoding="utf-8"?><c:mkcalendar {XMLNS}><d:set><d:prop>'
                 f"<d:displayname>{esc(name)}</d:displayname>"
                 + (f"<ical:calendar-color>{esc(color)}</ical:calendar-color>" if color else "")
-                + '<c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>'
+                + f'<c:supported-calendar-component-set><c:comp name="{comp}"/></c:supported-calendar-component-set>'
                 "</d:prop></d:set></c:mkcalendar>")
         client.request("MKCALENDAR", href, body, ok=(201,))
     else:
@@ -523,6 +532,156 @@ def event_only(ics):
     cal = icalendar.Calendar.from_ical(ics)
     cal.pop("METHOD", None)
     return cal.to_ical().decode(), str(next(iter(cal.walk("VEVENT"))).get("UID"))
+
+
+# --- tasks ----------------------------------------------------------------------------------
+
+TODO_STATUSES = ("NEEDS-ACTION", "IN-PROCESS", "COMPLETED", "CANCELLED")
+MAX_TITLE, MAX_NOTES, MAX_LABELS = 300, 20000, 20
+
+
+def todo_query(client, href):
+    """[(href, etag, ics)] of every task in a collection."""
+    body = (f'<?xml version="1.0" encoding="utf-8"?><c:calendar-query {XMLNS}><d:prop><d:getetag/><c:calendar-data/>'
+            '</d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter>'
+            "</c:calendar-query>")
+    out = []
+    for r in client.report(href, body):
+        data = _text(r["props"], C, "calendar-data")
+        if data:
+            out.append((r["href"], _text(r["props"], D, "getetag"), data))
+    return out
+
+
+def _the_todo(cal):
+    """The task in a resource: the one without RECURRENCE-ID (a repeating task keeps its
+    overrides next to it)."""
+    todos = [c for c in cal.walk("VTODO")]
+    return next((t for t in todos if t.get("RECURRENCE-ID") is None), todos[0] if todos else None)
+
+
+def _labels(value):
+    """CATEGORIES as a list, however the server wrote it (one property or several)."""
+    out = []
+    for v in value if isinstance(value, list) else [value] if value is not None else []:
+        cats = getattr(v, "cats", None)
+        out += [str(c) for c in cats] if cats is not None else [s.strip() for s in str(v).split(",")]
+    return [c for c in dict.fromkeys(c.strip() for c in out) if c]
+
+
+def todo_fields(ics):
+    """A task's fields for the board, or None when the resource holds no task."""
+    try:
+        cal = icalendar.Calendar.from_ical(ics)
+    except ValueError:
+        return None
+    t = _the_todo(cal)
+    if t is None or any(True for _ in cal.walk("VEVENT")):
+        return None
+    status = str(t.get("STATUS") or "NEEDS-ACTION").upper()
+    if status not in TODO_STATUSES:
+        status = "NEEDS-ACTION"
+    if status == "NEEDS-ACTION" and t.get("COMPLETED") is not None:
+        status = "COMPLETED"            # some apps only set COMPLETED
+    due = t.get("DUE")
+    url = str(t.get("URL") or "")
+    try:
+        priority = int(t.get("PRIORITY") or 0)
+    except (TypeError, ValueError):
+        priority = 0
+    stamp = t.get("LAST-MODIFIED") or t.get("DTSTAMP") or t.get("CREATED")
+    return {"uid": str(t.get("UID") or ""), "title": str(t.get("SUMMARY") or ""), "notes": str(t.get("DESCRIPTION") or ""),
+            "status": status, "priority": priority if 0 <= priority <= 9 else 0,
+            "due": _iso(due.dt) if due is not None else None,
+            "labels": _labels(t.get("CATEGORIES")),
+            "message_id": url[4:] if url.lower().startswith("mid:") else "",
+            "repeats": t.get("RRULE") is not None,
+            "changed": _iso(stamp.dt) if stamp is not None else None}
+
+
+def _due(value):
+    """'' or None: no due date; 'YYYY-MM-DD': a date; an ISO date-time: that moment."""
+    if not value:
+        return None
+    try:
+        if len(str(value)) == 10:
+            return dt.date.fromisoformat(str(value))
+        d = dt.datetime.fromisoformat(str(value))
+    except ValueError as exc:
+        raise DavError("The due date must look like 2027-01-31", 400) from exc
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def build_todo(fields, existing=None):
+    """(ics, uid) for a new task, or `existing` with the board's fields changed. Every
+    property FukuMail doesn't edit (alarms, subtasks, other apps' own fields) is kept."""
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    if existing:
+        cal = icalendar.Calendar.from_ical(existing)
+        t = _the_todo(cal)
+        if t is None or any(True for _ in cal.walk("VEVENT")):
+            raise DavError("That isn't a task", 400)
+        uid = str(t.get("UID"))
+        t["SEQUENCE"] = int(t.get("SEQUENCE") or 0) + 1
+    else:
+        cal = icalendar.Calendar()
+        cal.add("PRODID", "-//FukuMail//Tasks//EN")
+        cal.add("VERSION", "2.0")
+        t = icalendar.Todo()
+        uid = f"{uuid.uuid4()}@fukumail"
+        t.add("UID", uid)
+        t.add("CREATED", now)
+        cal.add_component(t)
+
+    def put(name, value):
+        t.pop(name, None)
+        if value not in (None, "", []):
+            t.add(name, value)
+
+    if "title" in fields or not existing:
+        title = str(fields.get("title") or "").strip()[:MAX_TITLE]
+        if not title:
+            raise DavError("Give the task a title", 400)
+        put("SUMMARY", title)
+    if "notes" in fields:
+        put("DESCRIPTION", str(fields.get("notes") or "")[:MAX_NOTES])
+    if "priority" in fields:
+        try:
+            p = int(fields.get("priority") or 0)
+        except (TypeError, ValueError) as exc:
+            raise DavError("Priority is a number from 0 to 9", 400) from exc
+        put("PRIORITY", p if 1 <= p <= 9 else None)
+    if "due" in fields:
+        put("DUE", _due(fields.get("due")))
+        if t.get("DUE") is not None and t.get("DTSTART") is not None and \
+                type(t["DTSTART"].dt) is not type(t["DUE"].dt):
+            t.pop("DTSTART")             # a start of the other kind would make the task invalid
+    if "labels" in fields:
+        labels = [str(x).strip()[:60] for x in fields.get("labels") or [] if str(x).strip()][:MAX_LABELS]
+        put("CATEGORIES", list(dict.fromkeys(labels)) or None)
+    if "message_id" in fields:
+        mid = str(fields.get("message_id") or "").strip().strip("<>")
+        if mid and not re.fullmatch(r"[\x21-\x7e]{1,500}", mid):
+            raise DavError("That isn't a Message-ID", 400)
+        put("URL", f"mid:{mid}" if mid else None)
+    if "status" in fields or not existing:
+        status = str(fields.get("status") or "NEEDS-ACTION").upper()
+        if status not in TODO_STATUSES:
+            raise DavError("Status is NEEDS-ACTION, IN-PROCESS, COMPLETED or CANCELLED", 400)
+        put("STATUS", status)
+        if status == "COMPLETED":
+            if t.get("COMPLETED") is None:
+                t.add("COMPLETED", now)
+            put("PERCENT-COMPLETE", 100)
+        else:
+            t.pop("COMPLETED", None)
+            if status == "NEEDS-ACTION":
+                t.pop("PERCENT-COMPLETE", None)
+            elif int(t.get("PERCENT-COMPLETE") or 0) >= 100:
+                put("PERCENT-COMPLETE", 50)
+    put("DTSTAMP", now)
+    put("LAST-MODIFIED", now)
+    return cal.to_ical().decode(), uid
 
 
 # --- contacts -----------------------------------------------------------------------------

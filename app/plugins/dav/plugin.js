@@ -1,5 +1,6 @@
-// Calendars & contacts (CalDAV / CardDAV): a Calendar page, a Contacts page, a Settings
-// tab for the accounts, and an "Add to calendar" banner on invitations.
+// Calendars & contacts (CalDAV / CardDAV): a Calendar page, a Contacts page, a Tasks
+// board, a Settings tab for the accounts, an "Add to calendar" banner on invitations and
+// "Make a task" on every email.
 Halcyon.plugin('dav', (app) => {
   const { esc, icon, api, qs, toast } = app;
   const { avatar } = app.util;
@@ -574,18 +575,18 @@ Halcyon.plugin('dav', (app) => {
       try { res = await api(`${P}/accounts`); } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
       accounts = res.accounts;
       box.innerHTML = `<p class="muted">Connect any CalDAV / CardDAV server. Use an app password where your provider offers one.
-        FukuMail finds every calendar and address book in the account; untick the ones you don't want to see.</p>
+        FukuMail finds every calendar, task list and address book in the account; untick the ones you don't want to see.</p>
         ${accounts.map((a) => `<div class="dv-acc" data-acc="${esc(a.id)}">
           <div class="dv-acc-head"><span class="grow"><b>${esc(a.label)}</b><span class="faint">${esc(a.username)} · ${esc(a.url)}</span></span>
             <button class="icon-btn" data-dv="refresh" data-tip="Look for new calendars">${icon('refresh')}</button>
             <button class="icon-btn" data-dv="edit-acc" data-tip="Edit">${icon('pen')}</button>
             <button class="icon-btn btn-danger" data-dv="remove" data-tip="Remove">${icon('trash')}</button></div>
           ${a.error ? `<div class="banner dv-banner">${icon('alert')}<span class="text">${esc(a.error)}</span></div>` : ''}
-          ${a.collections.map((c) => `<div class="dv-coll"><span class="faint">${icon(c.kind === 'calendar' ? 'calendar' : 'users')}</span>
+          ${a.collections.map((c) => `<div class="dv-coll"><span class="faint">${icon(c.kind === 'calendar' ? 'calendar' : c.kind === 'tasks' ? 'checkcircle' : 'users')}</span>
             <span class="grow">${esc(nameOf(c))}${c.readonly ? ' <span class="pill">read-only</span>' : ''}</span>
             <span class="dv-swatches">${[...Array(8)].map((_, i) => `<button class="dv-sw c${i} ${c.colour === i ? 'on' : ''}" data-colour="${i}" data-href="${esc(c.href)}" aria-label="Colour ${i + 1}"></button>`).join('')}</span>
             <label class="switch" data-tip="${c.enabled ? 'Shown' : 'Hidden'}"><input type="checkbox" data-dv="enable" data-href="${esc(c.href)}" ${c.enabled ? 'checked' : ''}><span class="track"></span></label></div>`).join('') || '<p class="faint">Nothing found in this account.</p>'}
-          <div class="dv-acc-actions">${a.homes?.calendar?.length ? `<button class="btn btn-sm btn-ghost" data-dv="new-cal">${icon('plus')}New calendar</button>` : ''}
+          <div class="dv-acc-actions">${a.homes?.calendar?.length ? `<button class="btn btn-sm btn-ghost" data-dv="new-cal">${icon('plus')}New calendar</button><button class="btn btn-sm btn-ghost" data-dv="new-list">${icon('plus')}New task list</button>` : ''}
             ${a.homes?.addressbook?.length ? `<button class="btn btn-sm btn-ghost" data-dv="new-book">${icon('plus')}New address book</button>` : ''}</div></div>`).join('')}
         <details class="dv-add" ${accounts.length ? '' : 'open'}><summary class="btn btn-sm">${icon('plus')}Add an account</summary>${accountForm()}</details>
         ${res.allow_private ? '' : '<p class="hint">Is your server at home or on your LAN? Ask your administrator to turn on “Allow servers on private networks” in Admin → Plugins → Calendars &amp; contacts.</p>'}`;
@@ -611,7 +612,7 @@ Halcyon.plugin('dav', (app) => {
       try {
         const acc = await api(id ? `${P}/accounts/${id}` : `${P}/accounts`, { method: id ? 'PUT' : 'POST', body });
         const cals = acc.collections.filter((c) => c.kind === 'calendar').length;
-        const books = acc.collections.length - cals;
+        const books = acc.collections.filter((c) => c.kind === 'addressbook').length;
         const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
         toast(id ? 'Saved' : acc.collections.length ? `Connected: ${plural(cals, 'calendar')} and ${plural(books, 'address book')}` : 'Connected. There are no calendars yet: make one below.');
         await draw();
@@ -641,17 +642,256 @@ Halcyon.plugin('dav', (app) => {
         if (act === 'remove' && confirm('Remove this account from FukuMail? Nothing is deleted on the server.')) { await api(`${P}/accounts/${id}`, { method: 'DELETE' }); await draw(); }
         if (act === 'edit-acc') { const a = accounts.find((x) => x.id === id); accEl.querySelector('.dv-acc-head').insertAdjacentHTML('afterend', accountForm(a)); b.disabled = true; }
         if (act === 'cancel') await draw();
-        if (act === 'new-cal' || act === 'new-book') {
-          const kind = act === 'new-cal' ? 'calendar' : 'addressbook';
-          const name = prompt(kind === 'calendar' ? 'Name of the new calendar' : 'Name of the new address book');
+        if (act === 'new-cal' || act === 'new-book' || act === 'new-list') {
+          const kind = { 'new-cal': 'calendar', 'new-book': 'addressbook', 'new-list': 'tasks' }[act];
+          const word = { calendar: 'calendar', addressbook: 'address book', tasks: 'task list' }[kind];
+          const name = prompt(`Name of the new ${word}`);
           if (!name?.trim()) return;
           await api(`${P}/collections`, { method: 'POST', body: { account: id, kind, name } });
-          toast(`${kind === 'calendar' ? 'Calendar' : 'Address book'} made`);
+          toast(`${word[0].toUpperCase()}${word.slice(1)} made`);
           await draw();
         }
       } catch (err) { b.classList.remove('spin'); toast(err.message, { error: true }); }
     };
     await draw();
+  }
+
+  /* ===================================================================== tasks */
+  // A board over the tasks (VTODO) in the CalDAV account: the columns are the standard
+  // STATUS values, so phones and other apps agree on where each card is.
+  const COLUMNS = [['NEEDS-ACTION', 'To do'], ['IN-PROCESS', 'In progress'], ['COMPLETED', 'Done'], ['CANCELLED', 'Cancelled']];
+  const colName = (s) => (COLUMNS.find((c) => c[0] === s) || COLUMNS[0])[1];
+  const PRIORITIES = [[0, 'None'], [1, 'High'], [5, 'Medium'], [9, 'Low']];
+  const prioName = (p) => (!p ? '' : p <= 4 ? 'High' : p === 5 ? 'Medium' : 'Low');
+  const tk = { el: null, tasks: [], lists: [], errors: [], list: '', showCancelled: false };
+  const listId = (l) => `${l.account}|${l.href}`;
+  const taskList = (t) => `${t.account}|${t.list}`;
+
+  function dueInfo(t) {
+    if (!t.due) return null;
+    const d = t.due.length === 10 ? new Date(`${t.due}T12:00:00`) : new Date(t.due);
+    const today = dayStart(new Date());
+    const days = Math.round((dayStart(d) - today) / 864e5);
+    const label = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday'
+      : fmt(d, { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+    const open = t.status === 'NEEDS-ACTION' || t.status === 'IN-PROCESS';
+    return { label, late: open && days < 0, soon: open && days >= 0 && days <= 1 };
+  }
+
+  // Urgent and due first while open; the newest first once done.
+  function sortCol(items, status) {
+    if (status === 'COMPLETED' || status === 'CANCELLED') return items.sort((a, b) => String(b.changed || '').localeCompare(String(a.changed || '')));
+    return items.sort((a, b) => (a.priority || 10) - (b.priority || 10) || String(a.due || '9999').localeCompare(String(b.due || '9999'))
+      || a.title.localeCompare(b.title));
+  }
+
+  async function renderTasks(el) {
+    tk.el = el;
+    tk.list = myPrefs().task_list || '';
+    tk.showCancelled = !!myPrefs().show_cancelled;
+    el.innerHTML = '<div class="dv-loading"><div class="spinner"></div></div>';
+    await fetchTasks(false);
+  }
+
+  async function fetchTasks(fresh) {
+    try {
+      const res = await api(`${P}/tasks${fresh ? '?fresh=1' : ''}`);
+      Object.assign(tk, { tasks: res.tasks, lists: res.lists, errors: res.errors });
+    } catch (e) {
+      if (tk.el?.isConnected) tk.el.innerHTML = `<div class="dv-empty">${icon('alert')}<h2>Tasks didn't load</h2><p class="muted">${esc(e.message)}</p></div>`;
+      return;
+    }
+    drawTasks();
+  }
+
+  const cardHtml = (t) => {
+    const due = dueInfo(t);
+    const i = tk.tasks.indexOf(t);
+    const prio = t.priority ? (t.priority <= 4 ? 'high' : t.priority === 5 ? 'medium' : 'low') : '';
+    return `<article class="tk-card c${t.colour}" data-i="${i}" tabindex="0" draggable="${t.readonly ? 'false' : 'true'}" aria-label="${esc(t.title || 'Task')}">
+      <div class="tk-top"><span class="tk-title">${esc(t.title || '(no title)')}</span>
+        ${t.readonly ? '' : `<button class="icon-btn tk-more" data-tk="more" aria-label="Move or delete" data-tip="Move to…">${icon('more')}</button>`}</div>
+      ${t.notes && !t.message_id ? `<p class="tk-notes">${esc(t.notes.slice(0, 160))}</p>` : ''}
+      <div class="tk-meta">${prio ? `<span class="tk-prio ${prio}">${prioName(t.priority)}</span>` : ''}${due ? `<span class="tk-due ${due.late ? 'late' : due.soon ? 'soon' : ''}">${icon('clock')}${esc(due.label)}</span>` : ''}${t.message_id ? `<button class="tk-mail" data-tk="mail" data-tip="Open the email">${icon('mail')}Email</button>` : ''}${t.repeats ? `<span class="tk-rep" data-tip="Repeats">${icon('refresh')}</span>` : ''}${t.labels.map((l) => `<span class="tk-label">${esc(l)}</span>`).join('')}</div></article>`;
+  };
+
+  function drawTasks() {
+    const el = tk.el;
+    if (!el?.isConnected) return;
+    if (!tk.lists.length) {
+      el.innerHTML = `<div class="dv-empty">${icon('checkcircle')}<h2>No task lists yet</h2>
+        <p class="muted">Tasks are kept on your CalDAV server (Baïkal, Nextcloud, Radicale…), so your phone and other apps see the same ones. Connect an account, or make a task list in it.</p>
+        <button class="btn btn-primary" data-tk="setup">${icon('settings')}Set up</button></div>`;
+      el.querySelector('[data-tk="setup"]').onclick = () => app.openSettings('dav');
+      return;
+    }
+    if (tk.list && !tk.lists.some((l) => listId(l) === tk.list)) tk.list = '';
+    const shown = tk.tasks.filter((t) => !tk.list || taskList(t) === tk.list);
+    const cancelled = shown.filter((t) => t.status === 'CANCELLED').length;
+    const cols = COLUMNS.filter(([s]) => s !== 'CANCELLED' || tk.showCancelled);
+    const scroll = el.querySelector('.tk-board')?.scrollLeft || 0;
+    el.innerHTML = `<div class="tk">
+      <div class="dv-bar tk-bar"><h2 class="dv-title">Tasks</h2>
+        ${tk.lists.length > 1 ? `<select class="input tk-list" data-tk="list" aria-label="Task list"><option value="">All lists</option>${tk.lists.map((l) => `<option value="${esc(listId(l))}" ${tk.list === listId(l) ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
+        <button class="icon-btn" data-tk="refresh" data-tip="Refresh">${icon('refresh')}</button>
+        <button class="icon-btn" data-tk="cancelled" aria-pressed="${tk.showCancelled}" data-tip="${tk.showCancelled ? 'Hide cancelled' : `Show cancelled (${cancelled})`}">${icon('archive')}</button>
+        <button class="btn btn-primary tk-new" data-tk="new" aria-label="New task">${icon('plus')}<span>New task</span></button></div>
+      ${tk.errors.map((e) => `<div class="banner dv-banner">${icon('alert')}<span class="text">${esc(e)}</span></div>`).join('')}
+      <div class="tk-board">${cols.map(([s, label]) => {
+    const items = sortCol(shown.filter((t) => t.status === s), s);
+    return `<section class="tk-col" data-status="${s}" aria-label="${label}"><header><span>${label}</span><span class="tk-n">${items.length}</span></header>
+          <div class="tk-cards" data-status="${s}">${items.map(cardHtml).join('') || `<p class="tk-none">${s === 'NEEDS-ACTION' ? 'Nothing to do' : 'Nothing here'}</p>`}</div></section>`;
+  }).join('')}</div></div>`;
+    el.querySelector('.tk-board').scrollLeft = scroll;
+    wireTasks(el);
+  }
+
+  function wireTasks(el) {
+    const taskOf = (node) => tk.tasks[Number(node.closest('.tk-card')?.dataset.i)];
+    el.onclick = (e) => {
+      const b = e.target.closest('[data-tk]');
+      const t = taskOf(e.target);
+      if (b?.dataset.tk === 'new') return openTask(null);
+      if (b?.dataset.tk === 'refresh') { b.classList.add('spin'); return fetchTasks(true); }
+      if (b?.dataset.tk === 'cancelled') { tk.showCancelled = !tk.showCancelled; setMyPref('show_cancelled', tk.showCancelled); return drawTasks(); }
+      if (b?.dataset.tk === 'mail' && t) return openMail(t);
+      if (b?.dataset.tk === 'more' && t) return cardMenu(b, t);
+      if (t) openTask(t);
+    };
+    el.onkeydown = (e) => {
+      const t = e.target.classList?.contains('tk-card') ? taskOf(e.target) : null;
+      if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTask(t); }
+    };
+    el.onchange = (e) => {
+      if (e.target.dataset.tk !== 'list') return;
+      tk.list = e.target.value;
+      setMyPref('task_list', tk.list);
+      drawTasks();
+    };
+    // Drag a card to another column (mouse and pen; on touch screens use "Move to…").
+    let dragged = null;
+    el.ondragstart = (e) => {
+      const card = e.target.closest?.('.tk-card');
+      if (!card) return;
+      dragged = taskOf(card);
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragged.title);
+    };
+    el.ondragend = () => { dragged = null; el.querySelectorAll('.dragging, .over').forEach((x) => x.classList.remove('dragging', 'over')); };
+    el.ondragover = (e) => {
+      const zone = e.target.closest?.('.tk-cards');
+      if (!zone || !dragged) return;
+      e.preventDefault();
+      el.querySelectorAll('.tk-cards.over').forEach((x) => x !== zone && x.classList.remove('over'));
+      zone.classList.add('over');
+    };
+    el.ondrop = (e) => {
+      const zone = e.target.closest?.('.tk-cards');
+      if (!zone || !dragged) return;
+      e.preventDefault();
+      moveTask(dragged, zone.dataset.status);
+    };
+  }
+
+  function cardMenu(anchor, t) {
+    app.menu(anchor, [
+      ...COLUMNS.filter(([s]) => s !== t.status).map(([s, l]) => ({ label: `Move to ${l}`, icon: s === 'COMPLETED' ? 'check' : s === 'CANCELLED' ? 'x' : 'list', onClick: () => moveTask(t, s) })),
+      ...(t.message_id ? [{ label: 'Open the email', icon: 'mail', onClick: () => openMail(t) }] : []),
+      { label: 'Delete', icon: 'trash', danger: true, onClick: () => deleteTask(t) },
+    ]);
+  }
+
+  // The card moves at once; if the server says no, it goes back.
+  async function moveTask(t, status, quiet) {
+    if (!t || t.status === status || t.readonly) return;
+    const before = t.status;
+    t.status = status;
+    drawTasks();
+    try {
+      const saved = await api(`${P}/task`, { method: 'PUT', body: { account: t.account, list: t.list, href: t.href, etag: t.etag, fields: { status } } });
+      Object.assign(t, { status: saved.status, changed: saved.changed, etag: saved.etag || '' });
+      if (!quiet) toast(`Moved to ${colName(status)}`, { action: 'Undo', onAction: () => moveTask(t, before, true) });
+    } catch (err) {
+      t.status = before;
+      drawTasks();
+      toast(err.message, { error: true });
+      if (err.status === 409) fetchTasks(true);
+    }
+  }
+
+  async function deleteTask(t, dlg) {
+    if (!confirm(`Delete “${t.title || 'this task'}”? It's removed from the server for every app.`)) return;
+    try {
+      await api(`${P}/task/delete`, { method: 'POST', body: { account: t.account, list: t.list, href: t.href, etag: t.etag } });
+      dlg?.close();
+      tk.tasks = tk.tasks.filter((x) => x !== t);
+      drawTasks();
+      toast('Task deleted');
+    } catch (err) { toast(err.message, { error: true }); if (err.status === 409) fetchTasks(true); }
+  }
+
+  async function openMail(t) {
+    try { app.openMessage(await api(`${P}/task/mail?` + qs({ message_id: t.message_id }))); } catch (err) { toast(err.message, { error: true }); }
+  }
+
+  function openTask(t) {
+    const writable = tk.lists.filter((l) => !l.readonly);
+    if (!t && !writable.length) { toast('None of your task lists can be written to', { error: true }); return; }
+    const ro = !!t?.readonly;
+    const pick = [tk.list, myPrefs().last_task_list].find((id) => id && writable.some((l) => listId(l) === id));
+    const current = t ? taskList(t) : pick || listId(writable[0]);
+    const d = t || { title: '', notes: '', status: 'NEEDS-ACTION', priority: 0, due: '', labels: [] };
+    const due0 = (d.due || '').slice(0, 10);
+    const prios = PRIORITIES.some(([p]) => p === d.priority) ? PRIORITIES : [...PRIORITIES, [d.priority, prioName(d.priority)]];
+    const lists = t ? tk.lists : writable;
+    const colourOf = (id) => (tk.lists.find((l) => listId(l) === id) || {}).colour || 0;
+    const dlg = dialog('dv-event tk-dialog', `<form method="dialog" class="dv-form">
+      <header><span class="dot c${colourOf(current)}" id="tk-dot"></span><input class="input dv-title-in" name="title" placeholder="What needs doing?" value="${esc(d.title)}" ${ro ? 'readonly' : ''} required maxlength="300">
+        <button type="button" class="icon-btn" data-close data-tip="Close">${icon('x')}</button></header>
+      <div class="dv-grid">
+        <label>Status<select class="input" name="status" ${ro ? 'disabled' : ''}>${COLUMNS.map(([s, l]) => `<option value="${s}" ${d.status === s ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Priority<select class="input" name="priority" ${ro ? 'disabled' : ''}>${prios.map(([p, l]) => `<option value="${p}" ${d.priority === p ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Due<input class="input" type="date" name="due" value="${esc(due0)}" ${ro ? 'readonly' : ''}></label>
+        <label>List<select class="input" name="list" ${t ? 'disabled' : ''}>${lists.map((l) => `<option value="${esc(listId(l))}" ${listId(l) === current ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+      </div>
+      <label>Labels<input class="input" name="labels" value="${esc(d.labels.join(', '))}" placeholder="Separate with commas" ${ro ? 'readonly' : ''}></label>
+      <label>Notes<textarea class="input textarea" name="notes" rows="4" ${ro ? 'readonly' : ''}>${esc(d.notes)}</textarea></label>
+      ${d.message_id ? `<p class="hint">${icon('mail')}Made from an email. <button type="button" class="linkish" data-tk="mail">Open it</button></p>` : ''}
+      ${d.repeats ? `<p class="hint">${icon('refresh')} This task repeats. Changes apply to every time it comes back.</p>` : ''}
+      ${ro ? `<p class="hint">${icon('lock')} This task list is read-only.</p>` : ''}
+      <footer>${t && !ro ? `<button type="button" class="btn btn-ghost btn-danger" data-tk="delete">${icon('trash')}Delete</button>` : ''}<span class="grow"></span>
+        <button type="button" class="btn btn-ghost" data-close>${ro ? 'Close' : 'Cancel'}</button>
+        ${ro ? '' : `<button class="btn btn-primary" value="save">${t ? 'Save' : 'Add task'}</button>`}</footer></form>`);
+    const f = dlg.querySelector('form');
+    dlg.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => dlg.close(); });
+    f.list.onchange = () => { dlg.querySelector('#tk-dot').className = `dot c${colourOf(f.list.value)}`; };
+    dlg.querySelector('[data-tk="mail"]')?.addEventListener('click', () => { dlg.close(); openMail(d); });
+    dlg.querySelector('[data-tk="delete"]')?.addEventListener('click', () => deleteTask(t, dlg));
+    if (!ro) f.title.focus();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const labels = f.labels.value.split(',').map((x) => x.trim()).filter(Boolean);
+      const now = { title: f.title.value.trim(), notes: f.notes.value, status: f.status.value, priority: Number(f.priority.value), labels };
+      const fields = {};
+      for (const [k, v] of Object.entries(now)) if (!t || JSON.stringify(v) !== JSON.stringify(d[k])) fields[k] = v;
+      if (!t || f.due.value !== due0) fields.due = f.due.value || null;
+      if (t && !Object.keys(fields).length) { dlg.close(); return; }
+      const [account, list] = (t ? taskList(t) : f.list.value).split('|');
+      const btn = f.querySelector('[value="save"]');
+      btn.disabled = true;
+      try {
+        await api(`${P}/task`, { method: 'PUT', body: { account, list, fields, ...(t ? { href: t.href, etag: t.etag } : {}) } });
+        if (!t) setMyPref('last_task_list', `${account}|${list}`);
+        dlg.close();
+        toast(t ? 'Task saved' : 'Task added');
+        fetchTasks(false);
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, { error: true });
+        if (err.status === 409) { dlg.close(); fetchTasks(true); }
+      }
+    };
   }
 
   /* ===================================================================== invitations & reader */
@@ -695,7 +935,23 @@ Halcyon.plugin('dav', (app) => {
     },
   });
 
+  // Mail to card: the subject becomes the title, the sender and the start of the text the
+  // notes, and the card keeps a link back to this email.
+  app.addReaderAction({
+    id: 'dav-task', label: 'Make a task', icon: 'checkcircle',
+    onClick: async (msg) => {
+      try {
+        const t = await api(`${P}/task/from-mail`, { method: 'POST', body: { mail_account: msg.account, folder: msg.folder, uid: msg.uid } });
+        toast(`Task added: ${t.title}`, { action: 'Open tasks', onAction: () => app.openView('dav-tasks') });
+      } catch (err) {
+        toast(err.message, { error: true });
+        if (/no task list/i.test(err.message)) app.openSettings('dav');
+      }
+    },
+  });
+
   app.addView({ id: 'dav-calendar', label: 'Calendar', icon: 'calendar', render: renderCalendar });
+  app.addView({ id: 'dav-tasks', label: 'Tasks', icon: 'checkcircle', render: renderTasks });
   app.addView({ id: 'dav-contacts', label: 'Contacts', icon: 'users', render: renderContacts });
   app.addSettingsTab({ id: 'dav', label: 'Calendars & contacts', icon: 'calendar', render: renderSettings });
 });

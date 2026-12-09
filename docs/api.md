@@ -158,6 +158,7 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
 | `mail_stats` | mail-wrapped plugin: volume, top senders and rhythm for a year |
 | `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off (only with a token that may send) |
 | `list_calendars`, `list_events`, `create_event` | dav plugin: calendars and address books; events in a range; add an event |
+| `list_tasks`, `create_task`, `move_task` | dav plugin: tasks from the shown task lists; add one (labelled "agent" for review); move one to another column. Agents can't delete tasks |
 | `search_contacts` | dav plugin: find people by name, email, phone or company |
 | `list_feeds`, `list_feed_items` | feeds plugin: your feeds with unread counts; items (unread, all or starred; by feed, folder or words) |
 | `subscribe_feed`, `mark_feed_items_read` | feeds plugin: follow a site or feed; mark items read or unread |

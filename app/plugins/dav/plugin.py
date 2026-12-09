@@ -1,10 +1,14 @@
 """Calendars and contacts over CalDAV and CardDAV.
 
 Each person adds one or more DAV accounts (URL, username, password or app password).
-FukuMail discovers every calendar and address book in them; the person picks which to
-show and a colour for each. Events are read from the server for the range on screen
-(cached for a minute); contacts are copied locally and kept in step by ETag, so
+FukuMail discovers every calendar, task list and address book in them; the person picks
+which to show and a colour for each. Events are read from the server for the range on
+screen (cached for a minute); contacts are copied locally and kept in step by ETag, so
 address suggestions in the composer are instant.
+
+Tasks (VTODO) live on the server too, so phones and other apps see the same board. The
+board's four columns are the standard STATUS values; a card made from an email keeps a
+`mid:` link (RFC 2392) to its Message-ID.
 
 The protocol pieces are in davlib.py. Passwords are encrypted with APP_SECRET.
 """
@@ -31,6 +35,7 @@ log = logging.getLogger("halcyon.plugin.dav")
 COLOURS = 8
 CONTACTS_FRESH = 300        # seconds before contacts are checked again
 EVENTS_FRESH = 60
+TASKS_FRESH = 30
 pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="dav")
 
 
@@ -58,6 +63,7 @@ def _edited(card):
 
 def register(api):
     events_cache, cache_lock, syncing = {}, threading.Lock(), set()
+    tasks_cache = {}
 
     def store(user):
         return api.storage(user.id)
@@ -180,13 +186,13 @@ def register(api):
         raise HTTPException(404, "That calendar or address book isn't there any more")
 
     def new_collection(user, acc_id, kind, name, colour=None):
-        if kind not in ("calendar", "addressbook"):
-            raise HTTPException(400, "kind is calendar or addressbook")
+        if kind not in ("calendar", "tasks", "addressbook"):
+            raise HTTPException(400, "kind is calendar, tasks or addressbook")
         name = (name or "").strip()
         if not name:
             raise HTTPException(400, "Give it a name")
         acc = find(user, acc_id)
-        homes = acc.get("homes", {}).get(kind) or []
+        homes = acc.get("homes", {}).get("calendar" if kind == "tasks" else kind) or []
         if not homes:
             raise HTTPException(400, "This server doesn't say where new ones go, so make it on the server itself")
         try:
@@ -313,6 +319,181 @@ def register(api):
             _fail(exc)
         forget_events(user.id)
         return {"ok": True}
+
+    # --- tasks ---------------------------------------------------------------------------
+
+    def holds_tasks(c):
+        return c["kind"] == "tasks" or (c["kind"] == "calendar" and c.get("tasks", False))
+
+    def tasklists(user, writable=False):
+        """(account, collection) for every shown collection that can hold tasks; task-only
+        lists first, so a new card goes there rather than into a calendar."""
+        out = [(a, c) for a in load(user) for c in a.get("collections", [])
+               if holds_tasks(c) and c.get("enabled", True) and not (writable and c.get("readonly"))]
+        return sorted(out, key=lambda ac: ac[1]["kind"] != "tasks")
+
+    def tasklist_of(user, acc_id, href, writable=True):
+        acc = find(user, acc_id)
+        col = next((c for c in acc["collections"] if c["href"] == href and holds_tasks(c)), None)
+        if col is None:
+            raise HTTPException(404, "That task list isn't there any more")
+        if writable and col.get("readonly"):
+            raise HTTPException(403, "That task list is read-only")
+        return acc, col
+
+    def inside(col, href):
+        """A task's href must be a file directly in its list: never another collection's."""
+        href = str(href or "")
+        if not href.startswith(col["href"]) or "/" in href[len(col["href"]):] or ".." in href or len(href) > 1000:
+            raise HTTPException(400, "That task isn't in this list")
+        return href
+
+    def forget_tasks(user_id):
+        with cache_lock:
+            tasks_cache.pop(user_id, None)
+
+    def upgrade_accounts(user):
+        """Accounts added before tasks existed don't know which calendars hold tasks: look
+        again once."""
+        for a in load(user):
+            if any("tasks" not in c for c in a.get("collections", []) if c["kind"] != "addressbook"):
+                try:
+                    refresh_account(user, a["id"])
+                except HTTPException:       # server down: don't ask on every visit; "Refresh" asks again
+                    accs = load(user)
+                    for acc in accs:
+                        if acc["id"] == a["id"]:
+                            for c in acc.get("collections", []):
+                                c.setdefault("tasks", False)
+                    save(user, accs)
+
+    def all_tasks(user, fresh=False):
+        with cache_lock:
+            hit = tasks_cache.get(user.id)
+        if hit and not fresh and time.time() - hit[0] < TASKS_FRESH:
+            return hit[1]
+        upgrade_accounts(user)
+
+        def one(acc, col):
+            try:
+                rows = davlib.todo_query(client(acc), col["href"])
+            except (DavError, HTTPException) as exc:
+                return [], f"{col.get('label') or col['name']}: {getattr(exc, 'detail', None) or exc}"
+            out = []
+            for href, etag, ics in rows:
+                f = davlib.todo_fields(ics)
+                if f:
+                    out.append({**f, "href": href, "etag": etag, "account": acc["id"], "list": col["href"],
+                                "colour": col.get("colour", 0), "readonly": bool(col.get("readonly"))})
+            return out, None
+
+        lists = tasklists(user)
+        jobs = [pool.submit(one, a, c) for a, c in lists]
+        out, errors = [], []
+        for j in jobs:
+            items, err = j.result()
+            out += items
+            if err:
+                errors.append(err)
+        # Urgent first (1 is highest, 0 is none), then the nearest due date, then the newest.
+        out.sort(key=lambda t: (t["priority"] or 10, t["due"] or "9999", ""), reverse=False)
+        result = {"tasks": out, "errors": errors,
+                  "lists": [{"account": a["id"], "href": c["href"], "name": c.get("label") or c["name"],
+                             "colour": c.get("colour", 0), "readonly": bool(c.get("readonly")), "kind": c["kind"]}
+                            for a, c in lists]}
+        with cache_lock:
+            tasks_cache[user.id] = (time.time(), result)
+        return result
+
+    def save_task(user, acc_id, list_href, fields, href=None, etag=None):
+        """A new task in a list, or changes to one (only the fields sent). `etag` is the
+        version the person saw: if the task changed elsewhere since, nothing is written."""
+        acc, col = tasklist_of(user, acc_id, list_href)
+        c = client(acc)
+        hdrs = {"Content-Type": "text/calendar; charset=utf-8"}
+        try:
+            if href:
+                inside(col, href)
+                _, headers, body, _ = c.request("GET", href, ok=(200,))
+                current = headers.get("etag", "")
+                if etag and current and etag != current:
+                    raise DavError("changed", 412)
+                ics, uid = davlib.build_todo(fields, body.decode("utf-8", "replace"))
+                _, put, _, _ = c.request("PUT", href, ics, headers={**hdrs, **({"If-Match": current} if current else {})},
+                                         ok=(200, 201, 204))
+                target = href
+            else:
+                ics, uid = davlib.build_todo(fields)
+                target = col["href"] + uuid.uuid4().hex + ".ics"
+                _, put, _, _ = c.request("PUT", target, ics, headers={**hdrs, "If-None-Match": "*"}, ok=(200, 201, 204))
+        except DavError as exc:
+            if exc.status == 412:
+                raise HTTPException(409, "This task was changed elsewhere meanwhile. The board is reloaded with the new version.") from exc
+            _fail(exc)
+        forget_tasks(user.id)
+        # The new version, when the server says it (some don't for a body they changed): the
+        # board sends it with the next change, so a card can move twice in a row.
+        return {"href": target, "uid": uid, "account": acc_id, "list": col["href"], "etag": put.get("etag", ""),
+                **davlib.todo_fields(ics)}
+
+    def delete_task(user, acc_id, list_href, href, etag=None):
+        acc, col = tasklist_of(user, acc_id, list_href)
+        inside(col, href)
+        c = client(acc)
+        try:
+            _, headers, body, _ = c.request("GET", href, ok=(200,))
+            if davlib.todo_fields(body.decode("utf-8", "replace")) is None:
+                raise HTTPException(400, "That isn't a task")
+            current = headers.get("etag", "")
+            if etag and current and etag != current:
+                raise DavError("changed", 412)
+            c.request("DELETE", href, headers={"If-Match": current} if current else {}, ok=(200, 204, 404))
+        except DavError as exc:
+            if exc.status == 412:
+                raise HTTPException(409, "This task was changed elsewhere meanwhile. Reload and try again.") from exc
+            _fail(exc)
+        forget_tasks(user.id)
+        return {"ok": True}
+
+    def default_list(user, acc_id=None, list_href=None):
+        if acc_id and list_href:
+            return tasklist_of(user, acc_id, list_href)
+        lists = tasklists(user, writable=True)
+        if not lists:
+            raise HTTPException(400, "There is no task list yet. Add a CalDAV account in Settings → Calendars & contacts.")
+        last = store(user).get("last_tasklist")
+        return next(((a, c) for a, c in lists if last == [a["id"], c["href"]]), lists[0])
+
+    def task_from_mail(user, mail_account, folder, uid, acc_id=None, list_href=None):
+        """A card from an email: its subject, who sent it and when, the start of the text, and
+        a link back to the message."""
+        from halcyon import service
+        msg = service.get_message(user, mail_account, folder, uid)
+        acc, col = default_list(user, acc_id, list_href)
+        sender = msg.get("from") or {}
+        who = f"{sender.get('name')} <{sender.get('email')}>" if sender.get("name") else sender.get("email") or ""
+        when = dt.datetime.fromtimestamp(msg["date"], dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if msg.get("date") else ""
+        text = " ".join((msg.get("text") or "").split())
+        notes = "\n".join(x for x in (f"From: {who}" if who else "", f"Date: {when}" if when else "") if x)
+        if text:
+            notes += "\n\n" + (text[:1200] + "…" if len(text) > 1200 else text)
+        out = save_task(user, acc["id"], col["href"], {"title": msg.get("subject") or "(no subject)", "notes": notes,
+                                                      "message_id": msg.get("msgid") or ""})
+        store(user).set("last_tasklist", [acc["id"], col["href"]])
+        return out
+
+    def find_mail(user, message_id):
+        """Where the email behind a card is, among the messages FukuMail has seen."""
+        from halcyon import db
+        mid = str(message_id or "").strip().strip("<>")
+        if not mid:
+            raise HTTPException(400, "This task has no email")
+        row = db.one("""SELECT m.account_id, m.folder, m.uid FROM messages m JOIN accounts a ON a.id = m.account_id
+                        WHERE a.user_id = ? AND m.msgid IN (?, ?) ORDER BY m.date DESC LIMIT 1""",
+                     (user.id, f"<{mid}>", mid))
+        if row is None:
+            raise HTTPException(404, "That email isn't here any more (it may have been deleted)")
+        return {"account": row["account_id"], "folder": row["folder"], "uid": row["uid"]}
 
     # --- contacts -----------------------------------------------------------------------
 
@@ -548,6 +729,34 @@ def register(api):
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    @r.get("/tasks")
+    def r_tasks(fresh: bool = False, user=Depends(current_user)):
+        return all_tasks(user, fresh)
+
+    @r.put("/task")
+    def r_save_task(body: dict = Body(...), user=Depends(current_user)):
+        fields = {k: v for k, v in (body.get("fields") or {}).items()
+                  if k in ("title", "notes", "status", "priority", "due", "labels", "message_id")}
+        out = save_task(user, body.get("account"), body.get("list"), fields, body.get("href"), body.get("etag"))
+        store(user).set("last_tasklist", [out["account"], out["list"]])
+        return out
+
+    @r.post("/task/delete")
+    def r_delete_task(body: dict = Body(...), user=Depends(current_user)):
+        return delete_task(user, body.get("account"), body.get("list"), body.get("href"), body.get("etag"))
+
+    @r.post("/task/from-mail")
+    def r_task_from_mail(body: dict = Body(...), user=Depends(current_user)):
+        try:
+            mail_account, uid = int(body.get("mail_account")), int(body.get("uid"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "Which email?") from exc
+        return task_from_mail(user, mail_account, body.get("folder") or "", uid, body.get("account"), body.get("list"))
+
+    @r.get("/task/mail")
+    def r_task_mail(message_id: str, user=Depends(current_user)):
+        return find_mail(user, message_id)
+
     @r.get("/contacts")
     def r_contacts(q: str = "", refresh: bool = False, user=Depends(current_user)):
         return {"contacts": contacts(user, q, refresh), "syncing": any(k[0] == user.id for k in syncing)}
@@ -602,6 +811,39 @@ def register(api):
             return save_event(user, pick[0]["id"], pick[1]["href"], args)
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @api.mcp_tool("list_tasks", "The user's tasks (CalDAV VTODO) from every shown task list. status filters: "
+                  "NEEDS-ACTION (to do), IN-PROCESS, COMPLETED or CANCELLED.", {
+                      "type": "object", "properties": {"status": {"type": "string",
+                                                                  "enum": ["", *davlib.TODO_STATUSES]}}})
+    def mcp_tasks(user, args):
+        data = all_tasks(user)
+        want = (args.get("status") or "").upper()
+        keep = ("title", "notes", "status", "priority", "due", "labels", "account", "list", "href", "etag")
+        return {"tasks": [{k: t[k] for k in keep} for t in data["tasks"] if not want or t["status"] == want],
+                "lists": data["lists"], "errors": data["errors"]}
+
+    @api.mcp_tool("create_task",
+                  "Add a task for the user to review (it gets the label \"agent\"). due is a date like 2027-01-31; "
+                  "priority 1 (high) to 9 (low); list and account come from list_tasks (default: the last list used).", {
+                      "type": "object", "properties": {
+                          "title": {"type": "string"}, "notes": {"type": "string"}, "due": {"type": "string"},
+                          "priority": {"type": "integer"}, "labels": {"type": "array", "items": {"type": "string"}},
+                          "account": {"type": "string"}, "list": {"type": "string"}},
+                      "required": ["title"]})
+    def mcp_create_task(user, args):
+        acc, col = default_list(user, args.get("account"), args.get("list"))
+        labels = [*(args.get("labels") or []), "agent"]
+        return save_task(user, acc["id"], col["href"], {"title": args.get("title"), "notes": args.get("notes") or "",
+                                                         "due": args.get("due"), "priority": args.get("priority") or 0,
+                                                         "labels": labels})
+
+    @api.mcp_tool("move_task", "Move a task to another column: NEEDS-ACTION, IN-PROCESS, COMPLETED or CANCELLED.", {
+        "type": "object", "properties": {"account": {"type": "string"}, "list": {"type": "string"}, "href": {"type": "string"},
+                                         "status": {"type": "string", "enum": list(davlib.TODO_STATUSES)}},
+        "required": ["account", "list", "href", "status"]})
+    def mcp_move_task(user, args):
+        return save_task(user, args["account"], args["list"], {"status": args["status"]}, args["href"])
 
     @api.mcp_tool("search_contacts", "Search the user's contacts (CardDAV) by name, email, phone or company.", {
         "type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]})

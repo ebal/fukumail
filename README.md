@@ -37,6 +37,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
 - **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when FukuMail is closed. Start one from any message with "Filter messages like this".
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week, work week (Monday to Friday) and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
+- **Tasks**: a board with To do, In progress, Done and Cancelled, over the task lists on your CalDAV server, so your phone and other task apps see the same tasks. Drag cards between columns (or use "Move to…" on a phone), and turn any email into a card with **Make a task**; the card opens its email again.
 - **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, FukuMail draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
 - **Send later and snooze**: pick a time next to Send, or snooze a message until tomorrow morning: it leaves the Inbox on every device and comes back unread. The Later page lists both.
 - **Undo send**: after Send, the message waits a few seconds with an **Undo** button. The server holds it, so it still goes out if you close the page or lock your phone. Pick the delay, or turn it off, in Settings → Undo send.
@@ -142,6 +143,7 @@ Never set it to `*`: anyone could then fake their address and get past the rate 
 | Filters & vacation reply | Settings → Filters and Settings → Vacation reply, or the filter button above a message |
 | Calendar & contacts | **Calendar** and **Contacts** under Apps in the sidebar. Add your accounts in Settings → Calendars & contacts |
 | Add to calendar | Open an invitation and press **Add to calendar** above it |
+| Tasks | **Tasks** under Apps in the sidebar. **Make a task** in the toolbar of an open email (on a phone, under More) turns it into a card |
 | Empty Trash or Junk | Open the folder and press **Empty Trash** (or **Empty Junk**) next to its name |
 | Search | Type an expression, or use the filter button to build one; ⌘/Ctrl+S saves it to the sidebar |
 | Send as | The From line while writing, when you have more than one identity (Settings → Writing) |
@@ -235,7 +237,7 @@ Built-in plugins:
 | `attachment-reminder` | Warns before sending when you mention an attachment but didn't add one (several languages) |
 | `keyboard-shortcuts` | Gmail/vim-style shortcuts, `?` for help |
 | `mail-wrapped` | Your year in mail: stats, top senders, heatmap |
-| `dav` | Calendars and contacts over CalDAV/CardDAV: several accounts and calendars, invitations, contacts in address suggestions |
+| `dav` | Calendars, tasks and contacts over CalDAV/CardDAV: several accounts and calendars, a tasks board with mail to card, invitations, contacts in address suggestions |
 | `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures, text files and Office files (Word, Excel, PowerPoint, OpenDocument) |
 | `phishing-check` | Warns about look-alike sender domains, fake addresses in the sender's name, free-mail Reply-To and links that open a different site than they show |
 | `later` | Send later and snooze, with a Later page under Apps |

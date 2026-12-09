@@ -42,9 +42,10 @@ MULTISTATUS = b"""<?xml version="1.0"?>
 def test_collections_from_a_propfind():
     rows = dl.multistatus(MULTISTATUS, "https://dav.example.org/dav/")
     cols = [c for c in (dl.collection(r) for r in rows) if c]
-    assert [(c["kind"], c["name"], c["readonly"]) for c in cols] == [
-        ("calendar", "Work", False), ("calendar", "holidays", True), ("addressbook", "Contacts", False)]
-    assert cols[0]["href"] == "/dav/calendars/me/work stuff/"     # decoded; task lists skipped
+    assert [(c["kind"], c["name"], c["readonly"], c["tasks"]) for c in cols] == [
+        ("calendar", "Work", False, True), ("calendar", "holidays", True, True), ("tasks", "tasks", False, True),
+        ("addressbook", "Contacts", False, False)]
+    assert cols[0]["href"] == "/dav/calendars/me/work stuff/"     # decoded
 
 
 def test_private_servers_are_refused_unless_allowed():
@@ -252,3 +253,73 @@ def test_hrefs_on_the_same_server_are_fine():
     assert c.url("/dav.php/calendars/me/x.ics") == "https://dav.example.org/dav.php/calendars/me/x.ics"
     assert c.url("calendars/me/") == "https://dav.example.org/dav.php/calendars/me/"
     assert c.url("HTTPS://DAV.example.org/dav.php/").lower() == "https://dav.example.org/dav.php/"
+
+
+# --- tasks ---------------------------------------------------------------------------------
+
+OTHER_APP_TODO = """BEGIN:VCALENDAR\r
+VERSION:2.0\r
+PRODID:-//Other//EN\r
+BEGIN:VTODO\r
+UID:abc-1\r
+DTSTAMP:20261201T080000Z\r
+SUMMARY:Pay the bill\r
+STATUS:NEEDS-ACTION\r
+CATEGORIES:home,money\r
+CATEGORIES:urgent\r
+X-OTHER-APP-ORDER:7\r
+BEGIN:VALARM\r
+ACTION:DISPLAY\r
+TRIGGER:-PT15M\r
+DESCRIPTION:Reminder\r
+END:VALARM\r
+END:VTODO\r
+END:VCALENDAR\r
+"""
+
+
+def test_new_task_round_trip():
+    ics, uid = dl.build_todo({"title": "Reply to Ana", "notes": "About the trip", "due": "2027-01-31", "priority": 1,
+                              "labels": ["mail", "mail", " "], "message_id": "<x1@example.org>"})
+    f = dl.todo_fields(ics)
+    assert f["uid"] == uid and f["title"] == "Reply to Ana" and f["notes"] == "About the trip"
+    assert f["status"] == "NEEDS-ACTION" and f["due"] == "2027-01-31" and f["priority"] == 1
+    assert f["labels"] == ["mail"] and f["message_id"] == "x1@example.org"
+
+
+def test_moving_a_card_sets_the_standard_fields():
+    ics, _ = dl.build_todo({"title": "A"})
+    done, _ = dl.build_todo({"status": "COMPLETED"}, ics)
+    assert "COMPLETED:" in done and "PERCENT-COMPLETE:100" in done and dl.todo_fields(done)["status"] == "COMPLETED"
+    back, _ = dl.build_todo({"status": "IN-PROCESS"}, done)
+    assert "COMPLETED:" not in back and "PERCENT-COMPLETE:50" in back and "SEQUENCE:2" in back
+    with pytest.raises(dl.DavError):
+        dl.build_todo({"status": "DONE"}, ics)
+
+
+def test_other_apps_fields_are_kept():
+    f = dl.todo_fields(OTHER_APP_TODO)
+    assert f["labels"] == ["home", "money", "urgent"] and f["title"] == "Pay the bill"
+    ics, uid = dl.build_todo({"status": "IN-PROCESS", "title": "Pay the bill today"}, OTHER_APP_TODO)
+    assert uid == "abc-1" and "X-OTHER-APP-ORDER:7" in ics and "BEGIN:VALARM" in ics and "TRIGGER:-PT15M" in ics
+    assert dl.todo_fields(ics)["labels"] == ["home", "money", "urgent"]     # untouched unless sent
+
+
+def test_an_event_is_never_written_as_a_task():
+    ev = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTART:20270101T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    assert dl.todo_fields(ev) is None
+    with pytest.raises(dl.DavError, match="isn't a task"):
+        dl.build_todo({"status": "COMPLETED"}, ev)
+
+
+@pytest.mark.parametrize("fields", [{"title": ""}, {"title": "x", "due": "soon"}, {"title": "x", "message_id": "a b"},
+                                    {"title": "x", "priority": "high"}])
+def test_task_input_is_checked(fields):
+    with pytest.raises(dl.DavError) as e:
+        dl.build_todo(fields)
+    assert e.value.status == 400
+
+
+def test_apps_that_only_set_completed_count_as_done():
+    ics = OTHER_APP_TODO.replace("STATUS:NEEDS-ACTION\r\n", "COMPLETED:20261202T090000Z\r\n")
+    assert dl.todo_fields(ics)["status"] == "COMPLETED"

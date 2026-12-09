@@ -1,7 +1,7 @@
 id: dav
 name: Calendars & contacts
-description: Your calendars and address books from any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…). Several accounts and calendars, invitations from mail, and contacts in address suggestions.
-version: 1.0.0
+description: Your calendars, tasks and address books from any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…). Several accounts and calendars, a tasks board with mail to card, invitations from mail, and contacts in address suggestions.
+version: 1.1.0
 author: FukuMail
 category: productivity
 enabled_by_default: true

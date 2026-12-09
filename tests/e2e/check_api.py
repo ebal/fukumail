@@ -519,6 +519,38 @@ res = mcp("tools/call", {"name": "create_event", "arguments": {"title": "From an
                                                                "end": "2027-01-28T13:00", "tz": "UTC", "calendar": work}})
 check("mcp create_event", "error" not in res and "From an agent" in [e["title"] for e in call("GET", f"{D}/events?{JAN}")["events"]], res)
 
+# --- tasks (VTODO) on Radicale: the board, mail to card, a phone editing the same task
+dav = call("POST", f"{D}/collections", {"account": aid, "kind": "tasks", "name": "Todo"})
+todo = next(c for c in dav["collections"] if c["name"] == "Todo")
+check("task list made", todo["kind"] == "tasks" and todo["tasks"], todo)
+board = call("GET", f"{D}/tasks?fresh=1")
+check("the board lists task lists only", [x["name"] for x in board["lists"]] == ["Todo"] and board["tasks"] == [], board)
+t = call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "fields": {"title": "Book flights", "due": "2027-02-01", "priority": 1}})
+check("task added", t.get("status") == "NEEDS-ACTION" and t.get("due") == "2027-02-01", t)
+cur = next(x for x in call("GET", f"{D}/tasks")["tasks"] if x["title"] == "Book flights")
+moved = call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "href": cur["href"], "etag": cur["etag"],
+                                  "fields": {"status": "IN-PROCESS"}})
+check("card moved to In progress", moved.get("status") == "IN-PROCESS", moved)
+phone = raw_dav("GET", cur["href"])
+raw_dav("PUT", cur["href"], phone.replace("STATUS:IN-PROCESS", "STATUS:COMPLETED").replace("END:VTODO", "X-TASKS-ORG:1\r\nEND:VTODO"))
+call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "href": cur["href"], "etag": cur["etag"],
+                          "fields": {"status": "CANCELLED"}}, expect=409)
+now = next(x for x in call("GET", f"{D}/tasks?fresh=1")["tasks"] if x["title"] == "Book flights")
+check("a change from a phone wins over a stale card", now["status"] == "COMPLETED", now)
+call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "href": now["href"], "etag": now["etag"], "fields": {"title": "Book the flights"}})
+check("other apps' fields kept", "X-TASKS-ORG:1" in raw_dav("GET", now["href"]))
+call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "href": stand[0]["href"], "fields": {"status": "COMPLETED"}}, expect=400)
+call("PUT", f"{D}/task", {"account": aid, "list": todo["href"], "href": "https://evil.example/x.ics", "fields": {"title": "x"}}, expect=400)
+card = call("POST", f"{D}/task/from-mail", {"mail_account": acc, "folder": "INBOX", "uid": hit["uid"]})
+check("mail to card", card.get("title") == "Invitation: Planning" and "boss@example.org" in card.get("notes", "") and card.get("message_id"), card)
+back = call("GET", f"{D}/task/mail?message_id={urllib.parse.quote(card['message_id'])}")
+check("card opens its email", back == {"account": acc, "folder": "INBOX", "uid": hit["uid"]}, back)
+res = mcp("tools/call", {"name": "create_task", "arguments": {"title": "Agent idea"}})
+agent = next((x for x in call("GET", f"{D}/tasks?fresh=1")["tasks"] if x["title"] == "Agent idea"), {})
+check("mcp create_task labels it for review", agent.get("labels") == ["agent"], res)
+call("POST", f"{D}/task/delete", {"account": aid, "list": todo["href"], "href": agent["href"], "etag": agent["etag"]})
+check("task deleted", "Agent idea" not in [x["title"] for x in call("GET", f"{D}/tasks?fresh=1")["tasks"]])
+
 # --- live updates: a new mail reaches an open event stream through IDLE (or polling)
 import queue  # noqa: E402
 import smtplib  # noqa: E402
