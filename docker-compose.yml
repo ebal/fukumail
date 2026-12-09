@@ -1,6 +1,6 @@
 name: fukumail
 
-# Halcyon: a calm, self-hosted webmail.
+# FukuMail: a calm, self-hosted webmail.
 #   1. cp .env.example .env   and set APP_SECRET and ADMIN_PASSWORD
 #   2. edit config.yaml       (your IMAP/SMTP servers), or use /admin later
 #   3. docker compose up -d --build
@@ -10,8 +10,8 @@ name: fukumail
 services:
   halcyon:
     build: .
-    image: halcyon-webmail:${VERSION:-0.19.2}
-    container_name: halcyon
+    image: fukumail:${VERSION:-0.19.2}
+    container_name: fukumail
     restart: unless-stopped
 
     # Runs as your user so ./data stays yours on the host.

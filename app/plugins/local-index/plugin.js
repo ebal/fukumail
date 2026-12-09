@@ -17,7 +17,7 @@ Halcyon.plugin('local-index', (app) => {
       host.innerHTML = `
         <div class="li-big"><strong>${s.indexed.toLocaleString()}</strong> of ${s.cached.toLocaleString()} messages searchable by their text <span class="faint">(${pct}%)</span></div>
         <div class="li-bar"><span style="width:${pct}%"></span></div>
-        <p class="hint">${s.running ? 'Indexing now…' : s.last_run ? `Last round ${app.util.timeOf(new Date(s.last_run * 1000))}, ${s.indexed_last_run} new.` : 'The first round starts shortly after Halcyon starts.'}${s.last_error ? ` Last error: ${esc(s.last_error)}` : ''}</p>
+        <p class="hint">${s.running ? 'Indexing now…' : s.last_run ? `Last round ${app.util.timeOf(new Date(s.last_run * 1000))}, ${s.indexed_last_run} new.` : 'The first round starts shortly after FukuMail starts.'}${s.last_error ? ` Last error: ${esc(s.last_error)}` : ''}</p>
         <details><summary>Per folder</summary><div class="list-rows">${s.folders.map((f) =>
           `<div>${icon('folder')}<span class="grow">${esc(f.folder)}</span><span class="faint">${f.indexed}/${f.cached}</span></div>`).join('')}</div></details>`;
     } catch (e) { host.innerHTML = `<p class="faint">${esc(e.message)}</p>`; }
@@ -29,7 +29,7 @@ Halcyon.plugin('local-index', (app) => {
       el.insertAdjacentHTML('beforeend', `<h3>Search index</h3>
         <p class="muted">Every message's text and attachment names are indexed on the server, so searching “All folders” finds words inside messages instantly, including mail you never opened.</p>
         <div id="li-status"><div class="spinner"></div></div>
-        <div class="setting"><div class="text"><div>Search all folders by default</div><div class="hint">Turns on the “All folders” filter when you open Halcyon</div></div>
+        <div class="setting"><div class="text"><div>Search all folders by default</div><div class="hint">Turns on the “All folders” filter when you open FukuMail</div></div>
           <label class="switch"><input type="checkbox" id="li-all" ${mine().search_all ? 'checked' : ''}><span class="track"></span></label></div>
         <div class="row" style="margin-top:1rem"><button class="btn btn-sm" data-li="run">${icon('refresh')}Index new mail now</button>
           <button class="btn btn-sm btn-ghost" data-li="rebuild">Rebuild my index</button></div>`);

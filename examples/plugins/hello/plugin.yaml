@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../../docs/plugin.schema.json
 # A minimal plugin that shows every extension point once. Copy this folder to
-# data/plugins/hello/, restart Halcyon, and switch it on in Admin → Plugins.
+# data/plugins/hello/, restart FukuMail, and switch it on in Admin → Plugins.
 id: hello
 name: Hello
 description: Greets you above every message, counts visits, and adds a sidebar page.

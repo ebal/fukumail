@@ -127,9 +127,9 @@ def _server_key(protocol, server):
 
 
 def signs_in_elsewhere(email, protocol, incoming) -> bool:
-    """True when `email` is already a Halcyon user who reads mail through a different server
-    than `incoming` (a server typed at sign-in). Halcyon knows people by address, so a
-    password checked by someone else's server must not open that person's Halcyon:
+    """True when `email` is already a FukuMail user who reads mail through a different server
+    than `incoming` (a server typed at sign-in). FukuMail knows people by address, so a
+    password checked by someone else's server must not open that person's FukuMail:
     their tokens, sending servers and saved passwords. Moving to a new server then needs
     the administrator (Admin → Users: delete the user)."""
     row = db.one("SELECT a.protocol, a.incoming FROM accounts a JOIN users u ON u.id = a.user_id "

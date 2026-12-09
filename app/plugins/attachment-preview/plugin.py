@@ -1,4 +1,4 @@
-"""Attachment preview: PDFs, images and text files open in a preview inside Halcyon.
+"""Attachment preview: PDFs, images and text files open in a preview inside FukuMail.
 
 - PDFs are shown by the browser's own viewer (/file). Browsers without one (Chrome on
   Android) get the pages as pictures, drawn on the server by poppler's pdftoppm (/pdf-page).
@@ -34,7 +34,7 @@ _spec = importlib.util.spec_from_file_location("halcyon_plugin_attachment_previe
 office = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(office)
 
-# PDF: allowed in a frame of Halcyon only. No `sandbox` (browsers refuse to show PDFs in
+# PDF: allowed in a frame of FukuMail only. No `sandbox` (browsers refuse to show PDFs in
 # sandboxed documents) and no default-src (the viewer would be blocked in some browsers).
 PDF_CSP = "frame-ancestors 'self'"
 PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'"

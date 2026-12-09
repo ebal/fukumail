@@ -1,6 +1,6 @@
 """Screenshots for the README, taken from the demo stack (scripts/screenshots.sh).
 
-Runs in the Playwright image on Halcyon's own network namespace, so the app is
+Runs in the Playwright image on FukuMail's own network namespace, so the app is
 http://localhost:8780 (a secure context: the service worker and offline features run).
 Writes PNGs to /out. ONLY=name,name takes just those.
 """

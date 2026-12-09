@@ -4,7 +4,7 @@ description: >-
   Groups replies into one conversation in the list, and shows the earlier messages of a
   conversation (from every folder, including Sent) above the one you're reading.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: productivity
 enabled_by_default: true
 settings:

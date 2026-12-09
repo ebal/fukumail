@@ -2,12 +2,12 @@ id: attachment-preview
 name: Attachment preview
 description: >-
   Opens PDFs, pictures, text and Office files (Word, Excel, PowerPoint, OpenDocument)
-  in a large preview inside Halcyon. PDFs use the
+  in a large preview inside FukuMail. PDFs use the
   browser's own viewer (zoom, search, print); browsers without one, such as Chrome on
   Android, get the pages drawn on the server. Arrows move between the attachments of a
   message.
 version: 1.2.0
-author: Halcyon
+author: FukuMail
 category: reading
 enabled_by_default: true
 settings:

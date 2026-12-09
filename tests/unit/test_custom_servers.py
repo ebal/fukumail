@@ -1,5 +1,5 @@
 """Servers typed at sign-in (mail.allow_custom_servers): such a server must not sign anyone
-in as a person who reads mail elsewhere, and Halcyon must not connect for it to machines
+in as a person who reads mail elsewhere, and FukuMail must not connect for it to machines
 on its own network. Connections go to the address that was checked."""
 import json
 import socketserver
@@ -103,7 +103,7 @@ def test_marker_is_never_stored(env):
     assert acc.incoming["_custom"] is True and acc.custom_incoming == json.loads(row["incoming"])
 
 
-# ---- no connections to Halcyon's own network -----------------------------------------
+# ---- no connections to FukuMail's own network -----------------------------------------
 
 def test_typed_server_on_a_private_network_is_refused(env, monkeypatch):
     monkeypatch.setattr(net.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.0.0.5", 993))])

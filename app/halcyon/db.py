@@ -288,7 +288,7 @@ def migrate(c, number, sql):
 def check_data_dir() -> None:
     """Fail fast, with the fix in the message, when the data folder can't be written.
 
-    Docker creates a missing ./data as root, and Halcyon runs as PUID:PGID.
+    Docker creates a missing ./data as root, and FukuMail runs as PUID:PGID.
     """
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
@@ -306,7 +306,7 @@ def check_data_dir() -> None:
         else:       # made by Docker as root
             fix = f"run on the host, next to docker-compose.yml: sudo chown -R {uid}:{gid} data"
         raise RuntimeError(
-            f"Halcyon can't write to its data folder {DATA_DIR}: it runs as {uid}:{gid} (PUID and PGID in .env), and {fix}. Then start it again."
+            f"FukuMail can't write to its data folder {DATA_DIR}: it runs as {uid}:{gid} (PUID and PGID in .env), and {fix}. Then start it again."
         )
 
 

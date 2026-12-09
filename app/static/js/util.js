@@ -46,7 +46,7 @@ const fmtYear = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', 
 const rel = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
 
 /* Time format, a per-person preference: 'auto' (the browser's language), '24' (14:30) or
-   '12' (2:30 PM). Every time Halcyon shows goes through these. */
+   '12' (2:30 PM). Every time FukuMail shows goes through these. */
 let clock = 'auto';
 let fmtTime;
 let fmtLong;

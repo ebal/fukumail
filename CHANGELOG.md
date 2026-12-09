@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Halcyon is now called FukuMail everywhere you see it: the app, its pages, the admin area, the docs and the default name. Mail it sends and requests it makes say FukuMail too.
+- The Docker image is now `fukumail` and the container `fukumail`. `docker compose up -d --build` replaces the old `halcyon` container; the old `halcyon-webmail` image can be removed.
+- Nothing you set up changes. The internal names that keep the old name (the database file, the `HALCYON_*` settings, the `X-Halcyon` header, `Halcyon.plugin()` for plugins, your Sieve filters) work as before, and no one is signed out.
+
 ### Security
 
 - Feeds, calendars, push, unsubscribe links and added sending servers can no longer reach `100.64.0.0/10` (Tailscale and carrier-grade NAT) or old IPv6 site-local addresses. Every address that isn't public is now refused, unless the administrator allows private servers for that feature.

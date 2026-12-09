@@ -8,7 +8,7 @@
 * Events: `calendar_query`, `occurrences` (recurring events expanded), `build_event`.
 * Contacts: `list_etags`, `multiget`, `parse_vcard`, `build_vcard`.
 
-Nothing here touches the database or Halcyon users; plugin.py does that.
+Nothing here touches the database or FukuMail users; plugin.py does that.
 """
 import base64
 import datetime as dt
@@ -29,7 +29,7 @@ from halcyon import net
 D, C, CARD, CS, ICAL = "DAV:", "urn:ietf:params:xml:ns:caldav", "urn:ietf:params:xml:ns:carddav", \
     "http://calendarserver.org/ns/", "http://apple.com/ns/ical/"
 XMLNS = f'xmlns:d="{D}" xmlns:c="{C}" xmlns:card="{CARD}" xmlns:cs="{CS}" xmlns:ical="{ICAL}"'
-USER_AGENT = "Halcyon Webmail (CalDAV/CardDAV)"
+USER_AGENT = "FukuMail (CalDAV/CardDAV)"
 
 
 class DavError(Exception):
@@ -424,7 +424,7 @@ def build_event(fields, existing=None, occurrence_start=None):
             raise DavError("This event can't be edited here")
     else:
         cal = icalendar.Calendar()
-        cal.add("prodid", "-//Halcyon Webmail//EN")
+        cal.add("prodid", "-//FukuMail//EN")
         cal.add("version", "2.0")
         ev = icalendar.Event()
         ev.add("uid", fields.get("uid") or f"{uuid.uuid4()}@halcyon")
@@ -610,7 +610,7 @@ MANAGED = {"FN", "N", "EMAIL", "TEL", "ORG", "TITLE", "NOTE", "BDAY", "URL", "AD
 
 
 def build_vcard(fields, existing=None):
-    """A vCard 3.0 with these fields. Properties Halcyon doesn't edit (photos, custom
+    """A vCard 3.0 with these fields. Properties FukuMail doesn't edit (photos, custom
     fields) are kept from `existing`."""
     fn = str(fields.get("fn") or "").strip()
     emails = [e for e in (fields.get("emails") or []) if str(e.get("value", "")).strip()]
@@ -630,7 +630,7 @@ def build_vcard(fields, existing=None):
                 keep.append(line)
     uid = uid or str(uuid.uuid4())
     first, _, last = fn.rpartition(" ") if " " in fn else ("", "", fn)
-    out = ["BEGIN:VCARD", "VERSION:3.0", "PRODID:-//Halcyon Webmail//EN", f"UID:{uid}",
+    out = ["BEGIN:VCARD", "VERSION:3.0", "PRODID:-//FukuMail//EN", f"UID:{uid}",
            f"FN:{_escape(fn or emails[0]['value'])}", f"N:{_escape(last)};{_escape(first)};;;"]
     for e in emails:
         t = str(e.get("type") or "").strip().upper()

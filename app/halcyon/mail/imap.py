@@ -631,7 +631,7 @@ class ImapBackend:
         uids = sorted(hits, reverse=True)
         page = uids[offset:offset + limit]
         rows = cache.get(aid, folder, page)
-        # `local`: words were looked up in Halcyon's index; the page can offer a server search.
+        # `local`: words were looked up in FukuMail's index; the page can offer a server search.
         return {"total": len(uids), "items": [cache.row_to_item(rows[u], aid) for u in page if u in rows], "local": texty}
 
     def _refresh(self, conn, folder, uids):

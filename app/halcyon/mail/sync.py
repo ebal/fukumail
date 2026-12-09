@@ -4,7 +4,7 @@ Three parts:
 
 * `bus`: live events for signed-in browsers (`GET /api/events`, server-sent events).
   Threads publish, each open page has an asyncio queue.
-* `Watcher`: one thread per IMAP account while its owner has Halcyon open. It waits on
+* `Watcher`: one thread per IMAP account while its owner has FukuMail open. It waits on
   the inbox with IMAP IDLE over its own connection and syncs the moment mail arrives.
 * `Scheduler`: one thread that syncs every folder of every IMAP account, often
   (`sync.active_seconds`) while someone is online and rarely (`sync.background_minutes`)

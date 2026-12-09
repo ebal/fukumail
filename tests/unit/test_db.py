@@ -188,7 +188,7 @@ def test_data_dir_writable_passes(tmp_path, monkeypatch):
 
 
 def test_data_dir_not_writable_says_how_to_fix(tmp_path, monkeypatch):
-    # Docker creates a missing ./data as root; Halcyon runs as PUID:PGID and can't write.
+    # Docker creates a missing ./data as root; FukuMail runs as PUID:PGID and can't write.
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(db.os, "access", lambda path, mode: False)
     monkeypatch.setattr(db.os, "stat", lambda path: os.stat_result((0o40755, 0, 0, 0, 0, 0, 0, 0, 0, 0)))   # root's

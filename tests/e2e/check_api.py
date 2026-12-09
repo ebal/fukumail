@@ -220,7 +220,7 @@ pdf = next(a for a in pm["attachments"] if a["filename"] == "quarterly-report.pd
 where = f"account={hit['account']}&folder={urllib.parse.quote(hit['folder'])}&uid={hit['uid']}"
 st, hd, body = fetch(f"/api/plugins/attachment-preview/file?{where}&part={pdf['part']}")
 check("pdf preview serves the PDF", st == 200 and hd.get("Content-Type") == "application/pdf" and body.startswith(b"%PDF-"), (st, hd.get("Content-Type")))
-check("pdf preview inline, nosniff, framed by Halcyon only",
+check("pdf preview inline, nosniff, framed by FukuMail only",
       hd.get("Content-Disposition", "").startswith("inline;") and hd.get("X-Content-Type-Options") == "nosniff"
       and hd.get("Content-Security-Policy") == "frame-ancestors 'self'" and hd.get("X-Frame-Options") == "SAMEORIGIN", hd)
 st, hd, body = fetch(f"/api/plugins/attachment-preview/file?{where}&part=0")

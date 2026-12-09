@@ -6,7 +6,7 @@ description: >-
   name shows a different address, when replies would go to a free mail address, and
   when a link says one site but goes to another.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: security
 enabled_by_default: true
 settings:

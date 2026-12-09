@@ -1,8 +1,8 @@
 """Outbound connections to addresses that people or mail chose.
 
-Halcyon reaches servers it doesn't control: feeds, CalDAV, push services, unsubscribe
+FukuMail reaches servers it doesn't control: feeds, CalDAV, push services, unsubscribe
 links, sending servers someone added. Two rules keep that from reaching the machines next
-to Halcyon:
+to FukuMail:
 
 - refuse private, loopback, link-local and other non-public addresses (unless the
   administrator allows them for that feature), and
@@ -18,11 +18,11 @@ from urllib.parse import urlsplit
 
 
 class BlockedAddress(Exception):
-    """The host can't be found, or is on a network Halcyon may not reach."""
+    """The host can't be found, or is on a network FukuMail may not reach."""
 
 
 def blocked(ip) -> bool:
-    """True for an address Halcyon must not reach on someone's behalf.
+    """True for an address FukuMail must not reach on someone's behalf.
 
     Anything that isn't global is refused, which also covers 100.64.0.0/10 (shared address
     space, used by Tailscale and carrier-grade NAT). The other checks stay because Python

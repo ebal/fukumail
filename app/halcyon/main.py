@@ -1,4 +1,4 @@
-"""Halcyon application entry point (uvicorn halcyon.main:app)."""
+"""FukuMail application entry point (uvicorn halcyon.main:app)."""
 import functools
 import hashlib
 import logging
@@ -28,7 +28,7 @@ config.reload()
 if config.file_error:
     log.warning(config.file_error)
 
-app = FastAPI(title="Halcyon Webmail API", version=__version__, docs_url=None, redoc_url=None,
+app = FastAPI(title="FukuMail API", version=__version__, docs_url=None, redoc_url=None,
               openapi_url="/api/openapi.json")
 
 APP_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -92,7 +92,7 @@ plugins.discover()
 plugins.load(app)
 plugins.start()
 sync.start()
-log.info("Halcyon %s (static %s): %d plugins found, %d enabled", __version__, BUILD, len(plugins.manifests), len(plugins.enabled_ids()))
+log.info("FukuMail %s (static %s): %d plugins found, %d enabled", __version__, BUILD, len(plugins.manifests), len(plugins.enabled_ids()))
 
 _IMPORT = re.compile(r"""(\b(?:from|import)\s*\(?\s*)(['"])(\./[\w-]+\.js)\2""")
 
@@ -141,7 +141,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _page(name):
     with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
         html = fh.read()
-    html = html.replace("__VERSION__", BUILD).replace("__APP_NAME__", config.get("app.name", "Halcyon"))
+    html = html.replace("__VERSION__", BUILD).replace("__APP_NAME__", config.get("app.name", "FukuMail"))
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -187,7 +187,7 @@ def service_worker():
 
 @app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest():
-    name = config.get("app.name", "Halcyon")
+    name = config.get("app.name", "FukuMail")
     return JSONResponse({
         "name": name, "short_name": name, "start_url": "/", "display": "standalone",
         "background_color": "#f7f5f2", "theme_color": "#b9a7f5",

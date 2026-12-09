@@ -74,7 +74,7 @@ Halcyon.plugin('mail-wrapped', (app) => {
         <section class="wr-panel"><h2>You write to most</h2><ol class="wr-list">${bar(s.top_recipients, 'recipient', s.top_recipients[0]?.count || 1) || '<li class="faint">No sent mail found yet</li>'}</ol></section>
       </div>
 
-      <p class="hint wr-foot">${icon('info')}Counted from ${n(s.cached_messages)} messages Halcyon knows about. Turn on “Fast local full-text search” in the admin area so every folder is included.</p>
+      <p class="hint wr-foot">${icon('info')}Counted from ${n(s.cached_messages)} messages FukuMail knows about. Turn on “Fast local full-text search” in the admin area so every folder is included.</p>
     </div>`;
     el.querySelectorAll('[data-period]').forEach((b) => { b.onclick = () => { period = b.dataset.period; render(el); }; });
     el.querySelectorAll('.wr-list li').forEach((li, i) => li.style.setProperty('--i', i));

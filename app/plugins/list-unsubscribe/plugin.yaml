@@ -5,7 +5,7 @@ description: >-
   one-click unsubscribe (RFC 8058) when offered, otherwise sends the unsubscribe email
   or opens the sender's page.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: productivity
 enabled_by_default: true
 settings:

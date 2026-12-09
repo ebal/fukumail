@@ -5,7 +5,7 @@ description: >-
   see when you open their mail. Allow them once, or always for a message, a
   sender or a whole domain.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: privacy
 enabled_by_default: true
 settings:

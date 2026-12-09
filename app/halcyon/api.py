@@ -60,11 +60,11 @@ def login(body: LoginBody, request: Request, response: Response):
         protocol = body.protocol if body.protocol in ("imap", "pop3") else "imap"
         incoming = body.incoming.model_dump()
         smtp_cfg = body.smtp.model_dump() if body.smtp and body.smtp.host else {}
-        # Halcyon knows people by address: a server the visitor chose must not sign them in
+        # FukuMail knows people by address: a server the visitor chose must not sign them in
         # as someone who reads mail elsewhere (it would accept any password).
         if accounts.signs_in_elsewhere(email, protocol, incoming):
             login_limiter.fail(ip)
-            raise HTTPException(401, "This address already uses Halcyon with a different mail server. "
+            raise HTTPException(401, "This address already uses FukuMail with a different mail server. "
                                      "Sign in with that server, or ask your administrator.")
     # "_custom": connections to a server the visitor typed get the private-address check.
     server = {**incoming, "_custom": True} if incoming else dict(config.get(f"mail.{protocol}", {}))
@@ -199,7 +199,7 @@ def put_own_smtp(account_id: int, body: OwnSmtpBody, user: User = Depends(curren
 
 @router.post("/accounts/{account_id}/smtp")
 def post_smtp(account_id: int, body: SmtpBody, user: User = Depends(current_user)):
-    """Add a sending server. Halcyon signs in to it once before saving. Signing in needs SSL/TLS
+    """Add a sending server. FukuMail signs in to it once before saving. Signing in needs SSL/TLS
     or STARTTLS, and `same_password` needs `current_password`. Not with an API token."""
     return service.add_smtp(user, account_id, body.model_dump())
 

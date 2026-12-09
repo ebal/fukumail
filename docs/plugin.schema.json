@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://halcyon.local/plugin.schema.json",
-  "title": "Halcyon plugin manifest (plugin.yaml)",
+  "$id": "https://fukumail.local/plugin.schema.json",
+  "title": "FukuMail plugin manifest (plugin.yaml)",
   "type": "object",
   "required": ["id", "name"],
   "properties": {

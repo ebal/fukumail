@@ -17,7 +17,7 @@ CONFIG_PATH = os.environ.get("HALCYON_CONFIG", "/config/config.yaml")
 
 DEFAULTS = {
     "app": {
-        "name": "Halcyon",
+        "name": "FukuMail",
         "base_url": "",
         "default_theme": "auto",
         "session_days": 30,
@@ -38,7 +38,7 @@ DEFAULTS = {
         # Extra "From" addresses people may send as. The SMTP server still decides
         # what it accepts; allowed_domains limits the choice here (empty = any).
         "identities": {"enabled": True, "allowed_domains": []},
-        # Extra SMTP servers people add in Settings → Accounts. Halcyon refuses servers on
+        # Extra SMTP servers people add in Settings → Accounts. FukuMail refuses servers on
         # private networks unless allow_private is on.
         "user_smtp": {"enabled": True, "allow_private": False},
     },
@@ -46,7 +46,7 @@ DEFAULTS = {
     # Live updates and the background header sync (see halcyon/mail/sync.py).
     "sync": {
         "push": True,               # IMAP IDLE on the inbox + live updates in the browser
-        "active_seconds": 120,      # check every folder this often while someone has Halcyon open
+        "active_seconds": 120,      # check every folder this often while someone has FukuMail open
         "background_minutes": 15,   # ...and this often otherwise; 0 = no background sync
         "batch": 500,               # headers fetched per round trip
     },

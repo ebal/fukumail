@@ -6,7 +6,7 @@ description: >-
   "more from this sender / about this subject". The search language itself (OR, -not,
   brackets, older_than:, larger:, ...) works everywhere, also for agents.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: productivity
 enabled_by_default: true
 settings: []

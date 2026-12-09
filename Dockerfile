@@ -1,4 +1,4 @@
-# Halcyon webmail. There is no upstream image for this app, so it builds on the
+# FukuMail. There is no upstream image for this app, so it builds on the
 # official Python image; nothing else is installed on the host.
 FROM python:3.13-slim
 
@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HALCYON_DATA=/data \
     FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12
 
-# FORWARDED_ALLOW_IPS: the proxies whose X-Forwarded-For / -Proto Halcyon believes, as
+# FORWARDED_ALLOW_IPS: the proxies whose X-Forwarded-For / -Proto FukuMail believes, as
 # addresses or networks. The default is this container's loopback and Docker's own networks,
 # which is where a reverse proxy on the host (or in another container) connects from. Never
 # use "*": anyone could then pick the address the login rate limiter sees.

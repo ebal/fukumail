@@ -5,7 +5,7 @@ description: >-
   opened a message) even when you allow images, strips click-tracking parameters such
   as utm_* from links, and shows how many trackers were blocked and whose they were.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: privacy
 enabled_by_default: true
 settings:

@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in Halcyon is a plugin. The 22 built-in ones (in
+Everything beyond the basics in FukuMail is a plugin. The 22 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -20,7 +20,7 @@ data/plugins/hello/
 Built-in plugins live in `app/plugins/` and yours in `data/plugins/`. Restart the container
 after adding a plugin that has a `plugin.py`, because server code is loaded at start-up.
 
-> Server code runs inside Halcyon with full access. Only install plugins you trust.
+> Server code runs inside FukuMail with full access. Only install plugins you trust.
 
 ## plugin.yaml
 
@@ -102,6 +102,9 @@ Routes are only reachable while the plugin is enabled. MCP tools only appear whi
 enabled.
 
 ## Browser side: plugin.js
+
+The browser global is still called `Halcyon` (FukuMail's old name), so existing plugins
+keep working.
 
 ```js
 Halcyon.plugin('hello', (app, settings) => {

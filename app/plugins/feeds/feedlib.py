@@ -28,7 +28,7 @@ from halcyon import net
 MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT = 20
 REDIRECTS = 5
-USER_AGENT = "Halcyon-Feeds/1.0 (+https://github.com/ebal/fukumail)"
+USER_AGENT = "FukuMail-Feeds/1.0 (+https://github.com/ebal/fukumail)"
 FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/feed+json",
               "application/xml", "text/xml")
 
@@ -238,7 +238,7 @@ def parse(res):
 
 # --- OPML -------------------------------------------------------------------------
 
-def opml_export(feeds, title="Halcyon feeds"):
+def opml_export(feeds, title="FukuMail feeds"):
     """feeds: [{url, title, site, folder}] → OPML 2.0 text, grouped by folder."""
     esc = lambda s: html.escape(s or "", quote=True)  # noqa: E731
 

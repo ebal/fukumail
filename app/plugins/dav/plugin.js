@@ -18,7 +18,7 @@ Halcyon.plugin('dav', (app) => {
   const myPrefs = () => app.prefs.plugin_prefs?.dav || {};
   const setMyPref = (k, v) => app.setPref('plugin_prefs', { ...(app.prefs.plugin_prefs || {}), dav: { ...myPrefs(), [k]: v } });
 
-  // Time format: the person's choice for all of Halcyon (Settings → Appearance), also
+  // Time format: the person's choice for all of FukuMail (Settings → Appearance), also
   // offered here: 'auto' (the browser's language), '24' (14:30) or '12' (2:30 PM).
   const CLOCKS = [['auto', 'Automatic'], ['24', '24-hour (14:30)'], ['12', 'AM/PM (2:30 PM)']];
   const clock = () => app.util.clock();
@@ -565,7 +565,7 @@ Halcyon.plugin('dav', (app) => {
   async function renderSettings(el) {
     el.insertAdjacentHTML('beforeend', `<h3>Calendars &amp; contacts</h3>
       <div class="field dv-clock-set"><label>Time format ${clockSelect('data-dv-clock')}</label>
-        <p class="hint">For all of Halcyon, also in Settings → Appearance. Automatic follows your browser's language.</p></div>
+        <p class="hint">For all of FukuMail, also in Settings → Appearance. Automatic follows your browser's language.</p></div>
       <div class="dv-set"><div class="spinner"></div></div>`);
     el.querySelector('.dv-clock-set select').onchange = (e) => { setClock(e.target.value); toast('Saved'); };
     const box = el.querySelector('.dv-set');
@@ -574,7 +574,7 @@ Halcyon.plugin('dav', (app) => {
       try { res = await api(`${P}/accounts`); } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
       accounts = res.accounts;
       box.innerHTML = `<p class="muted">Connect any CalDAV / CardDAV server. Use an app password where your provider offers one.
-        Halcyon finds every calendar and address book in the account; untick the ones you don't want to see.</p>
+        FukuMail finds every calendar and address book in the account; untick the ones you don't want to see.</p>
         ${accounts.map((a) => `<div class="dv-acc" data-acc="${esc(a.id)}">
           <div class="dv-acc-head"><span class="grow"><b>${esc(a.label)}</b><span class="faint">${esc(a.username)} · ${esc(a.url)}</span></span>
             <button class="icon-btn" data-dv="refresh" data-tip="Look for new calendars">${icon('refresh')}</button>
@@ -638,7 +638,7 @@ Halcyon.plugin('dav', (app) => {
       const act = b.dataset.dv;
       try {
         if (act === 'refresh') { b.classList.add('spin'); await api(`${P}/accounts/${id}/refresh`, { method: 'POST' }); toast('Up to date'); await draw(); }
-        if (act === 'remove' && confirm('Remove this account from Halcyon? Nothing is deleted on the server.')) { await api(`${P}/accounts/${id}`, { method: 'DELETE' }); await draw(); }
+        if (act === 'remove' && confirm('Remove this account from FukuMail? Nothing is deleted on the server.')) { await api(`${P}/accounts/${id}`, { method: 'DELETE' }); await draw(); }
         if (act === 'edit-acc') { const a = accounts.find((x) => x.id === id); accEl.querySelector('.dv-acc-head').insertAdjacentHTML('afterend', accountForm(a)); b.disabled = true; }
         if (act === 'cancel') await draw();
         if (act === 'new-cal' || act === 'new-book') {

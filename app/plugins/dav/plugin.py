@@ -1,7 +1,7 @@
 """Calendars and contacts over CalDAV and CardDAV.
 
 Each person adds one or more DAV accounts (URL, username, password or app password).
-Halcyon discovers every calendar and address book in them; the person picks which to
+FukuMail discovers every calendar and address book in them; the person picks which to
 show and a colour for each. Events are read from the server for the range on screen
 (cached for a minute); contacts are copied locally and kept in step by ETag, so
 address suggestions in the composer are instant.
@@ -52,7 +52,7 @@ EDITED = ("fn", "emails", "phones", "org", "title", "note", "bday", "adr", "url"
 
 
 def _edited(card):
-    """The parts of a parsed vCard that Halcyon's editor changes."""
+    """The parts of a parsed vCard that FukuMail's editor changes."""
     return {k: card.get(k) for k in EDITED}
 
 
@@ -397,7 +397,7 @@ def register(api):
                 existing, current = body.decode("utf-8", "replace"), headers.get("etag")
                 if etag and current and current != etag:
                     # Changed elsewhere since it was opened (Mac Contacts often rewrites cards).
-                    # Fine if only fields Halcyon doesn't edit changed; otherwise a real conflict.
+                    # Fine if only fields FukuMail doesn't edit changed; otherwise a real conflict.
                     base = (cards.get(href) or {}).get("card")
                     if base is None or _edited(davlib.parse_vcard(existing)) != _edited(base):
                         log.info("Contact %s changed on the server meanwhile; not overwriting", href)

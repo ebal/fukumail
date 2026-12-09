@@ -6,7 +6,7 @@ description: >-
   message still goes out if you close the tab or lock your phone. Everyone can pick
   their own delay, or turn it off, in Settings → Undo send.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: writing
 enabled_by_default: true
 settings:

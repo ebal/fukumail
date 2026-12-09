@@ -126,7 +126,7 @@ def test_restart_never_sends_twice(fresh, monkeypatch):
     sent = []
     monkeypatch.setattr(us.service, "send", lambda user, payload, files: sent.append(payload) or {"ok": True})
     hid, send_at = us.hold(ME, MSG, [], 5, now=1_000_000)
-    db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=?", (hid,))      # Halcyon stopped mid-send
+    db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=?", (hid,))      # FukuMail stopped mid-send
     api = types.SimpleNamespace(hook=lambda name: (lambda fn: fn), router=types.SimpleNamespace(
         post=lambda path: (lambda fn: fn), get=lambda path: (lambda fn: fn)), settings={}, enabled=True, log=log)
     us.register(api)

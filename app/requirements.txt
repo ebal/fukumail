@@ -1,4 +1,4 @@
-# What Halcyon needs, with the ranges it is known to work with. The image installs the
+# What FukuMail needs, with the ranges it is known to work with. The image installs the
 # exact versions in requirements.lock; regenerate that with scripts/lock.sh.
 fastapi>=0.115,<1
 uvicorn>=0.30,<1

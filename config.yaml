@@ -1,13 +1,13 @@
-# Halcyon configuration.
+# FukuMail configuration.
 #
 # This file is read at start-up (or with "Reload" in the admin area).
 # Anything you change in the admin interface is stored as an override on top of
 # this file, so this file is never rewritten. Secrets go in .env, not here.
 
 app:
-  name: Halcyon
+  name: FukuMail
   # The address people use, e.g. https://mail.example.com. With https:// the
-  # browser can keep mail for offline reading and install Halcyon as an app.
+  # browser can keep mail for offline reading and install FukuMail as an app.
   base_url: ""
   # auto (follow the device's light/dark setting), light, dark, sakura,
   # or the id of one of your themes in data/themes/ (user-<file name>)
@@ -56,7 +56,7 @@ offline:
 # search covers everything. Changed folders cost one round trip with CONDSTORE servers.
 sync:
   push: true              # live updates in the browser; false = check every poll_seconds
-  active_seconds: 120     # check every folder this often while someone has Halcyon open
+  active_seconds: 120     # check every folder this often while someone has FukuMail open
   background_minutes: 15  # ...and this often otherwise (0 = only while someone is online)
   batch: 500              # headers fetched per round trip
 
@@ -87,7 +87,7 @@ plugins:
     settings:
       allow_private: false
       tls_verify: true
-  # RSS and Atom feeds. Each person follows their own; Halcyon checks them in the background.
+  # RSS and Atom feeds. Each person follows their own; FukuMail checks them in the background.
   feeds:
     enabled: true
     settings:

@@ -47,7 +47,7 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | GET | `/api/accounts/{id}/sending` | The mail server and the sending servers, with which is the default. Never returns a password |
 | PUT | `/api/accounts/{id}/password` | `{password}`: store a new mail password, after the mail server accepts it |
 | PUT | `/api/accounts/{id}/smtp/0` | `{username, same_password, password}`: the account's own SMTP server, with the mail password or its own (checked by signing in) |
-| POST | `/api/accounts/{id}/smtp` | `{label, host, port, security, auth, username, same_password, password, default}`: add a sending server. Halcyon signs in once first; 400 with the reason if that fails |
+| POST | `/api/accounts/{id}/smtp` | `{label, host, port, security, auth, username, same_password, password, default}`: add a sending server. FukuMail signs in once first; 400 with the reason if that fails |
 | PUT | `/api/accounts/{id}/smtp/{sid}` | Same fields: change a sending server. A blank password keeps the stored one |
 | DELETE | `/api/accounts/{id}/smtp/{sid}` | Remove a sending server. If it was the default, the account's own server becomes the default |
 | PUT | `/api/accounts/{id}/smtp-default` | `{id}`: the default sending server (0 = the account's own) |
@@ -120,14 +120,14 @@ to some domains, by the administrator (`mail.identities` in `config.yaml`).
 | Logic | `OR` or `\|`, `-word` or `NOT word`, brackets: `(from:ada OR from:grace) -is:read` |
 
 Parts the mail server understands go to it as an IMAP SEARCH. The rest (tags, `in:`,
-anything in "All folders") runs on Halcyon's cache.
+anything in "All folders") runs on FukuMail's cache.
 
 ## MCP
 
 Endpoint: `POST /mcp` (MCP streamable HTTP; replies are plain JSON). Same bearer token.
 
 ```bash
-claude mcp add --transport http halcyon https://mail.example.com/mcp \
+claude mcp add --transport http fukumail https://mail.example.com/mcp \
   --header "Authorization: Bearer hal_…"
 ```
 

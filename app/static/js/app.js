@@ -52,7 +52,7 @@ const el = {
 function on(evt, fn) { (handlers[evt] ||= []).push(fn); }
 function emit(evt, data) {
   for (const fn of handlers[evt] || []) {
-    try { fn(data); } catch (e) { console.error(`[halcyon] ${evt} handler failed`, e); }
+    try { fn(data); } catch (e) { console.error(`[fukumail] ${evt} handler failed`, e); }
   }
 }
 
@@ -338,7 +338,7 @@ async function loadTags(pending) {
 
 function updateTitle() {
   const inbox = allFolders().filter((f) => f.role === 'inbox').reduce((n, f) => n + f.unread, 0);
-  const name = S.me?.app?.name || 'Halcyon';
+  const name = S.me?.app?.name || 'FukuMail';
   document.title = inbox ? `(${inbox}) ${name}` : name;
 }
 
@@ -379,7 +379,7 @@ function startLive() {
     S.live = true;
   });
   es.addEventListener('mail', (e) => {
-    try { onMailEvent(JSON.parse(e.data)); } catch (err) { console.error('[halcyon] mail event', err); }
+    try { onMailEvent(JSON.parse(e.data)); } catch (err) { console.error('[fukumail] mail event', err); }
   });
   es.onerror = () => { S.live = false; };     // EventSource reconnects by itself
 }
@@ -443,7 +443,7 @@ async function loadList({ append = false, silent = false } = {}) {
 function transform(raw) {
   let items = raw.slice();
   for (const fn of listTransforms) {
-    try { items = fn(items, { folder: S.cur, app: appApi }) || items; } catch (e) { console.error('[halcyon] list transform failed', e); }
+    try { items = fn(items, { folder: S.cur, app: appApi }) || items; } catch (e) { console.error('[fukumail] list transform failed', e); }
   }
   return items;
 }
@@ -493,11 +493,11 @@ function rowActionsHtml(i) {
   }).join('')}</div>`;
 }
 
-// Under a search answered from Halcyon's index: offer the (slower) server search, which
+// Under a search answered from FukuMail's index: offer the (slower) server search, which
 // also looks inside attachments and every part of a message.
 function searchNote() {
   if (S.list.searched === 'index') {
-    return `<div class="list-note">Searched Halcyon's index of this folder.
+    return `<div class="list-note">Searched FukuMail's index of this folder.
       <button class="linkish" data-act="deep">Search the mail server too</button><span class="faint"> · slower, also looks inside attachments</span></div>`;
   }
   if (S.list.searched === 'server') return '<div class="list-note faint">Searched on the mail server.</div>';
@@ -941,7 +941,7 @@ function folderContextMenu(anchor, account, folder) {
     items.push({ label: isHidden ? 'Show in sidebar' : 'Hide from sidebar', icon: isHidden ? 'eye' : 'eyeoff', onClick: () => setFolderHidden(key, !isHidden) });
   }
   for (const fn of folderMenuItems) {
-    try { items.push(...(fn({ account, folder, name: f.name, role: f.role || '', key }, anchor) || [])); } catch (e) { console.error('[halcyon] folder menu item failed', e); }
+    try { items.push(...(fn({ account, folder, name: f.name, role: f.role || '', key }, anchor) || [])); } catch (e) { console.error('[fukumail] folder menu item failed', e); }
   }
   if (!special) {
     items.push({ label: 'Rename…', icon: 'pen', onClick: () => renameFolder(account, folder) });
@@ -1941,7 +1941,7 @@ const appApi = {
   },
   async runIntercept(name, ...args) {
     for (const { fn } of interceptors[name] || []) {
-      try { if (await fn(...args) === false) return false; } catch (e) { console.error(`[halcyon] ${name} interceptor failed`, e); }
+      try { if (await fn(...args) === false) return false; } catch (e) { console.error(`[fukumail] ${name} interceptor failed`, e); }
     }
     return true;
   },
@@ -1971,7 +1971,7 @@ function startPlugin(id) {
   const meta = (S.me.plugins || []).find((p) => p.id === id);
   if (!meta || meta.started) return;
   meta.started = true;
-  try { plugins[id](appApi, meta.settings || {}); } catch (e) { console.error(`[halcyon] plugin ${id} failed`, e); }
+  try { plugins[id](appApi, meta.settings || {}); } catch (e) { console.error(`[fukumail] plugin ${id} failed`, e); }
 }
 
 const pluginAssets = new Set();   // plugins whose files are already on the page

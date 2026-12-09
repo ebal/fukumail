@@ -1,4 +1,4 @@
-/* Halcyon base: reset, typography and shared components.
+/* FukuMail base: reset, typography and shared components.
    Colours come only from the theme tokens (themes/*.css). */
 
 *, *::before, *::after { box-sizing: border-box; }

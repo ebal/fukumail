@@ -6,7 +6,7 @@ description: >-
   on the Later page under Apps. Snoozed messages wait in a "Snoozed" folder on the mail
   server, so they also leave the Inbox on your phone.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: productivity
 enabled_by_default: true
 settings: []

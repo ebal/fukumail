@@ -124,9 +124,9 @@ def send_due(log, now=None):
 
 def register(api):
     db.conn().executescript(SCHEMA)
-    # A message that was going out when Halcyon stopped may or may not have been sent:
+    # A message that was going out when FukuMail stopped may or may not have been sent:
     # never send it twice. Waiting ones are sent by the next check, a little late.
-    db.run("UPDATE plugin_undo_send SET status='failed', result='Halcyon restarted while sending it. Check Sent before sending it again.' "
+    db.run("UPDATE plugin_undo_send SET status='failed', result='FukuMail restarted while sending it. Check Sent before sending it again.' "
            "WHERE status='sending'")
 
     def loop():

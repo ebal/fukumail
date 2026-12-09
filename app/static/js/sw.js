@@ -1,4 +1,4 @@
-// Halcyon service worker: app shell offline, recent mail readable on a plane.
+// FukuMail service worker: app shell offline, recent mail readable on a plane.
 const VERSION = '__VERSION__';
 const STATIC = `halcyon-static-${VERSION}`;
 const API = 'halcyon-api';
@@ -76,8 +76,8 @@ self.addEventListener('fetch', (e) => {
 // Push notifications (the push plugin). The payload was encrypted for this browser only.
 self.addEventListener('push', (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Halcyon', body: e.data?.text() || '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Halcyon', {
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'FukuMail', body: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'FukuMail', {
     body: d.body || '', tag: d.tag || 'halcyon', renotify: true, icon: '/static/icon.svg', badge: '/static/icon.svg',
     data: { account: d.account, folder: d.folder, uid: d.uid },
   }));

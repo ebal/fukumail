@@ -1,10 +1,10 @@
-"""Backup: a nightly copy of Halcyon's database in data/backups.
+"""Backup: a nightly copy of FukuMail's database in data/backups.
 
 The copy is made with `VACUUM INTO`, which reads one consistent snapshot of the database.
 In WAL mode a reader never blocks writers, so mail sync keeps running while it works. The
 copy is then checked (`PRAGMA quick_check`), optionally gzipped, and old copies are removed.
 
-Restore: stop Halcyon, replace data/halcyon.db with the copy (gunzip it first) and delete
+Restore: stop FukuMail, replace data/halcyon.db with the copy (gunzip it first) and delete
 data/halcyon.db-wal and data/halcyon.db-shm. Stored mail passwords are encrypted with
 APP_SECRET, so the copy is only useful with the same .env.
 """

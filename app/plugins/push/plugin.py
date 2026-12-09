@@ -1,8 +1,8 @@
 """Push notifications: a notification on your phone or computer when new mail reaches the
-Inbox, even with Halcyon closed.
+Inbox, even with FukuMail closed.
 
-Standard Web Push: the browser gives Halcyon an address at its push service (Google,
-Mozilla, Apple, Microsoft). Halcyon encrypts each notification for that one browser
+Standard Web Push: the browser gives FukuMail an address at its push service (Google,
+Mozilla, Apple, Microsoft). FukuMail encrypts each notification for that one browser
 (RFC 8291, aes128gcm) and signs the request with its own VAPID key (RFC 8292), made on
 first use and stored encrypted with APP_SECRET. The push service can't read the content.
 
@@ -108,7 +108,7 @@ def vapid_header(key, endpoint, subject, now=None):
 def check_endpoint(endpoint):
     parts = urlsplit(str(endpoint or ""))
     if parts.scheme != "https" or not parts.hostname or len(endpoint) > 1000:
-        raise HTTPException(400, "This isn't a push address Halcyon can use")
+        raise HTTPException(400, "This isn't a push address FukuMail can use")
     return endpoint
 
 
@@ -220,7 +220,7 @@ def register(api):
 
     @api.router.post("/test")
     def test(user=Depends(current_user)):
-        results = send_all(user.id, {"title": "Halcyon", "body": "Notifications work on this device.", "tag": "halcyon-test"})
+        results = send_all(user.id, {"title": "FukuMail", "body": "Notifications work on this device.", "tag": "halcyon-test"})
         if not results:
             raise HTTPException(400, "No device is set up yet")
         return {"results": [{"label": label, "ok": status in (200, 201, 202), "status": status} for label, status in results]}

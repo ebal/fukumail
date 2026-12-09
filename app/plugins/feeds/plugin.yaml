@@ -2,7 +2,7 @@ id: feeds
 name: Feeds
 description: Follow websites and blogs through their RSS or Atom feeds, next to your mail. Folders, starred items, OPML import and export, podcasts playable in place, and updates in the background.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: reading
 enabled_by_default: true
 settings:
@@ -25,7 +25,7 @@ settings:
     label: Allow feeds on private networks
     type: boolean
     default: false
-    help: Turn on to follow feeds from your own network (192.168.x.x, 10.x.x.x, a docker network). Off, Halcyon only fetches from public addresses.
+    help: Turn on to follow feeds from your own network (192.168.x.x, 10.x.x.x, a docker network). Off, FukuMail only fetches from public addresses.
   - key: tls_verify
     label: Check site certificates
     type: boolean

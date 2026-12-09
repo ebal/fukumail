@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Instructions for AI coding agents (Claude Code, Codex, Cursor, Aider, ...) working on
-Halcyon. Humans are welcome too. The README is for users; this file is for changing
+FukuMail. Humans are welcome too. The README is for users; this file is for changing
 the code.
 
 ## Start here
@@ -59,6 +59,15 @@ screenshots with Playwright against the e2e stack.
   is fine around mail parsing and network I/O, and must log or return a safe value.
 - Bash: `#!/bin/bash` and `set -e -u -o pipefail`, quote every expansion, use
   distinct exit codes, and the script must pass shellcheck.
+
+## The old name
+
+FukuMail used to be called Halcyon. Some internal names keep the old name, because
+existing installs, data and plugins depend on them. Don't rename them:
+the Python package `app/halcyon/`, the `X-Halcyon` header, `Halcyon.plugin()`, the
+`HALCYON_*` variables, `data/halcyon.db` and its backups, the cookies and browser storage
+keys, the Sieve script name and the `halcyon-v1:` key salt (renaming that makes every stored
+password unreadable). Use FukuMail everywhere people read it.
 
 ## Map
 

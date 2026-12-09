@@ -1,4 +1,4 @@
-# Tooling only: Halcyon is not packaged. The app runs from app/ inside the Docker
+# Tooling only: FukuMail is not packaged. The app runs from app/ inside the Docker
 # image (see Dockerfile); tests run through scripts/test.sh.
 [project]
 name = "halcyon-webmail"

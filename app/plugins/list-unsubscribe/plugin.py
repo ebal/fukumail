@@ -43,7 +43,7 @@ def one_click(url):
     try:
         status = net.request("POST", url, body=b"List-Unsubscribe=One-Click", headers={
             "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "Halcyon Webmail (one-click unsubscribe)"})
+            "User-Agent": "FukuMail (one-click unsubscribe)"})
     except net.BlockedAddress as exc:
         raise HTTPException(400, "This unsubscribe address isn't a public https address") from exc
     except (OSError, http.client.HTTPException) as exc:

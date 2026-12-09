@@ -75,7 +75,7 @@ const SEC = [['ssl', 'SSL/TLS'], ['starttls', 'STARTTLS'], ['none', 'None (unenc
 async function pageOverview() {
   const o = await api('/api/admin/overview');
   const done = o.checklist.filter((c) => c.done).length;
-  return `<h1>Welcome</h1><p class="lead">Halcyon ${esc(o.version)}. ${done === o.checklist.length ? 'Everything is set up.' : 'A few steps and your mail is ready.'}</p>
+  return `<h1>Welcome</h1><p class="lead">FukuMail ${esc(o.version)}. ${done === o.checklist.length ? 'Everything is set up.' : 'A few steps and your mail is ready.'}</p>
     ${o.config_error ? `<div class="banner" style="background:var(--warn-soft);color:var(--warn)">${icon('info')}<span class="text">${esc(o.config_error)}</span></div>` : ''}
     <div class="stats">
       <div class="stat"><div class="n">${o.users}</div><div class="l">people signed in</div></div>
@@ -92,19 +92,19 @@ async function pageOverview() {
         <li>Under <b>Mail servers</b>, enter your IMAP (or POP3) and SMTP servers and press <b>Test</b>.</li>
         <li>Open <a href="/">the app</a> and sign in with your normal email address and password.</li>
         <li>Pick the <b>Plugins</b> you want (image blocking, shortcuts, sender trust…).</li>
-        <li>Put Halcyon behind HTTPS (Caddy, Traefik…) and set the <b>Public URL</b> under General, which turns on offline mode.</li>
+        <li>Put FukuMail behind HTTPS (Caddy, Traefik…) and set the <b>Public URL</b> under General, which turns on offline mode.</li>
         <li>Optional: create an API token in the app (Settings → API &amp; agents) to connect an AI agent over MCP.</li>
       </ol></div>`;
 }
 
 function pageMail() {
   const test = (kind) => `<div class="row"><button type="button" class="btn btn-sm" data-test="${kind}">${icon('zap')}Test ${kind.toUpperCase()} connection</button><span class="test-result" data-result="${kind}"></span></div>`;
-  return `<h1>Mail servers</h1><p class="lead">People sign in with their own email address and password; Halcyon checks them against these servers.</p>
+  return `<h1>Mail servers</h1><p class="lead">People sign in with their own email address and password; FukuMail checks them against these servers.</p>
     ${section({ id: 'mail', title: 'Incoming mail: IMAP', iconName: 'inbox', desc: 'Recommended: folders, flags and search stay on the server and sync across devices.',
       fields: [{ key: 'mail.imap.enabled', label: 'Use IMAP', type: 'bool' },
         [{ key: 'mail.imap.host', label: 'Server', placeholder: 'imap.example.com' }, { key: 'mail.imap.port', label: 'Port', type: 'number' }, { key: 'mail.imap.security', label: 'Security', type: 'select', options: SEC }]],
       extra: test('imap') })}
-    ${section({ id: 'mail', title: 'Incoming mail: POP3', iconName: 'download', desc: 'Only if your provider has no IMAP. Mail is downloaded and folders are kept by Halcyon.',
+    ${section({ id: 'mail', title: 'Incoming mail: POP3', iconName: 'download', desc: 'Only if your provider has no IMAP. Mail is downloaded and folders are kept by FukuMail.',
       fields: [{ key: 'mail.pop3.enabled', label: 'Use POP3 (when IMAP is off or has no server)', type: 'bool' },
         [{ key: 'mail.pop3.host', label: 'Server', placeholder: 'pop.example.com' }, { key: 'mail.pop3.port', label: 'Port', type: 'number' }, { key: 'mail.pop3.security', label: 'Security', type: 'select', options: SEC }],
         { key: 'mail.pop3.leave_on_server', label: 'Leave a copy on the server', type: 'bool' }],
@@ -118,15 +118,15 @@ function pageMail() {
         { key: 'mail.login_domain', label: 'Default domain', placeholder: 'example.com', hint: 'Lets people type just their name instead of the full address.' },
         { key: 'mail.username_format', label: 'Server username', type: 'select', options: [['email', 'Full email address'], ['localpart', 'Only the part before @'], ['as_typed', 'Exactly what was typed']] },
         { key: 'mail.tls_verify', label: 'Verify TLS certificates', type: 'bool', hint: 'Turn off only for a server with a self-signed certificate on your own network.' },
-        { key: 'mail.allow_custom_servers', label: 'Let people enter their own servers at sign-in', type: 'bool', hint: 'Makes Halcyon usable with any provider. Leave off for a private server. An address already in Halcyon keeps the server it signed in with.' },
-        { key: 'mail.allow_custom_private', label: 'Allow their servers on private networks', type: 'bool', hint: 'Off: Halcyon refuses servers typed at sign-in that are at private, loopback or link-local addresses, so the sign-in page can\'t reach machines next to it.' },
+        { key: 'mail.allow_custom_servers', label: 'Let people enter their own servers at sign-in', type: 'bool', hint: 'Makes FukuMail usable with any provider. Leave off for a private server. An address already in FukuMail keeps the server it signed in with.' },
+        { key: 'mail.allow_custom_private', label: 'Allow their servers on private networks', type: 'bool', hint: 'Off: FukuMail refuses servers typed at sign-in that are at private, loopback or link-local addresses, so the sign-in page can\'t reach machines next to it.' },
         { key: 'mail.save_sent', label: 'Save a copy of sent mail in the Sent folder', type: 'bool', hint: 'Turn off for providers that do this themselves (e.g. Gmail).' },
       ] })}
     ${section({ id: 'user_smtp', title: 'People\'s own sending servers', iconName: 'send', resetSection: 'mail',
       desc: 'In Settings → Accounts, people can add other SMTP servers to send through, with their own password, and pick a default.',
       fields: [
         { key: 'mail.user_smtp.enabled', label: 'Let people add their own SMTP servers', type: 'bool' },
-        { key: 'mail.user_smtp.allow_private', label: 'Allow servers on private networks', type: 'bool', hint: 'Off: Halcyon refuses servers at private, loopback or link-local addresses, so the form can\'t reach machines next to it. Turn on if your relays are on your own network.' },
+        { key: 'mail.user_smtp.allow_private', label: 'Allow servers on private networks', type: 'bool', hint: 'Off: FukuMail refuses servers at private, loopback or link-local addresses, so the form can\'t reach machines next to it. Turn on if your relays are on your own network.' },
       ] })}
     ${section({ id: 'identities', title: 'Sending as other addresses', iconName: 'users', resetSection: 'mail',
       desc: 'People can add extra “From” addresses (aliases) in Settings → Writing. Your SMTP server still decides what it accepts.',
@@ -138,7 +138,7 @@ function pageMail() {
 
 function pageGeneral() {
   const themes = (cfg.themes || []).map((t) => [t.id, t.name]);
-  return `<h1>General</h1><p class="lead">How Halcyon looks and behaves for everyone. People can still pick their own theme.</p>
+  return `<h1>General</h1><p class="lead">How FukuMail looks and behaves for everyone. People can still pick their own theme.</p>
     ${section({ id: 'app', title: 'Appearance & behaviour', iconName: 'drop', resetSection: 'app',
       fields: [
         { key: 'app.name', label: 'Name', hint: 'Shown in the sidebar, tab title and sign-in page.' },
@@ -195,14 +195,14 @@ function pluginField(p, s) {
 
 async function pageUsers() {
   const { users } = await api('/api/admin/users');
-  return `<h1>Users</h1><p class="lead">Anyone with a mailbox on your server can sign in. Removing someone here deletes their saved password, tags and settings from Halcyon; their mail on the server is untouched.</p>
+  return `<h1>Users</h1><p class="lead">Anyone with a mailbox on your server can sign in. Removing someone here deletes their saved password, tags and settings from FukuMail; their mail on the server is untouched.</p>
     <div class="card section">${users.length ? `<table class="users"><thead><tr><th>Address</th><th>Protocol</th><th>Last sign-in</th><th>Tokens</th><th></th></tr></thead><tbody>
       ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.protocols || '')}</td><td>${u.last_login ? shortDate(u.last_login) : '—'}</td><td>${u.tokens}</td><td style="text-align:right"><button class="btn btn-sm btn-danger" data-del-user="${u.id}" data-email="${esc(u.email)}">Remove</button></td></tr>`).join('')}
       </tbody></table>` : '<p class="muted" style="margin:0">Nobody has signed in yet.</p>'}</div>`;
 }
 
 /* Effective configuration as foldable tables, one per section, each value marked with
-   where it comes from: an admin override, config.yaml, or Halcyon's default. */
+   where it comes from: an admin override, config.yaml, or FukuMail's default. */
 const EDITABLE = ['app', 'mail', 'offline', 'sync', 'search', 'api', 'mcp', 'plugins'];
 const SECRET_KEY = /(pass(word)?|secret|token|api_?key|client_secret)$/i;
 const has = (obj, path) => path.reduce((o, k) => (o != null && typeof o === 'object' && k in o ? o[k] : undefined), obj) !== undefined;
@@ -241,19 +241,19 @@ function pageConfig() {
         ${changed ? `<span class="pill warn">${changed} changed here</span>` : ''}
         ${changed && EDITABLE.includes(s) ? `<button class="btn btn-sm cfg-reset" data-reset="${esc(s)}" data-tip="Drop this section's admin changes and use config.yaml">Use config.yaml</button>` : ''}</summary>
       <table class="cfg-table"><tbody>${rows.map((r) => {
-        const src = overridden(r.path) ? ['admin', 'Changed in this admin area'] : inFile(r.path) ? ['file', 'From config.yaml'] : ['default', 'Halcyon default'];
+        const src = overridden(r.path) ? ['admin', 'Changed in this admin area'] : inFile(r.path) ? ['file', 'From config.yaml'] : ['default', 'FukuMail default'];
         const key = r.path.length > 1 ? label(r.path) : '(value)';
         return `<tr data-cfg-row="${esc(`${s}.${key} ${typeof r.value === 'object' ? '' : r.value}`.toLowerCase())}">
           <td class="cfg-key"><code>${esc(key)}</code></td><td>${cfgValue(r.path[r.path.length - 1], r.value)}</td>
           <td class="cfg-src"><span class="cfg-badge s-${src[0]}" data-tip="${esc(src[1])}">${src[0] === 'admin' ? 'admin' : src[0] === 'file' ? 'config.yaml' : 'default'}</span></td></tr>`;
       }).join('')}</tbody></table></details>`;
   }).join('');
-  return `<h1>Configuration file</h1><p class="lead">Halcyon reads <code>${esc(cfg.config_path)}</code> at start-up. Changes made in this admin area are stored as overrides on top of it, so the file and its comments stay as you wrote them.</p>
+  return `<h1>Configuration file</h1><p class="lead">FukuMail reads <code>${esc(cfg.config_path)}</code> at start-up. Changes made in this admin area are stored as overrides on top of it, so the file and its comments stay as you wrote them.</p>
     ${cfg.config_error ? `<p class="pill bad">${esc(cfg.config_error)}</p>` : ''}
     <div class="card section"><h2>${icon('refresh')}Reload</h2><p class="desc">Edited config.yaml by hand? Reload it without restarting.</p>
       <div class="actions" style="justify-content:flex-start"><button class="btn" data-reload>Reload config.yaml</button><button class="btn btn-danger" data-reset-all ${nOver ? '' : 'disabled'}>Clear all overrides${nOver ? ` (${nOver})` : ''}</button></div></div>
     <div class="card section"><h2>${icon('sliders')}Effective configuration</h2>
-      <p class="desc">What Halcyon runs with now. Open a section to see its settings. Each value shows where it comes from: <span class="cfg-badge s-admin">admin</span> changed here, <span class="cfg-badge s-file">config.yaml</span> from the file, <span class="cfg-badge s-default">default</span> Halcyon's built-in value. Passwords and tokens are never shown.</p>
+      <p class="desc">What FukuMail runs with now. Open a section to see its settings. Each value shows where it comes from: <span class="cfg-badge s-admin">admin</span> changed here, <span class="cfg-badge s-file">config.yaml</span> from the file, <span class="cfg-badge s-default">default</span> FukuMail's built-in value. Passwords and tokens are never shown.</p>
       <div class="cfg-tools"><input class="input" type="search" data-cfg-filter placeholder="Filter settings, e.g. imap or 993" aria-label="Filter settings">
         <button class="btn btn-sm" data-cfg-fold="open">Expand all</button><button class="btn btn-sm" data-cfg-fold="close">Collapse all</button>
         <label class="cfg-only"><input type="checkbox" data-cfg-only> Only changed here</label></div>
@@ -314,7 +314,7 @@ async function show(page) {
 
 function shell() {
   root.innerHTML = `<div class="admin">
-    <nav class="admin-nav"><div class="brand"><img src="/static/icon.svg" alt=""><div>Halcyon<small>Administration</small></div></div>
+    <nav class="admin-nav"><div class="brand"><img src="/static/icon.svg" alt=""><div>FukuMail<small>Administration</small></div></div>
       ${PAGES.map((p) => `<button class="nav-item" data-page="${p.id}">${icon(p.icon)}<span>${esc(p.label)}</span></button>`).join('')}
       <span class="grow"></span>
       <a class="nav-item" href="/">${icon('mail')}<span>Open mail</span></a>
@@ -359,7 +359,7 @@ function shell() {
       await api('/api/admin/config/overrides', { method: 'DELETE' });
       await loadConfig(); show(current); toast('All overrides cleared');
     } else if (t.dataset.delUser) {
-      if (!confirm(`Remove ${t.dataset.email} from Halcyon? Their mail on the server is not touched.`)) return;
+      if (!confirm(`Remove ${t.dataset.email} from FukuMail? Their mail on the server is not touched.`)) return;
       await api(`/api/admin/users/${t.dataset.delUser}`, { method: 'DELETE' });
       show('users');
     } else if (t.dataset.logout !== undefined) {
@@ -410,7 +410,7 @@ function shell() {
 function loginScreen() {
   root.innerHTML = `<div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="login-wrap"><form class="card" id="admin-login">
-      <div class="row" style="margin-bottom:1.4rem"><img src="/static/icon.svg" alt="" style="width:2.4rem"><div><h1 style="font-size:1.3rem">Administration</h1><div class="faint" style="font-size:.85rem">Halcyon setup</div></div></div>
+      <div class="row" style="margin-bottom:1.4rem"><img src="/static/icon.svg" alt="" style="width:2.4rem"><div><h1 style="font-size:1.3rem">Administration</h1><div class="faint" style="font-size:.85rem">FukuMail setup</div></div></div>
       <div id="err"></div>
       <div class="field"><label for="pw">Admin password</label><input class="input" id="pw" type="password" autocomplete="current-password" autofocus required></div>
       <p class="hint" style="margin-top:-.4rem">It's the ADMIN_PASSWORD in your .env file.</p>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a complete Halcyon theme file from a small palette.
+"""Generate a complete FukuMail theme file from a small palette.
 
 Every theme must define every token (see docs/themes.md). Writing ~50 values by hand is
 error-prone, so the bundled community-palette themes are produced from a dozen colours:
@@ -75,84 +75,84 @@ def rgba(h, alpha):
 # (lavender, mint, peach, sky, butter, rose, sage, lilac in the default theme).
 PALETTES = {
     "dracula": dict(
-        name="Dracula", mode="dark", author="Halcyon (Dracula palette, draculatheme.com, MIT)",
+        name="Dracula", mode="dark", author="FukuMail (Dracula palette, draculatheme.com, MIT)",
         description="The classic purple-and-pink night palette.",
         bg="#282a36", sidebar="#21222c", surface="#2c2e3b", surface2="#343746", border="#3a3d4f",
         text="#f8f8f2", text2="#c3c6d6", text3="#7c84a8",
         accent="#bd93f9", accent_strong="#d6bcfc", danger="#ff6e6e", success="#50fa7b", warn="#f1fa8c",
         tags=["#bd93f9", "#50fa7b", "#ffb86c", "#8be9fd", "#f1fa8c", "#ff79c6", "#a4d4a1", "#d6acff"]),
     "solarized-light": dict(
-        name="Solarized Light", mode="light", author="Halcyon (Solarized palette by Ethan Schoonover, MIT)",
+        name="Solarized Light", mode="light", author="FukuMail (Solarized palette by Ethan Schoonover, MIT)",
         description="Precise, low-contrast warm paper.",
         bg="#fdf6e3", sidebar="#eee8d5", surface="#fffbee", surface2="#f5efdc", border="#e6dfc8",
         text="#073642", text2="#586e75", text3="#93a1a1",
         accent="#268bd2", accent_strong="#1a6aa3", danger="#dc322f", success="#859900", warn="#b58900",
         tags=["#6c71c4", "#2aa198", "#cb4b16", "#268bd2", "#b58900", "#d33682", "#859900", "#9e6ac4"]),
     "solarized-dark": dict(
-        name="Solarized Dark", mode="dark", author="Halcyon (Solarized palette by Ethan Schoonover, MIT)",
+        name="Solarized Dark", mode="dark", author="FukuMail (Solarized palette by Ethan Schoonover, MIT)",
         description="Solarized's deep teal night.",
         bg="#002b36", sidebar="#00232c", surface="#073642", surface2="#0b3f4c", border="#124855",
         text="#eee8d5", text2="#93a1a1", text3="#657b83",
         accent="#268bd2", accent_strong="#6fb3e3", danger="#ef6461", success="#a3b52a", warn="#d4a72c",
         tags=["#6c71c4", "#2aa198", "#cb4b16", "#268bd2", "#b58900", "#d33682", "#859900", "#9e6ac4"]),
     "nord": dict(
-        name="Nord", mode="dark", author="Halcyon (Nord palette, nordtheme.com, MIT)",
+        name="Nord", mode="dark", author="FukuMail (Nord palette, nordtheme.com, MIT)",
         description="Arctic, north-bluish calm.",
         bg="#2e3440", sidebar="#2a2f3a", surface="#3b4252", surface2="#434c5e", border="#4c566a",
         text="#eceff4", text2="#d8dee9", text3="#8c96a8",
         accent="#88c0d0", accent_strong="#a9d4e0", danger="#d68991", success="#a3be8c", warn="#ebcb8b",
         tags=["#b48ead", "#a3be8c", "#d08770", "#81a1c1", "#ebcb8b", "#bf616a", "#8fbcbb", "#c895bf"]),
     "nord-light": dict(
-        name="Nord Snow", mode="light", author="Halcyon (Nord palette, nordtheme.com, MIT)",
+        name="Nord Snow", mode="light", author="FukuMail (Nord palette, nordtheme.com, MIT)",
         description="Nord's snow storm in daylight.",
         bg="#eceff4", sidebar="#e5e9f0", surface="#f7f9fb", surface2="#e9edf3", border="#d8dee9",
         text="#2e3440", text2="#4c566a", text3="#7b8497",
         accent="#5e81ac", accent_strong="#40618a", danger="#bf616a", success="#5f8a4a", warn="#b7892a",
         tags=["#b48ead", "#a3be8c", "#d08770", "#81a1c1", "#ebcb8b", "#bf616a", "#8fbcbb", "#c895bf"]),
     "gruvbox-dark": dict(
-        name="Gruvbox Dark", mode="dark", author="Halcyon (gruvbox palette by Pavel Pertsev, MIT)",
+        name="Gruvbox Dark", mode="dark", author="FukuMail (gruvbox palette by Pavel Pertsev, MIT)",
         description="Retro groove, warm and earthy.",
         bg="#282828", sidebar="#232323", surface="#32302f", surface2="#3c3836", border="#45403d",
         text="#ebdbb2", text2="#d5c4a1", text3="#928374",
         accent="#fabd2f", accent_strong="#fcd468", danger="#fb4934", success="#b8bb26", warn="#fe8019",
         tags=["#d3869b", "#8ec07c", "#fe8019", "#83a598", "#fabd2f", "#fb4934", "#b8bb26", "#c58fb2"]),
     "gruvbox-light": dict(
-        name="Gruvbox Light", mode="light", author="Halcyon (gruvbox palette by Pavel Pertsev, MIT)",
+        name="Gruvbox Light", mode="light", author="FukuMail (gruvbox palette by Pavel Pertsev, MIT)",
         description="Gruvbox on parchment.",
         bg="#fbf1c7", sidebar="#f2e5bc", surface="#fdf6d8", surface2="#f2e5bc", border="#e6d5a8",
         text="#3c3836", text2="#665c54", text3="#928374",
         accent="#af3a03", accent_strong="#8a2e02", danger="#9d0006", success="#79740e", warn="#b57614",
         tags=["#8f3f71", "#427b58", "#af3a03", "#076678", "#b57614", "#9d0006", "#79740e", "#a35c8f"]),
     "catppuccin-latte": dict(
-        name="Catppuccin Latte", mode="light", author="Halcyon (Catppuccin palette, catppuccin.com, MIT)",
+        name="Catppuccin Latte", mode="light", author="FukuMail (Catppuccin palette, catppuccin.com, MIT)",
         description="Soothing pastel latte.",
         bg="#eff1f5", sidebar="#e6e9ef", surface="#f8f9fb", surface2="#e9ecf2", border="#dce0e8",
         text="#4c4f69", text2="#6c6f85", text3="#9ca0b0",
         accent="#8839ef", accent_strong="#6a1fd0", danger="#d20f39", success="#40a02b", warn="#df8e1d",
         tags=["#7287fd", "#40a02b", "#fe640b", "#1e66f5", "#df8e1d", "#ea76cb", "#179299", "#8839ef"]),
     "catppuccin-mocha": dict(
-        name="Catppuccin Mocha", mode="dark", author="Halcyon (Catppuccin palette, catppuccin.com, MIT)",
+        name="Catppuccin Mocha", mode="dark", author="FukuMail (Catppuccin palette, catppuccin.com, MIT)",
         description="Soothing pastel mocha.",
         bg="#1e1e2e", sidebar="#181825", surface="#242436", surface2="#313244", border="#363849",
         text="#cdd6f4", text2="#a6adc8", text3="#7f849c",
         accent="#cba6f7", accent_strong="#dcc4fa", danger="#f38ba8", success="#a6e3a1", warn="#f9e2af",
         tags=["#b4befe", "#a6e3a1", "#fab387", "#89b4fa", "#f9e2af", "#f38ba8", "#94e2d5", "#f5c2e7"]),
     "rose-pine": dict(
-        name="Rosé Pine", mode="dark", author="Halcyon (Rosé Pine palette, rosepinetheme.com, MIT)",
+        name="Rosé Pine", mode="dark", author="FukuMail (Rosé Pine palette, rosepinetheme.com, MIT)",
         description="All natural pine, faux fur and a bit of soho vibes.",
         bg="#191724", sidebar="#16141f", surface="#1f1d2e", surface2="#26233a", border="#2a2740",
         text="#e0def4", text2="#908caa", text3="#6e6a86",
         accent="#ebbcba", accent_strong="#f3d6d5", danger="#eb6f92", success="#9ccfd8", warn="#f6c177",
         tags=["#c4a7e7", "#9ccfd8", "#f6c177", "#31748f", "#f6c177", "#eb6f92", "#9ccfd8", "#ebbcba"]),
     "rose-pine-dawn": dict(
-        name="Rosé Pine Dawn", mode="light", author="Halcyon (Rosé Pine palette, rosepinetheme.com, MIT)",
+        name="Rosé Pine Dawn", mode="light", author="FukuMail (Rosé Pine palette, rosepinetheme.com, MIT)",
         description="Rosé Pine at sunrise.",
         bg="#faf4ed", sidebar="#f2e9e1", surface="#fffaf3", surface2="#f4ede8", border="#e9dfd6",
         text="#575279", text2="#797593", text3="#9893a5",
         accent="#d7827e", accent_strong="#b4637a", danger="#b4637a", success="#286983", warn="#ea9d34",
         tags=["#907aa9", "#56949f", "#ea9d34", "#286983", "#ea9d34", "#b4637a", "#56949f", "#d7827e"]),
     "tokyo-night": dict(
-        name="Tokyo Night", mode="dark", author="Halcyon (Tokyo Night palette by enkia, MIT)",
+        name="Tokyo Night", mode="dark", author="FukuMail (Tokyo Night palette by enkia, MIT)",
         description="The lights of downtown Tokyo at night.",
         bg="#1a1b26", sidebar="#16161e", surface="#1f2335", surface2="#292e42", border="#2a2f45",
         text="#c0caf5", text2="#a9b1d6", text3="#565f89",

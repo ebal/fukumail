@@ -6,7 +6,7 @@ description: >-
   instantly, works offline from the server's search, and covers mail you never opened.
   Also completes the header cache that conversations and stats use.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: search
 enabled_by_default: true
 settings:

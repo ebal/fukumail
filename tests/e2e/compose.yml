@@ -1,5 +1,5 @@
 # End-to-end test stack: GreenMail (a fake IMAP/SMTP server), Dovecot (only for
-# ManageSieve filters), Radicale (CalDAV/CardDAV) and Halcyon built from this
+# ManageSieve filters), Radicale (CalDAV/CardDAV) and FukuMail built from this
 # checkout. Started and removed by scripts/test.sh; nothing is published to the host
 # and all data lives in tmpfs.
 name: halcyon-e2e

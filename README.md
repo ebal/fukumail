@@ -1,6 +1,6 @@
-# Halcyon
+# FukuMail
 
-Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
+FukuMail is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
 
 ### Screenshots
 
@@ -12,7 +12,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 <tr><td width="50%"><a href="docs/screenshots/phishing.png"><img src="docs/screenshots/phishing.png" alt="A phishing message with its warnings"></a><br>Look-alike senders and deceptive links get a clear warning.</td><td width="50%"><a href="docs/screenshots/newsletter.png"><img src="docs/screenshots/newsletter.png" alt="A newsletter with trackers blocked and one-click unsubscribe"></a><br>Trackers blocked, and one-click unsubscribe.</td></tr>
 <tr><td width="50%"><a href="docs/screenshots/invitation.png"><img src="docs/screenshots/invitation.png" alt="A meeting invitation with Add to calendar"></a><br>Invitations go into your calendar in one click.</td><td width="50%"><a href="docs/screenshots/calendar.png"><img src="docs/screenshots/calendar.png" alt="The calendar in the Work week view"></a><br>CalDAV calendars: month, week, work week and agenda.</td></tr>
 <tr><td width="50%"><a href="docs/screenshots/contacts.png"><img src="docs/screenshots/contacts.png" alt="The CardDAV address book"></a><br>CardDAV contacts, also used for address suggestions.</td><td width="50%"><a href="docs/screenshots/feeds.png"><img src="docs/screenshots/feeds.png" alt="RSS and Atom feeds next to the mail"></a><br>Follow sites and blogs through RSS and Atom.</td></tr>
-<tr><td width="50%"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" alt="The Later page with a snoozed message and a scheduled send"></a><br>Snoozed mail and scheduled sends in one place.</td><td width="50%"><a href="docs/screenshots/filters.png"><img src="docs/screenshots/filters.png" alt="Server-side filters in Settings"></a><br>Filters run on your mail server, even with Halcyon closed.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" alt="The Later page with a snoozed message and a scheduled send"></a><br>Snoozed mail and scheduled sends in one place.</td><td width="50%"><a href="docs/screenshots/filters.png"><img src="docs/screenshots/filters.png" alt="Server-side filters in Settings"></a><br>Filters run on your mail server, even with FukuMail closed.</td></tr>
 </table>
 
 On an iPhone it installs as an app, with the same features:
@@ -33,13 +33,13 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.
 - **Search** with expressions like `(from:ada OR from:grace) -is:read has:attachment newer_than:30d`. A search builder and saved searches come with it, and with the local index it finds words inside message bodies and attachment names across every folder.
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.
-- **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when Halcyon is closed. Start one from any message with "Filter messages like this".
+- **Filters and vacation reply**: rules such as "from the newsletter, move to Reading and mark as read", and an out-of-office reply with dates. They're stored on your mail server (ManageSieve), so they run even when FukuMail is closed. Start one from any message with "Filter messages like this".
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week, work week (Monday to Friday) and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
-- **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, Halcyon draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
+- **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, FukuMail draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
 - **Send later and snooze**: pick a time next to Send, or snooze a message until tomorrow morning: it leaves the Inbox on every device and comes back unread. The Later page lists both.
 - **Undo send**: after Send, the message waits a few seconds with an **Undo** button. The server holds it, so it still goes out if you close the page or lock your phone. Pick the delay, or turn it off, in Settings → Undo send.
-- **Push notifications**: new mail shows a notification on your phone or computer even with Halcyon closed (needs HTTPS).
-- **Feeds**: follow websites and blogs through RSS or Atom, next to your mail. Paste a site's address and Halcyon finds its feed. Folders, starred items, unread counts, OPML import and export, podcasts that play in place, and updates in the background.
+- **Push notifications**: new mail shows a notification on your phone or computer even with FukuMail closed (needs HTTPS).
+- **Feeds**: follow websites and blogs through RSS or Atom, next to your mail. Paste a site's address and FukuMail finds its feed. Folders, starred items, unread counts, OPML import and export, podcasts that play in place, and updates in the background.
 - **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
 - **Offline**: recent mail is kept in the browser. You can read and reply on a plane, and sends wait in an Outbox until you're back online.
 - **Unified folders**: all inboxes, sent and archives across accounts, plus smart folders such as Unread, Flagged, Today and Attachments.
@@ -47,7 +47,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Sender trust**: an SPF/DKIM/DMARC score in percent, coloured from green to red, plus an A–F grade of the sender domain's mail set-up.
 - **Phishing warnings**: a warning above messages from look-alike domains (paypa1.com, letters from other alphabets), with a fake address in the sender's name, with replies going to a free mail address, or with links that say one site and open another.
 - **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
-- **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. Halcyon signs in once to check a server before saving it.
+- **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. FukuMail signs in once to check a server before saving it.
 - **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
 - **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
 - **Responsive** for phones and tablets, and installable as an app over HTTPS. On a phone: a toolbar that fits the screen with a **More** menu, a round button to write, swipe right to go back, swipe a message to archive or delete it, pull to refresh, settings as a list, and room for the notch and home bar.
@@ -91,7 +91,7 @@ docker compose up -d --build
 docker compose ps        # STATUS shows (healthy) after ~20 s
 ```
 
-Halcyon runs as the `PUID`/`PGID` user from `.env` and keeps its database in `data/`, so set them to your own `id -u` and `id -g`. If the log says it can't write to its data folder, it also says which of the two to fix.
+FukuMail runs as the `PUID`/`PGID` user from `.env` and keeps its database in `data/`, so set them to your own `id -u` and `id -g`. If the log says it can't write to its data folder, it also says which of the two to fix.
 
 To run a second copy on the same machine, for example to try a new version, first change `name:` and `container_name:` in `docker-compose.yml` and `PORT` in `.env`. Otherwise the second copy replaces the first one's container.
 
@@ -102,8 +102,8 @@ To run a second copy on the same machine, for example to try a new version, firs
 1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`.
 2. **Mail servers**: check the IMAP/POP3 and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
-4. Open `http://<host>:8780/` and sign in with your normal email address and password. Halcyon checks them against your mail server and stores them encrypted with `APP_SECRET`.
-5. For offline mode and phone install, serve Halcyon over HTTPS and set **General → Public URL**.
+4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.
+5. For offline mode and phone install, serve FukuMail over HTTPS and set **General → Public URL**.
 
 ### HTTPS with Caddy
 
@@ -113,7 +113,7 @@ mail.example.com {
 }
 ```
 
-Halcyon believes `X-Forwarded-*` headers from the proxies in `FORWARDED_ALLOW_IPS`, so cookies are marked `Secure` automatically behind TLS and the sign-in rate limit sees each visitor's own address. The default (`127.0.0.1,::1,172.16.0.0/12`) covers a proxy on the same host or in a Docker container. If your proxy runs on another machine, add its address in `.env`:
+FukuMail believes `X-Forwarded-*` headers from the proxies in `FORWARDED_ALLOW_IPS`, so cookies are marked `Secure` automatically behind TLS and the sign-in rate limit sees each visitor's own address. The default (`127.0.0.1,::1,172.16.0.0/12`) covers a proxy on the same host or in a Docker container. If your proxy runs on another machine, add its address in `.env`:
 
 ```bash
 FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12,192.168.1.10
@@ -161,8 +161,8 @@ With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive,
 
 ### On an iPhone
 
-1. Open your Halcyon address (`https://…`) in Safari and sign in.
-2. Tap **Share**, then **Add to Home Screen**. Open Halcyon from its new icon from now on: it runs full screen, like an app.
+1. Open your FukuMail address (`https://…`) in Safari and sign in.
+2. Tap **Share**, then **Add to Home Screen**. Open FukuMail from its new icon from now on: it runs full screen, like an app.
 3. In **Settings → Notifications**, tap **Turn on** and allow notifications. iOS shows web notifications only for apps on the Home Screen.
 
 In a message, the toolbar keeps Back, Reply, Archive, Delete and Move; everything else is under **⋯**. Swipe right to go back to the list. The round pen button at the bottom right writes a new message.
@@ -174,7 +174,7 @@ In the list, swipe a message right to archive it or left to delete it (**Undo** 
 In the app: **Settings → API & agents → Create token**. Then, for Claude Code:
 
 ```bash
-claude mcp add --transport http halcyon https://mail.example.com/mcp \
+claude mcp add --transport http fukumail https://mail.example.com/mcp \
   --header "Authorization: Bearer hal_…"
 ```
 
@@ -196,11 +196,11 @@ Interactive reference: `http://<host>:8780/api/docs`.
 | `config.yaml` | Everything else, commented. Mounted read-only. |
 | Admin interface | Changes are stored as overrides in SQLite on top of `config.yaml`, which is never rewritten. **Configuration file → Clear all overrides** goes back to the file. |
 
-Halcyon looks names up through Docker, which uses the host's resolvers, so mail servers with LAN-only names work. If it can't find a server that the host can, give the container its own resolvers with `dns:` in `docker-compose.yml` (there's a commented example).
+FukuMail looks names up through Docker, which uses the host's resolvers, so mail servers with LAN-only names work. If it can't find a server that the host can, give the container its own resolvers with `dns:` in `docker-compose.yml` (there's a commented example).
 
 ### Data and backups
 
-Everything Halcyon keeps is in `./data`:
+Everything FukuMail keeps is in `./data`:
 
 - `halcyon.db`: users, encrypted credentials, tags, header cache, plugin data and POP3 mail
 - `themes/`: your themes
@@ -208,7 +208,7 @@ Everything Halcyon keeps is in `./data`:
 
 Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`. For POP3 users, `halcyon.db` holds their mail, so back it up like a mailbox.
 
-The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop Halcyon, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
+The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop FukuMail, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
 
 ### Themes and plugins
 
@@ -249,7 +249,7 @@ Every plugin can be switched off in Admin → Plugins, and most have settings th
 
 - Mail passwords are stored encrypted (Fernet, key derived from `APP_SECRET`) because the API, MCP and long sessions need them. Changing `APP_SECRET` signs everyone out.
 - HTML mail is sanitised server-side and shown in a sandboxed frame that can't run scripts. A strict CSP blocks remote loads unless allowed.
-- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection). Sign-in is rate-limited per IP.
+- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection; the header keeps FukuMail's old name, so scripts keep working). Sign-in is rate-limited per IP.
 - Don't expose port 8780 to the internet without HTTPS in front of it.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
@@ -297,4 +297,4 @@ Line icons adapted from [Feather Icons](https://feathericons.com/) (MIT).
 
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
 
-You may use, change and share Halcyon. If you run a changed version for other people over a network, you must offer them its source code under the same licence.
+You may use, change and share FukuMail. If you run a changed version for other people over a network, you must offer them its source code under the same licence.

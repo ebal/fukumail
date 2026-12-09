@@ -1,11 +1,11 @@
 #!/bin/bash
 #
-# Run Halcyon's checks. Everything runs in containers: the host needs only Docker.
+# Run FukuMail's checks. Everything runs in containers: the host needs only Docker.
 #
 #   scripts/test.sh            lint + unit tests + end-to-end tests
 #   scripts/test.sh lint       ruff, syntax of every Python and JavaScript file, shellcheck
-#   scripts/test.sh unit       pytest on tests/unit inside the Halcyon image
-#   scripts/test.sh e2e        GreenMail + Halcyon stack, seeded, checked over HTTP
+#   scripts/test.sh unit       pytest on tests/unit inside the FukuMail image
+#   scripts/test.sh e2e        GreenMail + FukuMail stack, seeded, checked over HTTP
 #
 # Exit codes: 0 all passed, 2 bad usage, 3 Docker missing, 4 lint failed,
 #             5 unit tests failed, 6 end-to-end tests failed, 7 stack did not start.
@@ -83,7 +83,7 @@ e2e_down() {
 }
 
 run_e2e() {
-  log "Starting GreenMail, Dovecot, Radicale, a feed site + Halcyon"
+  log "Starting GreenMail, Dovecot, Radicale, a feed site + FukuMail"
   trap e2e_down EXIT
   e2e_down   # a stack left from an earlier run would be seeded twice
   docker compose -f "${E2E_COMPOSE}" build -q || return "${E_STACK}"

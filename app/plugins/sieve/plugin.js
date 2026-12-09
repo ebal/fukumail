@@ -29,7 +29,7 @@ Halcyon.plugin('sieve', (app) => {
     try {
       state = await api(`${API}/state`, { method: 'PUT', body });
     } catch (e) {
-      if (e.status !== 409 || !confirm(`${e.message}\n\nReplace them with Halcyon's filters?`)) {
+      if (e.status !== 409 || !confirm(`${e.message}\n\nReplace them with FukuMail's filters?`)) {
         toast(e.message, { error: true });
         return false;
       }
@@ -127,7 +127,7 @@ Halcyon.plugin('sieve', (app) => {
     const rules = state.model.rules;
     const open = rules.find((r) => r.id === editing);
     el.innerHTML = `<h3>Filters</h3>
-      <p class="muted">Filters run on your mail server as mail arrives, even when Halcyon is closed. They apply to new mail, top to bottom.</p>
+      <p class="muted">Filters run on your mail server as mail arrives, even when FukuMail is closed. They apply to new mail, top to bottom.</p>
       ${notice()}
       ${state.available ? `<div class="sv-list">${rules.length ? rules.map((r, i) => (r.id === editing ? editor(r) : `<div class="sv-rule${r.enabled ? '' : ' off'}" data-rule="${esc(r.id)}">
           <label class="switch" data-tip="${r.enabled ? 'On' : 'Off'}"><input type="checkbox" data-sv="toggle" data-id="${esc(r.id)}" ${r.enabled ? 'checked' : ''}><span class="track"></span></label>
@@ -206,7 +206,7 @@ Halcyon.plugin('sieve', (app) => {
       const v = state.model.vacation;
       const mine = app.identities().map((i) => i.email).filter(Boolean);
       el.innerHTML = `<h3>Vacation reply</h3>
-        <p class="muted">An automatic answer while you're away. Your mail server sends it, so it works with Halcyon closed. Each sender gets it once every few days, and mailing lists don't get it.</p>
+        <p class="muted">An automatic answer while you're away. Your mail server sends it, so it works with FukuMail closed. Each sender gets it once every few days, and mailing lists don't get it.</p>
         ${notice()}
         ${state.available ? `<div class="setting"><div class="text"><div>Reply automatically</div><div class="hint">${v.enabled ? 'On now' : 'Off'}</div></div>
           <label class="switch"><input type="checkbox" id="sv-on" ${v.enabled ? 'checked' : ''}><span class="track"></span></label></div>

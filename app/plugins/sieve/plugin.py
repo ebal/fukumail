@@ -1,9 +1,9 @@
 """Server-side filters and a vacation reply, through ManageSieve (RFC 5804).
 
-Halcyon keeps one Sieve script of its own (`script_name`, default "halcyon"). The rules
+FukuMail keeps one Sieve script of its own (`script_name`, default "halcyon"). The rules
 and the vacation reply are stored inside it as a JSON comment, so the editor can read
 them back, and turned into Sieve below it. If another script is already active (made
-by Roundcube, say), Halcyon's script runs first and then `include`s it, so nothing the
+by Roundcube, say), FukuMail's script runs first and then `include`s it, so nothing the
 person had stops working. Without the include extension they choose to replace it.
 
 Pure parts (`build_script`, `read_model`, `parse_capabilities`, quoting) are unit tested;
@@ -147,14 +147,14 @@ def build_script(model, capabilities, include=None):
     missing = sorted(need - set(capabilities))
     if missing:
         raise SieveError(f"Your mail server doesn't support {', '.join(missing)} in filters")
-    head = ["# Written by Halcyon webmail. Edit these filters in Halcyon: changes made here are replaced.",
+    head = ["# Written by FukuMail. Edit these filters in FukuMail: changes made here are replaced.",
             *(MARK + chunk for chunk in _chunks(base64.b64encode(json.dumps(model).encode()).decode(), 76))]
     req = [f"require {ql(sorted(need))};"] if need else []
     return "\n".join(head + req + [""] + body).rstrip() + "\n"
 
 
 def read_model(script):
-    """The rules and vacation stored in a script Halcyon wrote (None for other scripts)."""
+    """The rules and vacation stored in a script FukuMail wrote (None for other scripts)."""
     lines = [ln[len(MARK):].strip() for ln in (script or "").splitlines() if ln.startswith(MARK)]
     if not lines:
         return None
@@ -430,7 +430,7 @@ def register(api):
             state = snapshot(ms)
             if state["foreign_active"] and not state["can_include"] and not replace_other:
                 raise HTTPException(409, f"Your filters “{state['foreign_active']}” are active. Replace them with "
-                                         "Halcyon's, or keep them and don't save here.")
+                                         "FukuMail's, or keep them and don't save here.")
             include = state["foreign_active"] if state["foreign_active"] and not replace_other else None
             script = build_script(model, ms.extensions, include=include)
             ms.check(script)

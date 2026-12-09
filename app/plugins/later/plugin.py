@@ -1,6 +1,6 @@
 """Later: send a message at a chosen time, and snooze a message until a chosen time.
 
-- Send later stores the finished message (with its attachments) in Halcyon's database
+- Send later stores the finished message (with its attachments) in FukuMail's database
   and sends it through the normal send path when the time comes. Forwarded attachments
   are copied when it is scheduled, so it still works if the original is deleted.
 - Snooze moves a message into a "Snoozed" folder on the mail server (so it disappears
@@ -225,8 +225,8 @@ def items(user_id):
 
 def register(api):
     db.conn().executescript(SCHEMA)
-    # A send that was running when Halcyon stopped may or may not have gone out: never retry it blindly.
-    db.run("UPDATE plugin_later_sends SET status='failed', error='Halcyon restarted while sending it. Check Sent before sending again.' "
+    # A send that was running when FukuMail stopped may or may not have gone out: never retry it blindly.
+    db.run("UPDATE plugin_later_sends SET status='failed', error='FukuMail restarted while sending it. Check Sent before sending again.' "
            "WHERE status='sending'")
 
     def tick():

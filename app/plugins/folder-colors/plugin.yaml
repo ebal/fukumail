@@ -6,7 +6,7 @@ description: >-
   so folders stay easy to tell apart from tags. Each person's choices follow them to
   every device.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: productivity
 enabled_by_default: false
 settings:

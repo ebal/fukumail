@@ -1,4 +1,4 @@
-"""Shared helpers. Tests run inside the Halcyon image (see scripts/test.sh), where
+"""Shared helpers. Tests run inside the FukuMail image (see scripts/test.sh), where
 the app lives in /app; locally, set PYTHONPATH=app."""
 import importlib.util
 import os

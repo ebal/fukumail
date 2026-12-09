@@ -5,7 +5,7 @@ description: >-
   full (every recipient, plus all raw headers on demand). Switch per message with one
   button; each person picks their default.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: reading
 enabled_by_default: true
 settings:

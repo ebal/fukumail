@@ -28,7 +28,7 @@ class _PinnedSSL(_Pinned, smtplib.SMTP_SSL):
 def public_address(host, port, allow_private=False):
     """The address to connect to for a server someone added themselves. Refuses addresses
     on private networks (unless the administrator allows them), so the form can't be used
-    to reach machines next to Halcyon."""
+    to reach machines next to FukuMail."""
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except OSError as exc:
@@ -176,7 +176,7 @@ def build(account, sender, payload: dict, attachments=()):
         if payload["in_reply_to"] not in refs:
             refs.append(payload["in_reply_to"])
         msg["References"] = " ".join(refs[-20:])
-    msg["User-Agent"] = "Halcyon Webmail"
+    msg["User-Agent"] = "FukuMail"
     msg.set_content(payload.get("text") or "")
     if payload.get("html"):
         msg.add_alternative(payload["html"], subtype="html")

@@ -1,4 +1,4 @@
-"""Halcyon — a calm, self-hosted webmail."""
+"""FukuMail — a calm, self-hosted webmail."""
 import os
 
 _VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "VERSION")

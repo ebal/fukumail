@@ -245,7 +245,7 @@ Halcyon.plugin('feeds', (app) => {
       <input class="input" name="folder" placeholder="Folder (optional)" list="fd-folders" autocomplete="off" aria-label="Folder">
       <datalist id="fd-folders">${(data?.folders || []).map((f) => `<option value="${esc(f)}">`).join('')}</datalist>
       <div class="row"><button class="btn btn-primary btn-sm">Follow</button><button type="button" class="btn btn-ghost btn-sm" data-fd-act="add-cancel">Cancel</button></div>
-      <p class="hint">A blog's address is enough: Halcyon finds its feed.</p></form>`;
+      <p class="hint">A blog's address is enough: FukuMail finds its feed.</p></form>`;
     slot.querySelector('input').focus();
   }
 
@@ -395,7 +395,7 @@ Halcyon.plugin('feeds', (app) => {
         <input class="input fd-folder-in" data-fd-folder-in value="${esc(f.folder)}" placeholder="No folder" list="fd-set-folders" aria-label="Folder">
         <button class="icon-btn danger" data-fd-del="${f.id}" aria-label="Unfollow ${esc(f.title)}">${icon('trash')}</button></div>`).join('');
     return `<h3>Feeds</h3>
-      <p class="muted">Follow websites and blogs through their RSS or Atom feeds. Read them under <b>Feeds</b> in the sidebar. Halcyon checks them every ${data?.refresh_minutes || 30} minutes.</p>
+      <p class="muted">Follow websites and blogs through their RSS or Atom feeds. Read them under <b>Feeds</b> in the sidebar. FukuMail checks them every ${data?.refresh_minutes || 30} minutes.</p>
       <div class="fd-add-slot fd-set-add"></div>
       <div class="row" style="margin:.4rem 0 1rem"><button class="btn btn-sm btn-primary" data-fd-set="add">${icon('plus')}Follow a feed</button>
         <label class="btn btn-sm">${icon('folder')}Import OPML<input type="file" accept=".opml,.xml,text/xml,application/xml" data-fd-opml hidden></label>

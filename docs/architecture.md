@@ -1,6 +1,6 @@
 # Architecture
 
-How Halcyon fits together, for people and AI agents changing it. Read this before a
+How FukuMail fits together, for people and AI agents changing it. Read this before a
 change that crosses more than one file.
 
 ## Shape
@@ -55,7 +55,7 @@ wait for IMAP:
   every `sync.active_seconds` while the owner has a page open and every
   `sync.background_minutes` otherwise. It uses its own connection pool (`bg_pool`),
   so it never holds up a person's request.
-- **Push**: while someone has Halcyon open, a `Watcher` thread per account IDLEs on
+- **Push**: while someone has FukuMail open, a `Watcher` thread per account IDLEs on
   the inbox over its own connection (`imap.Idler`, because Python 3.13's imaplib has no
   IDLE) and syncs as soon as the server reports a change. Servers without IDLE are
   checked every 30 s. Watchers stop 5 minutes after the last page closes.
@@ -64,7 +64,7 @@ wait for IMAP:
   events), which refreshes counts and the list and emits `mail` to plugins. While the
   stream is up, the browser doesn't poll.
 
-Halcyon runs as one process, so `bus` lives in memory. Running several workers would
+FukuMail runs as one process, so `bus` lives in memory. Running several workers would
 need a shared bus such as Redis.
 
 ## Data (SQLite, `data/halcyon.db`)
@@ -140,7 +140,7 @@ Sending (`service.send`) works like this:
    `current_password` when the server is new or its address changes. A public server must
    use SSL/TLS or STARTTLS to sign in.
 
-**Servers typed at sign-in** (`mail.allow_custom_servers`). Halcyon knows people by
+**Servers typed at sign-in** (`mail.allow_custom_servers`). FukuMail knows people by
 address, so `accounts.signs_in_elsewhere` refuses such a sign-in when the address is already
 a user who reads mail through a different server (protocol, host and port): that server
 would accept any password. `Account.incoming` and `Account.smtp` return these servers marked
@@ -190,7 +190,7 @@ Actions always call `expand(items)` to turn rows into real messages first. Plugi
 scripts/test.sh          # everything
 scripts/test.sh lint     # ruff, Python + JS syntax, shellcheck (seconds)
 scripts/test.sh unit     # pytest tests/unit inside the image
-scripts/test.sh e2e      # GreenMail + Halcyon, seeded, ~40 checks over HTTP
+scripts/test.sh e2e      # GreenMail + FukuMail, seeded, ~40 checks over HTTP
 ```
 
 - `tests/unit/`: pure functions (query parser, threading, sanitising, tracker rules,

@@ -47,11 +47,11 @@ Halcyon.plugin('push', (app) => {
   async function draw(el) {
     const box = el.querySelector('.push-box') || el.appendChild(Object.assign(document.createElement('div'), { className: 'push-box' }));
     if (!window.isSecureContext) {
-      box.innerHTML = `<div class="banner">${icon('lock')}<span class="text">Notifications need HTTPS (or localhost). Ask your administrator to put Halcyon behind a TLS reverse proxy.</span></div>`;
+      box.innerHTML = `<div class="banner">${icon('lock')}<span class="text">Notifications need HTTPS (or localhost). Ask your administrator to put FukuMail behind a TLS reverse proxy.</span></div>`;
       return;
     }
     if (!supported()) {
-      box.innerHTML = `<div class="banner">${icon('info')}<span class="text">This browser can't show notifications from websites. On an iPhone or iPad, tap Share, then Add to Home Screen, and open Halcyon from its new icon: notifications work there.</span></div>`;
+      box.innerHTML = `<div class="banner">${icon('info')}<span class="text">This browser can't show notifications from websites. On an iPhone or iPad, tap Share, then Add to Home Screen, and open FukuMail from its new icon: notifications work there.</span></div>`;
       return;
     }
     const [sub, list] = await Promise.all([current(), api(`${P}/subscriptions`).catch(() => ({ subscriptions: [] }))]);
@@ -88,12 +88,12 @@ Halcyon.plugin('push', (app) => {
     id: 'push', label: 'Notifications', icon: 'bell',
     render: (el) => {
       el.insertAdjacentHTML('beforeend', `<h3>Notifications</h3>
-        <p class="muted">Get a notification on this phone or computer when new mail reaches your Inbox, even with Halcyon closed. Turn it on on each device you want.</p>`);
+        <p class="muted">Get a notification on this phone or computer when new mail reaches your Inbox, even with FukuMail closed. Turn it on on each device you want.</p>`);
       draw(el);
     },
   });
 
-  // A click on a notification focuses Halcyon: show the Inbox.
+  // A click on a notification focuses FukuMail: show the Inbox.
   navigator.serviceWorker?.addEventListener('message', (e) => {
     if (e.data?.type === 'halcyon-open') app.goRole('inbox');
   });

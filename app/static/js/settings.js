@@ -93,13 +93,13 @@ function render(app, tab, body) {
       <div class="row" style="margin-top:.6rem"><button class="btn btn-sm" data-sig-add>${icon('plus')}Add a signature</button></div>`;
   } else if (tab === 'accounts') {
     html += `<h3>Accounts</h3>
-      <p class="muted">The passwords Halcyon uses for your mail. Reading and sending can use the same password, or different ones. You can also add other servers to send through and pick the default.</p>
+      <p class="muted">The passwords FukuMail uses for your mail. Reading and sending can use the same password, or different ones. You can also add other servers to send through and pick the default.</p>
       <div id="acc-list"><div class="faint">Loading…</div></div>`;
   } else if (tab === 'offline') {
     const secure = window.isSecureContext;
     html += `<h3>Offline</h3>
       <p class="muted">Recently listed messages are saved on this device, so you can read them and write replies on a plane. Messages you send while offline wait in the Outbox and go out when you reconnect. Saved messages are removed when you sign out or your session ends.</p>
-      ${secure ? '' : '<div class="banner">' + icon('lock') + '<span class="text">Offline mode needs HTTPS (or localhost). Ask your administrator to put Halcyon behind a TLS reverse proxy.</span></div>'}
+      ${secure ? '' : '<div class="banner">' + icon('lock') + '<span class="text">Offline mode needs HTTPS (or localhost). Ask your administrator to put FukuMail behind a TLS reverse proxy.</span></div>'}
       ${setting('Messages to keep per folder', 'The newest ones in each folder you open', `<input type="number" class="input" style="width:6rem" min="0" max="500" step="10" data-pref-num="prefetch" value="${p.prefetch ?? me.app.offline?.prefetch_messages ?? 50}">`)}
       ${setting('Saved data', '', '<button class="btn btn-sm" data-clear-cache>Clear saved data</button>')}`;
   } else if (tab === 'api') {
@@ -208,18 +208,18 @@ function smtpForm(s, x) {
       <label class="check-line"><input type="checkbox" name="same_password" ${sameChecked ? 'checked' : ''}> Use the same password as for reading mail</label>
       <div class="field smtp-pw" ${sameChecked ? 'hidden' : ''}><label>Sending password</label><input class="input" name="password" type="password" autocomplete="new-password" placeholder="${keepHint}"></div>
       ${own ? '' : `<div class="field smtp-cur" ${sameChecked ? '' : 'hidden'}><label>Your mail password</label><input class="input" name="current_password" type="password" autocomplete="current-password" placeholder="${!isNew && x.same_password ? 'Only needed if the server changes' : ''}">
-        <p class="hint">Halcyon asks for it before sharing it with another server.</p></div>`}
+        <p class="hint">FukuMail asks for it before sharing it with another server.</p></div>`}
     </div>
     ${isNew ? '<label class="check-line"><input type="checkbox" name="default"> Make it the default</label>' : ''}
     <div class="row"><button class="btn btn-primary btn-sm">${isNew ? 'Check and add' : 'Check and save'}</button><button type="button" class="btn btn-sm btn-ghost" data-smtp-cancel>Cancel</button>
-      <span class="hint">Halcyon signs in once to check it; nothing is sent.</span></div>
+      <span class="hint">FukuMail signs in once to check it; nothing is sent.</span></div>
   </form>`;
 }
 
 function pwForm(accId) {
   return `<form class="smtp-form" data-pw-form="${accId}">
     <div class="field"><label>New mail password</label><input class="input" name="password" type="password" autocomplete="new-password" required></div>
-    <p class="hint">Changed your password at your mail provider? Enter the new one so Halcyon can keep reading your mail. Halcyon checks it with the server first.</p>
+    <p class="hint">Changed your password at your mail provider? Enter the new one so FukuMail can keep reading your mail. FukuMail checks it with the server first.</p>
     <div class="row"><button class="btn btn-primary btn-sm">Check and save</button><button type="button" class="btn btn-sm btn-ghost" data-smtp-cancel>Cancel</button></div></form>`;
 }
 

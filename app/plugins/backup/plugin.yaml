@@ -1,11 +1,11 @@
 id: backup
 name: Backup
 description: >-
-  Copies Halcyon's database every night (settings, accounts, tags, filters, calendar
+  Copies FukuMail's database every night (settings, accounts, tags, filters, calendar
   links and the search index) into data/backups, compressed, and keeps the last few.
   Mail itself stays on your mail server. Restoring needs the same APP_SECRET.
 version: 1.0.0
-author: Halcyon
+author: FukuMail
 category: general
 enabled_by_default: true
 settings:
