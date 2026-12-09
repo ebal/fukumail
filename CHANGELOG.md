@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-09
+
 ### Added
 
 - 福 before the name at the top of the sidebar. The name is now a link to the Inbox: a click opens it, and a middle-click or Ctrl+click opens it in a new tab.
