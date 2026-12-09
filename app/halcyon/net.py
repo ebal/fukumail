@@ -22,11 +22,17 @@ class BlockedAddress(Exception):
 
 
 def blocked(ip) -> bool:
-    """True for an address Halcyon must not reach on someone's behalf."""
+    """True for an address Halcyon must not reach on someone's behalf.
+
+    Anything that isn't global is refused, which also covers 100.64.0.0/10 (shared address
+    space, used by Tailscale and carrier-grade NAT). The other checks stay because Python
+    counts a few non-public ranges as global: NAT64 (64:ff9b::/96, which can wrap
+    127.0.0.1) and the old IPv6 site-local range (fec0::/10)."""
     ip = ipaddress.ip_address(ip)
     if ip.version == 6 and ip.ipv4_mapped:       # ::ffff:127.0.0.1 is 127.0.0.1
         ip = ip.ipv4_mapped
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+    return (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+            or ip.is_multicast or ip.is_unspecified or (ip.version == 6 and ip.is_site_local))
 
 
 def resolve(host, port, allow_private=False) -> str:

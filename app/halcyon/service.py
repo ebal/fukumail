@@ -1,4 +1,5 @@
 """Mail operations shared by the web UI's REST API and the MCP server."""
+import hmac
 import json
 import threading
 from collections import OrderedDict
@@ -6,7 +7,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from . import db
+from . import db, net
 from .config import config
 from .mail import accounts, cache, imap, parse, query, smtp, sync
 from .mail.imap import MailError
@@ -28,8 +29,17 @@ class Context:
 # --- raw message cache (one fetch serves JSON, body and attachments) ------------
 
 class _RawCache:
-    def __init__(self, size=40):
-        self.size, self.data, self.lock = size, OrderedDict(), threading.Lock()
+    """Recently opened messages, so the reader, its body frame and its attachments need one
+    fetch. Bounded by count and by total bytes (the container has 512 MB), and a message
+    bigger than `max_item` isn't kept at all: it is fetched again when needed."""
+
+    def __init__(self, size=40, max_bytes=64 * 1024 * 1024, max_item=8 * 1024 * 1024):
+        self.size, self.max_bytes, self.max_item = size, max_bytes, max_item
+        self.data, self.lock, self.bytes = OrderedDict(), threading.Lock(), 0
+
+    @staticmethod
+    def _len(value):
+        return len(value[0]) if value and value[0] else 0
 
     def get(self, key):
         with self.lock:
@@ -40,20 +50,29 @@ class _RawCache:
 
     def put(self, key, value):
         with self.lock:
+            self._pop(key)
+            if self._len(value) > self.max_item:
+                return
             self.data[key] = value
-            self.data.move_to_end(key)
-            while len(self.data) > self.size:
-                self.data.popitem(last=False)
+            self.bytes += self._len(value)
+            while len(self.data) > self.size or self.bytes > self.max_bytes:
+                _, old = self.data.popitem(last=False)
+                self.bytes -= self._len(old)
+
+    def _pop(self, key):
+        old = self.data.pop(key, None)
+        if old is not None:
+            self.bytes -= self._len(old)
 
     def drop(self, account_id, folder, uids):
         with self.lock:
             for uid in uids:
-                self.data.pop((account_id, folder, int(uid)), None)
+                self._pop((account_id, folder, int(uid)))
 
     def drop_folder(self, account_id, folder):
         with self.lock:
             for key in [k for k in self.data if k[0] == account_id and k[1] == folder]:
-                del self.data[key]
+                self._pop(key)
 
 
 raw_cache = _RawCache()
@@ -745,8 +764,32 @@ def change_password(user, account_id, password):
     return sending(user, acc.id)
 
 
+def _browser_only(user):
+    """Sending-server settings decide where the mail password is sent, so a stolen API token
+    must not reach them: only a signed-in browser may change them."""
+    if user.via != "cookie":
+        raise HTTPException(403, "Change sending servers in Settings → Accounts, in the web app")
+
+
+def _confirm_mail_password(acc, f, existing=None):
+    """Sharing the mail password with a server: needs the password itself when the server is
+    new, its address changes, or it didn't use the mail password before. Without this, anyone
+    holding a session could point a server at a machine they control and read the password."""
+    if not f["auth"] or not f["same_password"]:
+        return
+    if existing is not None and existing["secret"] is None and existing["auth"] \
+            and existing["host"] == f["host"] and int(existing["port"]) == f["port"]:
+        return
+    given = f.get("current_password") or ""
+    if not given:
+        raise HTTPException(400, "Enter your mail password to use it with this server")
+    if not hmac.compare_digest(given.encode(), acc.password.encode()):
+        raise HTTPException(400, "That isn't your mail password")
+
+
 def set_own_smtp(user, account_id, body):
     """Username and password for the account's own SMTP server: the mail password, or its own."""
+    _browser_only(user)
     acc = accounts.get(user.id, int(account_id))
     same = bool(body.get("same_password", True))
     username = (body.get("username") or "").strip()
@@ -759,6 +802,16 @@ def set_own_smtp(user, account_id, body):
         _checked(smtp.check, server, username or server.get("username") or acc.username, trial, acc.tls_verify, extra=False)
     accounts.set_own_smtp(acc, "" if username in ("", acc.username) else username, password, same)
     return sending(user, acc.id)
+
+
+def _public_host(host, port):
+    """True when every address of host is public. A relay on the local network may take a
+    password without TLS (if the administrator allows private servers); the internet may not."""
+    try:
+        net.resolve(host, port, allow_private=False)
+    except net.BlockedAddress:
+        return False        # private, or not found: the sign-in check reports that
+    return True
 
 
 def _server_fields(acc, body, existing=None):
@@ -777,12 +830,16 @@ def _server_fields(acc, body, existing=None):
     if not 0 < port < 65536:
         raise HTTPException(400, "The port must be a number from 1 to 65535")
     auth = bool(body.get("auth", True))
+    if auth and security == "none" and _public_host(host, port):
+        raise HTTPException(400, "Signing in without SSL/TLS or STARTTLS would send your password unencrypted "
+                                 "over the internet. Choose SSL/TLS or STARTTLS.")
     same = bool(body.get("same_password", False))
     password = body.get("password") or ""
     if auth and not same and not password and (existing is None or existing["secret"] is None):
         raise HTTPException(400, "Enter the password for this server, or use the same password as for reading mail")
     return {"label": (body.get("label") or "").strip()[:60] or host, "host": host, "port": port, "security": security,
-            "auth": auth, "username": (body.get("username") or "").strip(), "same_password": same or not auth, "password": password}
+            "auth": auth, "username": (body.get("username") or "").strip(), "same_password": same or not auth, "password": password,
+            "current_password": body.get("current_password") or ""}
 
 
 def _check_server(acc, f, existing=None):
@@ -801,8 +858,10 @@ def _check_server(acc, f, existing=None):
 
 def add_smtp(user, account_id, body):
     """Adds a sending server after signing in to it once."""
+    _browser_only(user)
     acc = accounts.get(user.id, int(account_id))
     f = _server_fields(acc, body)
+    _confirm_mail_password(acc, f)
     _check_server(acc, f)
     sid = accounts.save_smtp(acc, f)
     if body.get("default"):
@@ -811,9 +870,11 @@ def add_smtp(user, account_id, body):
 
 
 def update_smtp(user, account_id, server_id, body):
+    _browser_only(user)
     acc = accounts.get(user.id, int(account_id))
     existing = accounts.smtp_row(acc.id, int(server_id))
     f = _server_fields(acc, body, existing)
+    _confirm_mail_password(acc, f, existing)
     _check_server(acc, f, existing)
     accounts.save_smtp(acc, f, int(server_id))
     return sending(user, acc.id)

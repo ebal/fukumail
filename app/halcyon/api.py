@@ -169,6 +169,9 @@ class SmtpBody(BaseModel):
     username: str = ""
     same_password: bool = False
     password: str = ""
+    # The mail password, needed to share it with a new server (same_password) or one whose
+    # address changed. Only a signed-in browser may add or change sending servers.
+    current_password: str = ""
     default: bool = False
 
 
@@ -196,7 +199,8 @@ def put_own_smtp(account_id: int, body: OwnSmtpBody, user: User = Depends(curren
 
 @router.post("/accounts/{account_id}/smtp")
 def post_smtp(account_id: int, body: SmtpBody, user: User = Depends(current_user)):
-    """Add a sending server. Halcyon signs in to it once before saving."""
+    """Add a sending server. Halcyon signs in to it once before saving. Signing in needs SSL/TLS
+    or STARTTLS, and `same_password` needs `current_password`. Not with an API token."""
     return service.add_smtp(user, account_id, body.model_dump())
 
 

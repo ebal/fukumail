@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Feeds, calendars, push, unsubscribe links and added sending servers can no longer reach `100.64.0.0/10` (Tailscale and carrier-grade NAT) or old IPv6 site-local addresses. Every address that isn't public is now refused, unless the administrator allows private servers for that feature.
+- Sharing your mail password with an added sending server now asks for that password, when the server is new or its address changes. Someone who got hold of your session could otherwise send the password to a server of their own.
+- Added sending servers can't sign in without SSL/TLS or STARTTLS over the internet. A relay on your own network still can, if the administrator allows private servers.
+- API tokens can no longer add or change sending servers. Do that in Settings → Accounts.
+
+### Fixed
+
+- Opening large messages no longer risks running Halcyon out of memory. Recently opened mail is kept up to 64 MB in all, and a message over 8 MB isn't kept: it is fetched again when needed.
+
 ## [0.19.2] - 2026-12-09
 
 ### Fixed

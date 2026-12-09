@@ -207,6 +207,8 @@ function smtpForm(s, x) {
       <div class="field"><label>Username</label><input class="input" name="username" value="${esc(x.username)}" placeholder="${esc(s.username)}" autocomplete="off"></div>
       <label class="check-line"><input type="checkbox" name="same_password" ${sameChecked ? 'checked' : ''}> Use the same password as for reading mail</label>
       <div class="field smtp-pw" ${sameChecked ? 'hidden' : ''}><label>Sending password</label><input class="input" name="password" type="password" autocomplete="new-password" placeholder="${keepHint}"></div>
+      ${own ? '' : `<div class="field smtp-cur" ${sameChecked ? '' : 'hidden'}><label>Your mail password</label><input class="input" name="current_password" type="password" autocomplete="current-password" placeholder="${!isNew && x.same_password ? 'Only needed if the server changes' : ''}">
+        <p class="hint">Halcyon asks for it before sharing it with another server.</p></div>`}
     </div>
     ${isNew ? '<label class="check-line"><input type="checkbox" name="default"> Make it the default</label>' : ''}
     <div class="row"><button class="btn btn-primary btn-sm">${isNew ? 'Check and add' : 'Check and save'}</button><button type="button" class="btn btn-sm btn-ghost" data-smtp-cancel>Cancel</button>
@@ -262,7 +264,13 @@ async function accountsClick(app, body, e) {
 async function accountsChange(app, body, e) {
   const t = e.target;
   const form = t.closest('.smtp-form');
-  if (form && t.name === 'same_password') { $('.smtp-pw', form).hidden = t.checked; if (!t.checked) $('.smtp-pw input', form).focus(); return true; }
+  if (form && t.name === 'same_password') {
+    $('.smtp-pw', form).hidden = t.checked;
+    const cur = $('.smtp-cur', form);
+    if (cur) cur.hidden = !t.checked;
+    $(t.checked ? '.smtp-cur input' : '.smtp-pw input', form)?.focus();
+    return true;
+  }
   if (form && t.name === 'auth') { $('.smtp-auth', form).hidden = !t.checked; return true; }
   if (t.dataset.smtpDefault) {
     const accId = t.dataset.smtpDefault;

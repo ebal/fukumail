@@ -183,6 +183,12 @@ check("send through a chosen server", r.get("ok"), r)
 call("POST", f"/api/accounts/{acc}/smtp", {"host": "bad host", "port": 25}, expect=400)
 s = call("DELETE", f"/api/accounts/{acc}/smtp/{relay}")
 check("removing the default goes back to the own server", s["default"] == 0 and s["servers"] == [], s)
+same = {"label": "Same", "host": "greenmail", "port": 3025, "security": "none", "same_password": True}
+call("POST", f"/api/accounts/{acc}/smtp", same, expect=400)
+call("POST", f"/api/accounts/{acc}/smtp", {**same, "current_password": "wrong"}, expect=400)
+s = call("POST", f"/api/accounts/{acc}/smtp", {**same, "current_password": "pw"})
+check("sharing the mail password needs it", [x["label"] for x in s["servers"]] == ["Same"], s)
+s = call("DELETE", f"/api/accounts/{acc}/smtp/{s['servers'][0]['id']}")
 call("PUT", f"/api/accounts/{acc}/password", {"password": "pw"})
 
 # --- local index + stats

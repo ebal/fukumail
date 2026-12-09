@@ -135,7 +135,10 @@ Sending (`service.send`) works like this:
 4. `accounts.outgoing()` picks the server and password: the payload's `smtp`, else the From
    address's, else the account's default. A server that no longer exists falls back to the
    default. Servers people added connect only to public addresses, unless
-   `mail.user_smtp.allow_private` is on.
+   `mail.user_smtp.allow_private` is on. Adding or changing one needs a browser session
+   (not an API token). Sharing the mail password with one (`same_password`) needs
+   `current_password` when the server is new or its address changes. A public server must
+   use SSL/TLS or STARTTLS to sign in.
 
 **Servers typed at sign-in** (`mail.allow_custom_servers`). Halcyon knows people by
 address, so `accounts.signs_in_elsewhere` refuses such a sign-in when the address is already

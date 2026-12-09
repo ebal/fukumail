@@ -26,7 +26,11 @@ def answers(*ips):
 
 
 @pytest.mark.parametrize("ip", ["10.1.2.3", "172.16.0.1", "192.168.1.3", "127.0.0.1", "169.254.169.254",
-                                "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "224.0.0.1"])
+                                "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "224.0.0.1",
+                                # shared address space (Tailscale, carrier-grade NAT), site-local,
+                                # NAT64 and 6to4 wrapping 127.0.0.1, benchmarking, documentation
+                                "100.64.1.1", "100.100.100.100", "fec0::1", "64:ff9b::7f00:1",
+                                "2002:7f00:1::", "198.18.0.1", "192.0.2.1"])
 def test_blocked_private(ip):
     assert net.blocked(ip)
 

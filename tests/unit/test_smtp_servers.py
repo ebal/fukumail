@@ -91,7 +91,7 @@ def env(tmp_path, monkeypatch):
     uid = db.one("SELECT id FROM users")["id"]
     acc_id = accounts.save(uid, "me@example.com", "me@example.com", "imap", "mailpw")
     from halcyon import service
-    yield SimpleNamespace(svc=service, user=SimpleNamespace(id=uid, prefs={}, display_name=""), acc_id=acc_id,
+    yield SimpleNamespace(svc=service, user=SimpleNamespace(id=uid, prefs={}, display_name="", via="cookie"), acc_id=acc_id,
                           own=own, relay=relay, settings=settings)
     own.shutdown()
     relay.shutdown()
@@ -139,9 +139,61 @@ def test_add_server_checks_the_password(env):
 def test_add_server_needs_a_password_or_the_same_one(env):
     with pytest.raises(HTTPException):
         env.svc.add_smtp(env.user, env.acc_id, relay_body(env, password=""))
-    res = env.svc.add_smtp(env.user, env.acc_id, relay_body(env, username="", password="", same_password=True))
+    res = env.svc.add_smtp(env.user, env.acc_id, relay_body(env, username="", password="", same_password=True,
+                                                            current_password="mailpw"))
     sid = res["servers"][0]["id"]
     assert accounts.outgoing(acc(env), sid)[1:3] == ("me@example.com", "mailpw")
+
+
+# --- the mail password isn't handed to a server without the person's say-so ---------
+
+def test_same_password_needs_the_mail_password(env):
+    """A stolen session could otherwise point a server at a machine it controls and read the
+    mail password there: no sign-in happens until the password is confirmed."""
+    same = relay_body(env, username="", password="", same_password=True)
+    for given, words in (("", "Enter your mail password"), ("guess", "isn't your mail password")):
+        with pytest.raises(HTTPException) as e:
+            env.svc.add_smtp(env.user, env.acc_id, {**same, "current_password": given})
+        assert e.value.status_code == 400 and words in e.value.detail
+    assert env.relay.logins == [] and db.one("SELECT COUNT(*) AS n FROM smtp_servers")["n"] == 0
+
+
+def test_editing_a_same_password_server(env):
+    """Renaming needs no password; a new address, or switching to the mail password, does."""
+    sid = env.svc.add_smtp(env.user, env.acc_id, relay_body(env, username="", password="", same_password=True,
+                                                            current_password="mailpw"))["servers"][0]["id"]
+    env.svc.update_smtp(env.user, env.acc_id, sid, relay_body(env, label="Work", username="", password="", same_password=True))
+    other = FakeSMTP({"me@example.com": "mailpw"})
+    try:
+        with pytest.raises(HTTPException):
+            env.svc.update_smtp(env.user, env.acc_id, sid, relay_body(env, port=other.port, username="", password="",
+                                                                       same_password=True))
+        assert other.logins == []
+    finally:
+        other.shutdown()
+    own_pw = env.svc.add_smtp(env.user, env.acc_id, relay_body(env))["servers"][1]["id"]
+    with pytest.raises(HTTPException):
+        env.svc.update_smtp(env.user, env.acc_id, own_pw, relay_body(env, username="", password="", same_password=True))
+
+
+def test_api_tokens_cant_change_sending_servers(env):
+    token_user = SimpleNamespace(**{**vars(env.user), "via": "token"})
+    for call in (lambda: env.svc.add_smtp(token_user, env.acc_id, relay_body(env)),
+                 lambda: env.svc.update_smtp(token_user, env.acc_id, 1, relay_body(env)),
+                 lambda: env.svc.set_own_smtp(token_user, env.acc_id, {"username": "x", "same_password": True})):
+        with pytest.raises(HTTPException) as e:
+            call()
+        assert e.value.status_code == 403
+
+
+def test_no_unencrypted_sign_in_over_the_internet(env, monkeypatch):
+    """A public server must use SSL/TLS or STARTTLS to sign in; a LAN relay may skip it."""
+    from halcyon import net
+    monkeypatch.setattr(net, "resolve", lambda host, port, allow_private=False: "93.184.216.34")
+    with pytest.raises(HTTPException) as e:
+        env.svc.add_smtp(env.user, env.acc_id, relay_body(env, host="smtp.example.net"))
+    assert e.value.status_code == 400 and "unencrypted" in e.value.detail
+    assert env.relay.logins == []
 
 
 def test_private_addresses_refused_unless_allowed(env, monkeypatch):
