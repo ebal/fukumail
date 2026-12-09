@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Licence: Halcyon is now free software under the GNU Affero General Public License v3.0 (`LICENSE`).
+- `SECURITY.md`: which versions get security fixes, and how to report a vulnerability privately.
+
 ## [0.18.1] - 2026-12-09
 
 ### Fixed

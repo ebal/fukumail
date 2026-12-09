@@ -4,6 +4,8 @@
 name = "halcyon-webmail"
 dynamic = ["version"]
 requires-python = ">=3.13"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 
 [tool.ruff]
 line-length = 160

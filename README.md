@@ -230,6 +230,8 @@ Every plugin can be switched off in Admin → Plugins, and most have settings th
 - State-changing requests from the browser need an `X-Halcyon` header (CSRF protection). Sign-in is rate-limited per IP.
 - Don't expose port 8780 to the internet without HTTPS in front of it.
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Roadmap
 
 Planned as plugins, in rough order:
@@ -271,4 +273,6 @@ Line icons adapted from [Feather Icons](https://feathericons.com/) (MIT).
 
 ## License
 
-No licence has been chosen yet. Add a `LICENSE` file (for example [MIT](https://choosealicense.com/licenses/mit/) or [AGPL-3.0](https://choosealicense.com/licenses/agpl-3.0/)) before publishing.
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+
+You may use, change and share Halcyon. If you run a changed version for other people over a network, you must offer them its source code under the same licence.
