@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-09
+
 ### Changed
 
 - Halcyon is now called FukuMail everywhere you see it: the app, its pages, the admin area, the docs and the default name. Mail it sends and requests it makes say FukuMail too.
@@ -22,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Opening large messages no longer risks running Halcyon out of memory. Recently opened mail is kept up to 64 MB in all, and a message over 8 MB isn't kept: it is fetched again when needed.
+- Opening large messages no longer risks running FukuMail out of memory. Recently opened mail is kept up to 64 MB in all, and a message over 8 MB isn't kept: it is fetched again when needed.
 
 ## [0.19.2] - 2026-12-09
 
