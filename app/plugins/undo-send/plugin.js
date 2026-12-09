@@ -34,6 +34,9 @@ Halcyon.plugin('undo-send', (app, settings) => {
     try {
       held = await app.api(`${P}/hold`, { method: 'POST', form: composer.form({ ...payload, undo_seconds: secs }) });
     } catch (e) {
+      // No network, though the phone says it's online (Wi-Fi on a plane before you pay):
+      // let the normal send run, and it puts the message in the outbox.
+      if (e.offline) return true;
       app.toast(e.message, { error: true });
       return false;
     }

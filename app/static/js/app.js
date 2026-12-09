@@ -369,7 +369,7 @@ function startLive() {
   if (S.me.app.push === false || !('EventSource' in window)) return;
   const es = new EventSource('/api/events');
   es.addEventListener('hello', () => {
-    if (S.live === false) refreshQuietly();   // reconnected: catch up on what we missed
+    if (S.live === false) { refreshQuietly(); flushOutbox(); }   // reconnected: catch up, send what waited
     S.live = true;
   });
   es.addEventListener('mail', (e) => {
@@ -1357,7 +1357,14 @@ async function openDraftFromServer(item) {
 }
 
 /* ======================================================================== outbox / offline */
-async function flushOutbox() {
+/* Send what waited in the outbox. Several things start it (back online, live updates
+   reconnected, polling, the Outbox button), so only one runs at a time: never twice. */
+let flushing = null;
+function flushOutbox() {
+  flushing ||= sendOutbox().finally(() => { flushing = null; });
+  return flushing;
+}
+async function sendOutbox() {
   if (!navigator.onLine) return;
   const items = await store.all('outbox').catch(() => []);
   let sent = 0;
@@ -2056,6 +2063,7 @@ async function startBackground() {
   setInterval(() => {
     if (!navigator.onLine || document.hidden || S.live) return;
     refreshQuietly();
+    flushOutbox();     // the phone may have said "online" all along (Wi-Fi without internet)
   }, poll);
 
   if ('serviceWorker' in navigator && S.me.app.offline?.enabled !== false && window.isSecureContext) {
