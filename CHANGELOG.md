@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-09
+
 ### Added
 
 - Screenshots in the README, of the desktop app and of an iPhone. Every message, person and event in them is made up.
