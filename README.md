@@ -1,5 +1,7 @@
 # FukuMail
 
+Fuku (福) is Japanese for good fortune. "FukuMail" reads as "good-fortune mail" that brings you luck, not trouble.
+
 FukuMail is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
 
 ### Screenshots
