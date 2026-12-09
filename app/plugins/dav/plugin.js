@@ -66,10 +66,14 @@ Halcyon.plugin('dav', (app) => {
   const onDay = (ev, day) => { const { s, e } = span(ev); const d0 = dayStart(day), d1 = addDays(d0, 1); return s < d1 && e > d0; };
 
   /* ===================================================================== calendar */
-  const cal = { mode: myPrefs().mode || 'month', cursor: new Date(), el: null, events: [], errors: [] };
+  const MODES = ['month', 'week', 'workweek', 'agenda'];
+  const savedMode = () => (MODES.includes(myPrefs().mode) ? myPrefs().mode : 'month');
+  const cal = { mode: savedMode(), cursor: new Date(), el: null, events: [], errors: [] };
+  // Week and Work week share the hour grid; Work week shows Monday to Friday only.
+  const isWeek = () => cal.mode === 'week' || cal.mode === 'workweek';
 
   function range() {
-    if (cal.mode === 'week') { const s = weekStart(cal.cursor); return [s, addDays(s, 7)]; }
+    if (isWeek()) { const s = weekStart(cal.cursor); return [s, addDays(s, cal.mode === 'workweek' ? 5 : 7)]; }
     if (cal.mode === 'agenda') { const s = dayStart(cal.cursor); return [s, addDays(s, 42)]; }
     const first = new Date(cal.cursor.getFullYear(), cal.cursor.getMonth(), 1);
     const s = weekStart(first);
@@ -86,6 +90,7 @@ Halcyon.plugin('dav', (app) => {
 
   async function renderCalendar(el) {
     cal.el = el;
+    cal.mode = savedMode();   // read now, not as the plugin started: the account may have been refreshed since
     el.innerHTML = `<div class="dv-cal"><div class="dv-loading"><div class="spinner"></div></div></div>`;
     try { await loadAccounts(true); } catch (e) { el.innerHTML = `<div class="dv-empty">${esc(e.message)}</div>`; return; }
     if (!collections('calendar').length) {
@@ -129,7 +134,7 @@ Halcyon.plugin('dav', (app) => {
     if (!el || !el.isConnected) return;
     const cals = collections('calendar');
     const byAccount = (accounts || []).filter((a) => a.collections.some((c) => c.kind === 'calendar'));
-    const body = cal.mode === 'week' ? weekGrid() : cal.mode === 'agenda' ? agenda() : monthGrid();
+    const body = isWeek() ? weekGrid() : cal.mode === 'agenda' ? agenda() : monthGrid();
     el.innerHTML = `<div class="dv-cal mode-${cal.mode}">
       <aside class="dv-side">
         <button class="btn btn-primary dv-new" data-dv="new">${icon('plus')}New event</button>
@@ -148,7 +153,7 @@ Halcyon.plugin('dav', (app) => {
           <button class="icon-btn dv-fwd" data-dv="next" data-tip="Next">${icon('back')}</button>
           <h2 class="dv-title">${esc(title())}</h2>
           <div class="segmented" role="group" aria-label="View">
-            ${[['month', 'Month'], ['week', 'Week'], ['agenda', 'Agenda']].map(([m, l]) => `<button data-dv="mode" data-mode="${m}" aria-pressed="${cal.mode === m}">${l}</button>`).join('')}
+            ${[['month', 'Month'], ['week', 'Week'], ['workweek', 'Work week'], ['agenda', 'Agenda']].map(([m, l]) => `<button data-dv="mode" data-mode="${m}" aria-pressed="${cal.mode === m}">${l}</button>`).join('')}
           </div>
         </header>
         ${cal.errors.length ? `<div class="banner dv-banner">${icon('alert')}<span class="text">${cal.errors.map(esc).join('<br>')}</span></div>` : ''}
@@ -156,7 +161,7 @@ Halcyon.plugin('dav', (app) => {
         <div class="dv-body">${body}</div>
       </section></div>`;
     bindCalendar(el);
-    if (cal.mode === 'week') {
+    if (isWeek()) {
       const grid = el.querySelector('.dv-week-scroll');
       if (grid && !cal.scrolled) { grid.scrollTop = grid.scrollHeight * (7.5 / 24); }
     }
@@ -186,9 +191,9 @@ Halcyon.plugin('dav', (app) => {
   }
 
   function weekGrid() {
-    const [s] = range();
+    const [s, e] = range();
     const today = new Date();
-    const days = [...Array(7)].map((_, i) => addDays(s, i));
+    const days = [...Array(Math.round((e - s) / 864e5))].map((_, i) => addDays(s, i));
     const allDay = days.map((d) => cal.events.filter((ev) => (ev.all_day || span(ev).e - span(ev).s >= 864e5) && onDay(ev, d)));
     const H = 2.6;   // rem per hour
     const cols = days.map((d) => {
@@ -220,7 +225,7 @@ Halcyon.plugin('dav', (app) => {
         }).join('')}
         ${sameDay(d, today) ? `<span class="dv-now" style="top:${((today - d0) / 36e5) * H}rem"></span>` : ''}</div>`;
     }).join('');
-    return `<div class="dv-week" style="--hour:${H}rem">
+    return `<div class="dv-week" style="--hour:${H}rem;--days:${days.length}">
       <div class="dv-week-head"><span></span>${days.map((d) => `<span class="${sameDay(d, today) ? 'today' : ''}"><b>${d.getDate()}</b> ${esc(fmt(d, { weekday: 'short' }))}</span>`).join('')}</div>
       <div class="dv-week-allday"><span class="faint">All day</span>${allDay.map((evs, i) => `<div data-day="${ymd(days[i])}">${evs.map((ev) => chip(ev)).join('')}</div>`).join('')}</div>
       <div class="dv-week-scroll"><div class="dv-hours">${[...Array(24)].map((_, h) => `<span>${h ? esc(hourLabel(h)) : ''}</span>`).join('')}</div>${cols}</div></div>`;
@@ -262,7 +267,7 @@ Halcyon.plugin('dav', (app) => {
         else if (act === 'prev' || act === 'next') {
           const k = act === 'prev' ? -1 : 1;
           if (cal.mode === 'month') cal.cursor = new Date(cal.cursor.getFullYear(), cal.cursor.getMonth() + k, 1);
-          else cal.cursor = addDays(cal.cursor, k * (cal.mode === 'week' ? 7 : 42));
+          else cal.cursor = addDays(cal.cursor, k * (isWeek() ? 7 : 42));
         } else if (act === 'mode') { cal.mode = b.dataset.mode; setMyPref('mode', cal.mode); } else if (act === 'new') return openEvent(null, new Date());
         else if (act === 'manage') return app.openSettings('dav');
         else return;

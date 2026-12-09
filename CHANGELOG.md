@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Calendar: a Work week view, next to Month, Week and Agenda. It shows Monday to Friday, with more room for each day. The calendar remembers it like the other views.
+
 ## [0.18.3] - 2026-12-09
 
 ### Security
