@@ -2,6 +2,7 @@
 import hmac
 import json
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
@@ -661,6 +662,15 @@ def identity(user, acc, ref=None):
             "smtp": found.get("smtp") or ""}
 
 
+def check_may_send(user, what="send mail"):
+    """Refuses an API token that wasn't created to send. Anything that makes mail go out calls
+    this: sending, scheduling, and filters (which can forward) or the vacation reply. A browser
+    session, and FukuMail sending on someone's behalf later, may always."""
+    if not getattr(user, "can_send", True):
+        raise HTTPException(403, f"This API token may not {what}. Create a token with “Allow sending mail” "
+                                 "in Settings → API & agents.")
+
+
 def _forwarded_attachments(user, ref):
     acc, be = _backend(user, ref["account"])
     raw, _ = _raw(acc, be, ref["folder"], ref["uid"])
@@ -676,6 +686,7 @@ def _forwarded_attachments(user, ref):
 
 @mail_errors
 def send(user, payload, uploads=()):
+    check_may_send(user)
     acc, be = _backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")
@@ -791,8 +802,9 @@ def sending(user, account_id):
     }
 
 
-def change_password(user, account_id, password):
-    """The mail (incoming) password changed on the server: check the new one, then keep it."""
+def change_password(user, account_id, password, current_token=None):
+    """The mail (incoming) password changed on the server: check the new one, then keep it.
+    Every other session ends: whoever had the old password may have signed in with it."""
     acc = accounts.get(user.id, int(account_id))
     if not password:
         raise HTTPException(400, "Enter the new password")
@@ -807,7 +819,8 @@ def change_password(user, account_id, password):
         raise HTTPException(400, f"The mail server didn't accept that password: {exc}") from exc
     accounts.set_password(acc, password)
     imap.pool.drop(acc.id)
-    return sending(user, acc.id)
+    ended = end_sessions(user.id, keep_token=current_token if user.via == "cookie" else None)
+    return {**sending(user, acc.id), "sessions_ended": ended}
 
 
 def _browser_only(user):
@@ -936,3 +949,55 @@ def default_smtp(user, account_id, server_id):
     acc = accounts.get(user.id, int(account_id))
     accounts.set_default_smtp(acc, int(server_id or 0))
     return sending(user, acc.id)
+
+
+# --- where you're signed in ------------------------------------------------------
+
+def _browser_session(user):
+    if user.via != "cookie":
+        raise HTTPException(403, "Manage where you're signed in from the web app")
+
+
+def sessions(user, current_token=None):
+    """The person's browser sessions, newest first, without their tokens. `current` marks
+    the one asking."""
+    _browser_session(user)
+    from .security import token_hash
+    mine = token_hash(current_token) if current_token else None
+    rows = db.q("""SELECT token_hash, created_at, expires_at, user_agent FROM sessions
+                   WHERE user_id=? AND kind='user' AND expires_at>? ORDER BY created_at DESC""",
+                (user.id, int(time.time())))
+    return [{"created_at": r["created_at"], "expires_at": r["expires_at"], "user_agent": r["user_agent"] or "",
+             "current": r["token_hash"] == mine} for r in rows]
+
+
+def end_sessions(user_id, keep_token=None):
+    """Signs the person out everywhere, except the session `keep_token` (if given).
+    Returns how many sessions ended."""
+    from .security import token_hash
+    if keep_token:
+        cur = db.run("DELETE FROM sessions WHERE user_id=? AND kind='user' AND token_hash!=?",
+                     (user_id, token_hash(keep_token)))
+    else:
+        cur = db.run("DELETE FROM sessions WHERE user_id=? AND kind='user'", (user_id,))
+    return cur.rowcount
+
+
+def sign_out_others(user, current_token):
+    """"Sign out everywhere else": every other browser session ends. API tokens stay (they
+    are listed, and revoked, in Settings → API & agents)."""
+    _browser_session(user)
+    return {"ok": True, "ended": end_sessions(user.id, keep_token=current_token)}
+
+
+def mail_password_changed(user_id, email, password):
+    """True when `password` differs from the one stored for this address (or none can be
+    read). A new password means the old one may have leaked: other sessions should end."""
+    acc = next((a for a in accounts.for_user(user_id) if a.email.lower() == email.lower()), None)
+    if acc is None:
+        return False
+    try:
+        return not hmac.compare_digest(acc.password.encode(), password.encode())
+    except Exception:  # noqa: BLE001 - unreadable (APP_SECRET changed): treat as changed
+        return True
+

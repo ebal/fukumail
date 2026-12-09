@@ -206,3 +206,31 @@ def test_data_dir_of_another_user_says_set_puid(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError) as e:
         db.check_data_dir()
     assert "set PUID=374 and PGID=374 in .env" in str(e.value)
+
+
+def test_data_is_private_after_start(tmp_path, monkeypatch):
+    """Older installs left the folder 0755 and the database 0644: readable by every user on
+    the host, with mail bodies inside. Starting tightens them; other files are left alone."""
+    data = tmp_path / "data"
+    (data / "backups").mkdir(parents=True)
+    (data / "themes").mkdir()
+    for path, mode in ((data, 0o755), (data / "backups", 0o755), (data / "themes", 0o755)):
+        os.chmod(path, mode)
+    monkeypatch.setattr(db, "DATA_DIR", str(data))
+    monkeypatch.setattr(db, "DB_PATH", str(data / "halcyon.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    (data / "halcyon.db").touch(mode=0o644)
+    os.chmod(data / "halcyon.db", 0o644)
+    try:
+        db.init()
+        db.run("CREATE TABLE IF NOT EXISTS t (id INTEGER)")       # makes the -wal and -shm files
+        db.make_private()
+        mode = lambda p: os.stat(p).st_mode & 0o777                # noqa: E731
+        assert mode(data) == 0o700 and mode(data / "backups") == 0o700
+        for name in ("halcyon.db", "halcyon.db-wal", "halcyon.db-shm"):
+            assert mode(data / name) == 0o600, name
+        assert mode(data / "themes") == 0o755                       # only what holds mail is changed
+    finally:
+        if db._local.conn is not None:
+            db._local.conn.close()
+            db._local.conn = None

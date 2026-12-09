@@ -17,6 +17,7 @@ import socket
 
 from fastapi import Body, Depends, HTTPException
 
+from halcyon import service
 from halcyon.config import config
 from halcyon.mail import accounts
 from halcyon.mail.imap import MailError, server_pin, tls_context
@@ -421,6 +422,8 @@ def register(api):
             ms.close()
 
     def write(user, model, account=None, replace_other=False):
+        # Filters can forward mail and the vacation reply answers it: both send.
+        service.check_may_send(user, "change filters or the vacation reply")
         acc = account_for(user, account)
         try:
             ms = connect(acc)
@@ -484,6 +487,7 @@ def register(api):
                           "start": {"type": "string"}, "end": {"type": "string"}, "days": {"type": "integer"}},
                       "required": ["enabled"]})
     def mcp_vacation(user, args):
+        service.check_may_send(user, "change filters or the vacation reply")
         state = read(user)
         if not state.get("available"):
             raise HTTPException(502, state.get("error") or "Filters are not available")

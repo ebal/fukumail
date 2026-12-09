@@ -266,6 +266,9 @@ MIGRATIONS = [
            created_at INTEGER
        );
        CREATE INDEX IF NOT EXISTS smtp_servers_account ON smtp_servers(account_id);""",
+    # 4: an API token may send mail (directly, scheduled, or through filters and the vacation
+    # reply) only when it was created to. Tokens made before this can't.
+    """ALTER TABLE api_tokens ADD COLUMN can_send INTEGER NOT NULL DEFAULT 0;""",
 ]
 
 
@@ -310,9 +313,25 @@ def check_data_dir() -> None:
         )
 
 
+def make_private() -> None:
+    """Only FukuMail's own user may read its data: the database holds mail headers, message
+    bodies (the local-index plugin) and the encrypted passwords. Fixes older installs, where
+    the folder and the database were readable by every user on the host."""
+    paths = [(DATA_DIR, 0o700), (os.path.join(DATA_DIR, "backups"), 0o700)]
+    paths += [(DB_PATH + suffix, 0o600) for suffix in ("", "-wal", "-shm")]
+    for path, mode in paths:
+        try:
+            st = os.stat(path)
+            if st.st_uid == os.getuid() and (st.st_mode & 0o777) != mode:
+                os.chmod(path, mode)
+        except OSError:
+            pass            # not there yet, or not ours: nothing to tighten
+
+
 def init():
     check_data_dir()
     c = conn()
+    make_private()
     c.executescript(SCHEMA)
     version = c.execute("PRAGMA user_version").fetchone()[0]
     for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):

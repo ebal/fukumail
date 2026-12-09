@@ -22,6 +22,8 @@ log = logging.getLogger("halcyon")
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
+# Files FukuMail creates (the database, its backups) are for its own user only.
+os.umask(0o077)
 app_secret()  # fail fast with a clear message
 db.init()
 db.start_maintenance()

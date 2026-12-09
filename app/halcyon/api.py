@@ -88,6 +88,11 @@ def login(body: LoginBody, request: Request, response: Response):
     login_limiter.ok(ip)
 
     now = int(time.time())
+    existing = db.one("SELECT id FROM users WHERE email=?", (email,))
+    # A different password than the one stored: the old one may have leaked, so whoever
+    # signed in with it is signed out.
+    if existing and service.mail_password_changed(existing["id"], email, body.password):
+        service.end_sessions(existing["id"])
     db.run("INSERT INTO users(email, created_at, last_login) VALUES(?,?,?) "
            "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
     user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
@@ -186,9 +191,22 @@ def get_sending(account_id: int, user: User = Depends(current_user)):
 
 
 @router.put("/accounts/{account_id}/password")
-def put_password(account_id: int, body: PasswordBody, user: User = Depends(current_user)):
-    """Store a new mail password, after the mail server accepted it."""
-    return service.change_password(user, account_id, body.password)
+def put_password(account_id: int, body: PasswordBody, request: Request, user: User = Depends(current_user)):
+    """Store a new mail password, after the mail server accepted it. Signs out every other
+    session (`sessions_ended`)."""
+    return service.change_password(user, account_id, body.password, request.cookies.get(SESSION_COOKIE))
+
+
+@router.get("/me/sessions")
+def my_sessions(request: Request, user: User = Depends(current_user)):
+    """Where you're signed in: browser sessions, newest first (`current` is this one)."""
+    return {"sessions": service.sessions(user, request.cookies.get(SESSION_COOKIE))}
+
+
+@router.post("/me/sessions/sign-out-others")
+def sign_out_others(request: Request, user: User = Depends(current_user)):
+    """Sign out everywhere else. Returns how many sessions `ended`. API tokens stay."""
+    return service.sign_out_others(user, request.cookies.get(SESSION_COOKIE))
 
 
 @router.put("/accounts/{account_id}/smtp/0")
@@ -532,22 +550,26 @@ def suggest(q: str = "", user: User = Depends(current_user)):
 
 class TokenBody(BaseModel):
     name: str = "API token"
+    # Off: the token reads, searches, tags, moves and drafts, but can't send mail in any way
+    # (sending, scheduling, filters that forward, the vacation reply).
+    can_send: bool = False
 
 
 @router.get("/tokens")
 def tokens(user: User = Depends(current_user)):
-    rows = db.q("SELECT id, name, prefix, created_at, last_used FROM api_tokens WHERE user_id=? ORDER BY id",
+    rows = db.q("SELECT id, name, prefix, created_at, last_used, can_send FROM api_tokens WHERE user_id=? ORDER BY id",
                 (user.id,))
-    return {"tokens": [dict(r) for r in rows]}
+    return {"tokens": [{**dict(r), "can_send": bool(r["can_send"])} for r in rows]}
 
 
 @router.post("/tokens")
 def new_token(body: TokenBody, user: User = Depends(current_user)):
+    """A new API token. `can_send` lets it send mail; without it, it can only draft."""
     if user.via != "cookie":
         raise HTTPException(403, "Create tokens from the web interface")
     token = "hal_" + secrets.token_urlsafe(32)
-    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(?,?,?,?,?)",
-           (user.id, body.name.strip()[:60] or "API token", token_hash(token), token[:10], int(time.time())))
+    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, can_send) VALUES(?,?,?,?,?,?)",
+           (user.id, body.name.strip()[:60] or "API token", token_hash(token), token[:10], int(time.time()), int(body.can_send)))
     return {"token": token}
 
 

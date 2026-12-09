@@ -265,6 +265,41 @@ def mcp(method, params=None):
         return json.loads(r.read())
 
 
+def bearer(method, path, token, body=None):
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+# A token sends only when it was created to: the REST API, not just MCP, refuses it.
+boundary = "----tok"
+form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n"
+        + json.dumps({"account": acc, "to": ["me@example.com"], "subject": "From a token", "text": "x"})
+        + f"\r\n--{boundary}--\r\n").encode()
+req = urllib.request.Request(BASE + "/api/send", data=form, method="POST", headers={
+    "Content-Type": f"multipart/form-data; boundary={boundary}", "Authorization": f"Bearer {tok}"})
+try:
+    urllib.request.urlopen(req, timeout=60)
+    status = 200
+except urllib.error.HTTPError as e:
+    status = e.code
+check("a token that may not send can't use /api/send", status == 403, status)
+check("a token that may not send can't change filters", bearer("PUT", "/api/plugins/sieve/state", tok, {"rules": [], "vacation": {}}) == 403)
+check("a token that may not send sees no sending tools", "set_vacation_reply" not in {t["name"] for t in mcp("tools/list")["result"]["tools"]})
+sender = call("POST", "/api/tokens", {"name": "s", "can_send": True})["token"]
+listed = {t["name"]: t["can_send"] for t in call("GET", "/api/tokens")["tokens"]}
+check("tokens show whether they may send", listed == {"t": False, "s": True}, listed)
+tok, plain = sender, tok
+check("a token made to send sees the vacation tool", "set_vacation_reply" in {t["name"] for t in mcp("tools/list")["result"]["tools"]})
+tok = plain
+sess = call("GET", "/api/me/sessions")["sessions"]
+check("sessions list this device", [s["current"] for s in sess].count(True) == 1 and all("token_hash" not in s for s in sess), sess)
+check("tokens can't list sessions", bearer("GET", "/api/me/sessions", tok) == 403)
+
 docs = call("GET", "/api/docs", raw=True)
 check("api reference page served without a CDN", "/static/js/apidocs.js" in docs and "cdn." not in docs, docs[:200])
 spec = call("GET", "/api/openapi.json")
@@ -298,8 +333,9 @@ r = call("POST", f"{F}/items/read-all", {})
 check("mark all feed items read", r["unread"] == 0, r)
 
 names = {t["name"] for t in mcp("tools/list")["result"]["tools"]}
+# set_vacation_reply is only for tokens that may send (checked above).
 want = {"junk_messages", "list_identities", "get_conversation", "mail_stats", "check_sender_domain",
-        "get_mail_filters", "set_vacation_reply", "list_calendars", "list_events", "create_event", "search_contacts"}
+        "get_mail_filters", "list_calendars", "list_events", "create_event", "search_contacts"}
 check("mcp tools", want <= names, sorted(names))
 res = mcp("tools/call", {"name": "search_messages", "arguments": {"query": "from:alan OR from:ada"}})
 check("mcp OR search", "isError" not in res["result"] or not res["result"]["isError"], res)

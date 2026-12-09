@@ -101,6 +101,7 @@ def find_uid(account_id, folder, msgid):
 
 def schedule(user, payload, uploads, send_at):
     """Store a message to send at `send_at`; returns its id."""
+    service.check_may_send(user, "schedule mail")
     acc, be = service._backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")
@@ -284,6 +285,7 @@ def register(api):
 
     @api.router.post("/send/{sid}/retry")
     def retry(sid: int, body: dict, user=Depends(current_user)):
+        service.check_may_send(user, "schedule mail")
         _load_send(user.id, sid)
         at = check_time(body.get("send_at") or time.time())
         db.run("UPDATE plugin_later_sends SET status='waiting', error='', send_at=? WHERE id=? AND user_id=? AND status='failed'",

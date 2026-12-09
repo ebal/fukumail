@@ -144,6 +144,7 @@ def register(api):
 
     @api.router.post("/hold")                          # → POST /api/plugins/undo-send/hold
     async def hold_route(request: Request, user=Depends(current_user)):
+        service.check_may_send(user)
         payload, uploads = await _compose_form(request)
         seconds = delay(payload.pop("undo_seconds", None), delay(api.settings.get("seconds"), 10))
         hid, send_at = await run_in_threadpool(hold, user, payload, uploads, seconds)

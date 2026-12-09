@@ -8,7 +8,13 @@ Create a personal token in the app: **Settings → API & agents → Create token
 Authorization: Bearer hal_…
 ```
 
-A token acts as you; revoke it in the same place. The administrator can turn tokens off
+A token acts as you; revoke it in the same place. A token can't send mail unless you tick
+**Allow sending mail** when you create it (`POST /api/tokens` with `"can_send": true`).
+Without that it gets 403 on everything that makes mail go out: `/api/send`, Send later,
+Undo send, filters (they can forward) and the vacation reply. It can still write drafts.
+Tokens made before this option existed can't send; create a new one if a script needs to.
+
+The administrator can turn tokens off
 (`api.enabled: false`), for the REST API and for `/mcp`. The web app itself uses a session cookie, plus an `X-Halcyon: 1`
 header on changes.
 
@@ -146,11 +152,11 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
 | `empty_folder` | Empty the Trash or Junk folder for good; needs `confirm: true` |
 | `list_tags`, `tag_messages` | Tags by id or name (adding a new name creates it; removing an unknown one does nothing) |
 | `create_draft` | Write a draft or a reply draft for you to review; `from` picks an identity |
-| `send_message` | Only when the administrator sets `mcp.allow_send: true` |
+| `send_message` | Only when the administrator sets `mcp.allow_send: true` and the token may send |
 | `check_sender_domain` | sender-trust plugin: grade a domain's mail set-up |
 | `get_conversation` | conversations plugin: every message in a thread, oldest first |
 | `mail_stats` | mail-wrapped plugin: volume, top senders and rhythm for a year |
-| `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off |
+| `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off (only with a token that may send) |
 | `list_calendars`, `list_events`, `create_event` | dav plugin: calendars and address books; events in a range; add an event |
 | `search_contacts` | dav plugin: find people by name, email, phone or company |
 | `list_feeds`, `list_feed_items` | feeds plugin: your feeds with unread counts; items (unread, all or starred; by feed, folder or words) |

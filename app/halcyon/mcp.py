@@ -234,11 +234,19 @@ TOOLS = {
 }
 
 
-def _tool_list():
+SENDING_TOOLS = {"send_message", "set_vacation_reply"}
+
+
+def _tool_list(user=None):
+    """The tools this agent may use: sending ones only when the administrator lets agents send
+    (send_message) and the token was created to send."""
+    may_send = getattr(user, "can_send", True)
     out = [{"name": n, "description": d, "inputSchema": s} for n, (_, d, s) in TOOLS.items()
-           if n != "send_message" or config.get("mcp.allow_send", False)]
+           if n != "send_message" or (config.get("mcp.allow_send", False) and may_send)]
     for name, t in plugins.mcp_tools.items():
         if plugins.is_enabled(t["plugin"]):
+            if name in SENDING_TOOLS and not may_send:
+                continue
             out.append({"name": name, "description": t["description"], "inputSchema": t["inputSchema"]})
     return out
 
@@ -280,7 +288,7 @@ def _handle(user, msg):
     if method == "ping":
         return _result(rid, {})
     if method == "tools/list":
-        return _result(rid, {"tools": _tool_list()})
+        return _result(rid, {"tools": _tool_list(user)})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
         try:

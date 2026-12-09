@@ -88,6 +88,7 @@ class User:
     display_name: str
     prefs: dict = field(default_factory=dict)
     via: str = "cookie"
+    can_send: bool = True     # False for an API token that wasn't created to send
 
 
 def _session_user_id(token, kind):
@@ -114,14 +115,17 @@ def bearer_user(request: Request):
     if not auth.lower().startswith("bearer "):
         return None
     token = auth[7:].strip()
-    row = db.one("SELECT id, user_id, last_used FROM api_tokens WHERE token_hash=?", (token_hash(token),))
+    row = db.one("SELECT id, user_id, last_used, can_send FROM api_tokens WHERE token_hash=?", (token_hash(token),))
     if not row:
         return None
     # "Last used" is shown to the minute: an agent making many calls needn't write each time.
     now = int(time.time())
     if not row["last_used"] or now - row["last_used"] >= LAST_USED_EVERY:
         db.run("UPDATE api_tokens SET last_used=? WHERE id=?", (now, row["id"]))
-    return _load_user(row["user_id"], "token")
+    user = _load_user(row["user_id"], "token")
+    if user:
+        user.can_send = bool(row["can_send"])
+    return user
 
 
 def current_user(request: Request) -> User:

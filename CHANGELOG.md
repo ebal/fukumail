@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings → About lists where you're signed in, with a "Sign out everywhere else" button.
+- An "Allow sending mail" choice when you create an API token. Tokens that can send are marked "can send".
+
+### Changed
+
+- Changing your mail password in Settings signs you out on every other device. So does signing in with a different password than the one FukuMail has stored. API tokens keep working.
+
+### Security
+
+- API tokens can't send mail unless they were created to. Before, `mcp.allow_send: false` only stopped the MCP tool: a token could still send through `/api/send`, Send later, Undo send, forwarding filters or the vacation reply. **Existing tokens can no longer send**; create a new one with "Allow sending mail" if a script needs to.
+- The data folder and its backups are now readable only by FukuMail's own user (0700), and the database files too (0600). Older installs left them readable by every user on the host. This is fixed on the next start.
+
 ## [0.19.4] - 2026-12-09
 
 ### Added

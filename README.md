@@ -50,7 +50,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Phishing warnings**: a warning above messages from look-alike domains (paypa1.com, letters from other alphabets), with a fake address in the sender's name, with replies going to a free mail address, or with links that say one site and open another.
 - **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
 - **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. FukuMail signs in once to check a server before saving it.
-- **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you allow sending.
+- **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you create their token with "Allow sending mail".
 - **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
 - **Responsive** for phones and tablets, and installable as an app over HTTPS. On a phone: a toolbar that fits the screen with a **More** menu, a round button to write, swipe right to go back, swipe a message to archive or delete it, pull to refresh, settings as a list, and room for the notch and home bar.
 

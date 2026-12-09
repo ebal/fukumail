@@ -106,15 +106,17 @@ function render(app, tab, body) {
     const base = me.app.base_url || location.origin;
     html += `<h3>API &amp; agents</h3>
       <p class="muted">Let scripts and local AI agents read, search, tag and draft mail as you. Each token works like your password: keep it private, revoke it when done.</p>
+      <p class="hint">A token can't send mail unless you allow it when you create it. Without that it can't send, schedule, forward with filters or set a vacation reply, only write drafts for you to send.</p>
       ${me.app.api_enabled ? '' : '<div class="banner">The administrator turned API tokens off, so they don\'t work for scripts or agents right now.</div>'}
-      <div class="row" style="margin:1rem 0"><input class="input grow" id="tok-name" placeholder="Token name, e.g. Claude on my laptop"><button class="btn btn-primary" data-new-token>${icon('key')}Create token</button></div>
+      <div class="row" style="margin:1rem 0 .4rem"><input class="input grow" id="tok-name" placeholder="Token name, e.g. Claude on my laptop"><button class="btn btn-primary" data-new-token>${icon('key')}Create token</button></div>
+      <label class="check-line" style="margin-bottom:1rem"><input type="checkbox" id="tok-send"> Allow sending mail</label>
       <div id="tok-new"></div>
       <div class="list-rows" id="tok-list"><div class="faint">Loading…</div></div>
       <h4>Connect an AI agent (MCP)</h4>
       ${me.app.mcp_enabled && me.app.api_enabled ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
       <div class="code">claude mcp add --transport http ${esc(me.app.name.toLowerCase().replace(/\W+/g, '-'))} ${esc(base)}/mcp \\
   --header "Authorization: Bearer YOUR_TOKEN"</div>
-      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft; sending is off unless your administrator allows it.</p>` : `<p class="muted">${me.app.mcp_enabled ? 'Agents sign in with an API token, and those are turned off.' : 'MCP is turned off by the administrator.'}</p>`}
+      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft. They can send only with a token that allows it, and only if your administrator lets agents send.</p>` : `<p class="muted">${me.app.mcp_enabled ? 'Agents sign in with an API token, and those are turned off.' : 'MCP is turned off by the administrator.'}</p>`}
       <h4>REST API</h4>
       <div class="code">curl -H "Authorization: Bearer YOUR_TOKEN" ${esc(base)}/api/messages?folder=INBOX&amp;limit=5</div>
       <p class="hint" style="margin-top:.6rem">Every endpoint is described at <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a>.</p>`;
@@ -124,7 +126,10 @@ function render(app, tab, body) {
       <p class="muted">A calm, self-hosted webmail. Signed in as ${esc(me.user.email)}.</p>
       <div class="list-rows">${(me.plugins || []).map((pl) => `<div>${icon('box')}<span class="grow">${esc(pl.name)}</span><span class="pill ok">on</span></div>`).join('') || '<div class="faint">No plugins enabled</div>'}</div>
       <p class="hint" style="margin-top:.8rem">Plugins are switched on and configured by your administrator.</p>
-      <div class="row" style="margin-top:1.6rem"><button class="btn" data-logout>${icon('logout')}Sign out</button></div>`;
+      <h4>Where you're signed in</h4>
+      <div class="list-rows" id="sess-list"><div class="faint">Loading…</div></div>
+      <div class="row" style="margin-top:1.6rem"><button class="btn" data-logout>${icon('logout')}Sign out</button>
+        <button class="btn btn-danger" data-sign-out-others hidden>Sign out everywhere else</button></div>`;
   } else {
     const custom = app.settingsTabs.find((t) => t.id === tab);
     body.innerHTML = html;
@@ -134,6 +139,7 @@ function render(app, tab, body) {
   body.innerHTML = html;
   if (tab === 'appearance') paintPreviews(body);
   if (tab === 'api') loadTokens(body);
+  if (tab === 'about') loadSessions(body);
   if (tab === 'accounts') loadAccounts(app, body);
 }
 
@@ -297,7 +303,7 @@ async function accountsSubmit(app, body, e) {
     let res;
     if (form.dataset.pwForm) {
       res = await api(`/api/accounts/${form.dataset.pwForm}/password`, { method: 'PUT', body: { password: f.password } });
-      toast('Mail password saved');
+      toast(res.sessions_ended ? 'Mail password saved. Your other devices were signed out.' : 'Mail password saved');
     } else {
       const [accId, sid] = form.dataset.smtpForm.split(':');
       const data = { ...f, auth: sid === '0' ? true : !!f.auth, same_password: !!f.same_password, default: !!f.default, port: Number(f.port) || 0 };
@@ -434,11 +440,31 @@ function saveSignatures(app, body, mutate) {
   return next;
 }
 
+// "Firefox on Linux" from a User-Agent, good enough to tell your devices apart.
+function deviceName(ua) {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari' : '';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return browser && os ? `${browser} on ${os}` : browser || os || 'Unknown device';
+}
+
+async function loadSessions(body) {
+  const host = $('#sess-list', body);
+  try {
+    const { sessions } = await api('/api/me/sessions');
+    host.innerHTML = sessions.map((s) => `<div>${icon(/iOS|Android/.test(deviceName(s.user_agent)) ? 'smartphone' : 'monitor')}
+      <span class="grow" title="${esc(s.user_agent)}">${esc(deviceName(s.user_agent))}${s.current ? ' <span class="pill ok">this device</span>' : ''}</span>
+      <span class="hint">since ${esc(shortDate(s.created_at))}</span></div>`).join('') || '<div class="faint">Only here</div>';
+    $('[data-sign-out-others]', body).hidden = !sessions.some((s) => !s.current);
+  } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
+}
+
 async function loadTokens(body) {
   const host = $('#tok-list', body);
   try {
     const { tokens } = await api('/api/tokens');
-    host.innerHTML = tokens.length ? tokens.map((t) => `<div>${icon('key')}<span class="grow">${esc(t.name)} <span class="faint">${esc(t.prefix)}…</span></span>
+    host.innerHTML = tokens.length ? tokens.map((t) => `<div>${icon('key')}<span class="grow">${esc(t.name)} <span class="faint">${esc(t.prefix)}…</span>${t.can_send ? ' <span class="pill">can send</span>' : ''}</span>
       <span class="hint">${t.last_used ? 'used ' + shortDate(t.last_used) : 'never used'}</span>
       <button class="btn btn-sm btn-danger" data-revoke="${t.id}">Revoke</button></div>`).join('') : '<div class="faint">No tokens yet</div>';
   } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
@@ -538,7 +564,10 @@ export function openSettings(app, tab) {
     if (e.target.closest('[data-new-token]')) {
       try {
         const name = $('#tok-name', dlg).value || 'API token';
-        const { token } = await api('/api/tokens', { method: 'POST', body: { name } });
+        const canSend = $('#tok-send', dlg).checked;
+        if (canSend && !confirm('This token will be able to send mail as you. Create it?')) return;
+        const { token } = await api('/api/tokens', { method: 'POST', body: { name, can_send: canSend } });
+        $('#tok-send', dlg).checked = false;
         $('#tok-new', dlg).innerHTML = `<div class="token-new"><strong>Copy this token now</strong>, it won't be shown again:<div class="code" style="margin-top:.5rem">${esc(token)}</div></div>`;
         navigator.clipboard?.writeText(token).then(() => toast('Token copied')).catch(() => {});
         loadTokens(body);
@@ -554,6 +583,15 @@ export function openSettings(app, tab) {
     if (e.target.closest('[data-clear-cache]')) {
       if ('caches' in window) for (const k of await caches.keys()) if (k.includes('api')) await caches.delete(k);
       toast('Saved messages cleared from this device');
+      return;
+    }
+    if (e.target.closest('[data-sign-out-others]')) {
+      if (!confirm('Sign out on every other device? You stay signed in here.')) return;
+      try {
+        const { ended } = await api('/api/me/sessions/sign-out-others', { method: 'POST' });
+        toast(ended === 1 ? 'Signed out on 1 other device' : `Signed out on ${ended} other devices`);
+        loadSessions(body);
+      } catch (err) { toast(err.message, { error: true }); }
       return;
     }
     if (e.target.closest('[data-logout]')) {
