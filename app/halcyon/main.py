@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, admin, api, db, mcp, themes
 from .config import config
+from .errors import BadInput
 from .mail import sync
 from .plugins import ASSET_TYPES, asset_version, plugins
 from .security import SESSION_COOKIE, _session_user_id, app_secret
@@ -33,6 +34,12 @@ if config.file_error:
 
 app = FastAPI(title="FukuMail API", version=__version__, docs_url=None, redoc_url=None,
               openapi_url="/api/openapi.json")
+
+@app.exception_handler(BadInput)
+async def bad_input(request: Request, exc: BadInput):
+    """A request FukuMail refuses before it reaches a mail server: 400 with the reason."""
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
 
 APP_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
            "script-src 'self'; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; "

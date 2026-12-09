@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from . import __version__, service
 from .config import config
+from .errors import BadInput
 from .mail import accounts
 from .plugins import plugins
 from .security import bearer_user
@@ -301,6 +302,8 @@ def _handle(user, msg):
             return _result(rid, {"content": [{"type": "text", "text": f"Missing argument: {exc}"}], "isError": True})
         except HTTPException as exc:
             return _result(rid, {"content": [{"type": "text", "text": str(exc.detail)}], "isError": True})
+        except BadInput as exc:
+            return _result(rid, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
         except Exception as exc:
             log.exception("MCP tool %s failed", name)
             return _result(rid, {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}],

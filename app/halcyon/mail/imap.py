@@ -10,6 +10,7 @@ import time
 from email.utils import parsedate_to_datetime
 
 from .. import net
+from ..errors import BadInput
 from . import cache, query
 from .parse import summary_from_headers
 
@@ -17,6 +18,7 @@ log = logging.getLogger("halcyon.imap")
 
 HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID CONTENT-TYPE IN-REPLY-TO REFERENCES"
 NET_ERRORS = (imaplib.IMAP4.abort, OSError, ssl.SSLError, socket.timeout, EOFError)
+_UNSAFE = re.compile(r"[\x00\r\n]")
 
 ROLE_NAMES = {
     "drafts": {"drafts", "draft", "entwürfe", "brouillons", "borradores", "πρόχειρα"},
@@ -77,7 +79,16 @@ def utf7_encode(s: str) -> str:
     return "".join(out)
 
 
+def safe(value: str, what="folder name") -> str:
+    """Refuses NUL, CR and LF: IMAP can't carry them in a quoted string, and imaplib would
+    raise a bare ValueError (a 500) instead of a message people can act on."""
+    if _UNSAFE.search(value):
+        raise BadInput(f"That {what} contains a line break or another character mail servers can't take")
+    return value
+
+
 def quote(name: str) -> str:
+    safe(name)
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -524,6 +535,8 @@ class ImapBackend:
     def _search(self, conn, criteria):
         """UID SEARCH; non-ASCII terms are sent as UTF-8 (Dovecot and most servers accept
         that with CHARSET UTF-8). Returns None if the server rejects the search."""
+        for c in criteria:
+            safe(c, "search")
         ascii_only = all(c.isascii() for c in criteria)
         saved = conn._encoding
         try:

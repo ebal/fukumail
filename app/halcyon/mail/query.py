@@ -23,6 +23,14 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from ..errors import BadInput
+
+# A search is typed by a person or written by an agent: these are far past either, and
+# keep a hostile query from exhausting Python's recursion limit or SQLite's variables.
+MAX_QUERY_CHARS = 2000
+MAX_TERMS = 200
+MAX_DEPTH = 30
+
 KEYS = {"from", "to", "cc", "bcc", "subject", "body", "text", "is", "has", "before", "after", "on",
         "older_than", "newer_than", "larger", "smaller", "tag", "label", "in"}
 SERVER_KEYS = {"from", "to", "cc", "bcc", "subject", "body", "text", "word", "is", "has", "before",
@@ -70,9 +78,15 @@ def _tokens(query):
 
 
 def parse(query: str):
-    """Parse a query into a tree (None when empty). Never raises: anything odd is a word."""
+    """Parse a query into a tree (None when empty). Anything odd is a word; only a query
+    past the size limits raises BadInput."""
+    if len(query or "") > MAX_QUERY_CHARS:
+        raise BadInput(f"That search is too long (at most {MAX_QUERY_CHARS} characters)")
     toks = _tokens(query)
+    if sum(t not in ("(", ")", "OR", "AND", "NOT", "-") for t in toks) > MAX_TERMS:
+        raise BadInput(f"That search has too many terms (at most {MAX_TERMS})")
     pos = 0
+    depth = 0
 
     def peek():
         return toks[pos] if pos < len(toks) else None
@@ -102,17 +116,28 @@ def parse(query: str):
             return None
         return items[0] if len(items) == 1 else Node("and", items)
 
+    def deeper():
+        nonlocal depth
+        depth += 1
+        if depth > MAX_DEPTH:
+            raise BadInput(f"That search is nested too deeply (at most {MAX_DEPTH} levels)")
+
     def parse_unary():
+        nonlocal depth
         tok = peek()
         if tok in (None, ")", "OR"):
             return None
         if tok in ("NOT", "-"):
             take()
+            deeper()
             inner = parse_unary()
+            depth -= 1
             return Node("not", [inner]) if inner is not None else None
         if tok == "(":
             take()
+            deeper()
             inner = parse_or()
+            depth -= 1
             if peek() == ")":
                 take()
             return inner

@@ -34,8 +34,21 @@ the code.
   - Outbound HTTP from the server must refuse private addresses
     (see `list-unsubscribe/_public`).
   - Secrets come from `.env`, never from `config.yaml` or the code.
+  - Anything that makes mail go out (sending, scheduling, forwarding filters, auto-replies)
+    calls `service.check_may_send(user)`: API tokens may send only when created to.
+  - Refuse bad input with a clear message: `HTTPException(400, ...)` in the service, or
+    `errors.BadInput` in the mail code (answered as 400). A 500 is always a bug.
+  - Outgoing connections to servers people typed go to the address that was checked
+    (`net.resolve`, `server_pin`): never resolve a name twice and trust the second answer.
 - **Copy and UI**: short, plain, friendly sentences. Use sentence case for labels.
   Destructive actions use the `danger` style and ask for confirmation, or offer Undo.
+  Every screen must work on a phone (390×844, an iPhone 14) as well as on a desktop.
+- **Small and fast.** FukuMail is one container with SQLite. A feature that needs another
+  service (a language model, a search engine) treats it as an optional Docker Compose
+  profile, off by default, and works or hides itself without it. Measure before adding one.
+- **Keep the repository public-ready.** Plans, drafts, notes and screenshots made while
+  working stay outside the repository (or in an ignored folder); only code, tests and docs
+  that ship are committed.
 
 ## Checks before you finish
 

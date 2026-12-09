@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A folder name or search with a line break now gets a clear message instead of a server error.
+- Very long or deeply nested searches now get a clear message (at most 2,000 characters, 200 terms and 30 levels) instead of a server error.
+
+### Security
+
+- The rule against signing in to a public sending server without encryption now checks the exact address FukuMail connects to, so a name that answers differently the second time can't get around it.
+- Sending servers saved before 0.19.3 are now checked each time they are used. One that would send your password unencrypted over the internet is refused, with a message saying how to fix it.
+
 ## [0.20.0] - 2026-12-09
 
 ### Added

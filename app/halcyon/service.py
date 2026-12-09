@@ -865,7 +865,9 @@ def set_own_smtp(user, account_id, body):
 
 def _public_host(host, port):
     """True when every address of host is public. A relay on the local network may take a
-    password without TLS (if the administrator allows private servers); the internet may not."""
+    password without TLS (if the administrator allows private servers); the internet may not.
+    This is only the early, friendly answer for the form: smtp.refuse_plaintext_password
+    decides on the exact address each connection uses."""
     try:
         net.resolve(host, port, allow_private=False)
     except net.BlockedAddress:

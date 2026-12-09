@@ -106,3 +106,25 @@ def test_sql_matches(text, expected):
     sql, params = q.sql_where(q.parse(text))
     got = {r[0] for r in db.execute(f"SELECT subject FROM messages m WHERE {sql}", params)}
     assert got == expected
+
+
+@pytest.mark.parametrize("text, why", [
+    ("(" * 100 + "a" + ")" * 100, "nested too deeply"),
+    ("NOT " * 100 + "a", "nested too deeply"),
+    ("|".join(f"w{i}" for i in range(q.MAX_TERMS + 1)), "too many terms"),
+    ("x" * (q.MAX_QUERY_CHARS + 1), "too long"),
+])
+def test_oversized_searches_are_refused_clearly(text, why):
+    """Before: RecursionError, or SQLite's variable limit; both became a 500."""
+    with pytest.raises(q.BadInput, match=why):
+        q.parse(text)
+
+
+def test_largest_allowed_search_still_compiles():
+    deep = "(" * (q.MAX_DEPTH - 1) + "a" + ")" * (q.MAX_DEPTH - 1)
+    wide = "|".join(f"w{i}" for i in range(q.MAX_TERMS))
+    for text in (deep, wide):
+        tree = q.parse(text)
+        assert q.imap_criteria(tree)
+        where, params = q.sql_where(tree)
+        assert len(params) < 32766          # SQLite's default limit on query variables

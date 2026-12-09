@@ -196,6 +196,34 @@ def test_no_unencrypted_sign_in_over_the_internet(env, monkeypatch):
     assert env.relay.logins == []
 
 
+def _public_dns(monkeypatch, ip="93.184.216.34"):
+    monkeypatch.setattr(smtp.socket, "getaddrinfo", lambda host, port, **kw: [(2, 1, 6, "", (ip, port))])
+
+
+def test_a_name_that_changes_its_answer_cant_get_the_password(env, monkeypatch):
+    """The form's early check sees a private address, the connection a public one (a DNS
+    server someone controls). The decision is made on the address actually used."""
+    from halcyon import net
+
+    def private(host, port, allow_private=False):
+        raise net.BlockedAddress(f"{host} is on a private network")
+    monkeypatch.setattr(net, "resolve", private)
+    _public_dns(monkeypatch)
+    with pytest.raises(HTTPException) as e:
+        env.svc.add_smtp(env.user, env.acc_id, relay_body(env, host="rebind.example.net"))
+    assert "unencrypted" in e.value.detail and env.relay.logins == []
+
+
+def test_servers_saved_before_the_rule_are_refused_when_sending(env, monkeypatch):
+    """Saved while the name pointed at the LAN (or before 0.19.3); now it is public."""
+    env.svc.add_smtp(env.user, env.acc_id, relay_body(env))
+    sid = db.one("SELECT id FROM smtp_servers")["id"]
+    _public_dns(monkeypatch)
+    with pytest.raises(MailError, match="unencrypted"):
+        smtp._connect(acc(env), sid)
+    assert env.relay.logins == [("relay-user", "relaypw")]          # only the check at save time
+
+
 def test_private_addresses_refused_unless_allowed(env, monkeypatch):
     env.settings["mail"]["user_smtp"]["allow_private"] = False
     monkeypatch.setattr(config, "data", deep_merge(DEFAULTS, env.settings))

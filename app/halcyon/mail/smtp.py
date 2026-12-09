@@ -39,6 +39,16 @@ def public_address(host, port, allow_private=False):
     return infos[0][4][0]
 
 
+def refuse_plaintext_password(server, pin):
+    """A sending server someone added must not get the password unencrypted over the
+    internet. Judged on `pin`, the address FukuMail is about to connect to, so a name that
+    resolves differently the second time can't slip past. Also covers servers saved before
+    this rule existed: they are checked each time they are used."""
+    if server.get("auth", True) and server.get("security") == "none" and pin and not blocked(pin):
+        raise MailError(f"{server.get('host')} would get your password unencrypted over the internet. "
+                        "Edit this sending server in Settings → Accounts and choose SSL/TLS or STARTTLS.")
+
+
 def _open(server, verify=True, timeout=30, pin=None):
     host, port, sec = server.get("host"), int(server.get("port") or 587), server.get("security", "starttls")
     if not host:
@@ -69,6 +79,8 @@ def _connect(account, server_id=None):
     server, username, password, extra = outgoing(account, server_id)
     port = int(server.get("port") or 587)
     pin = public_address(server["host"], port, bool(config.get("mail.user_smtp.allow_private"))) if extra else server_pin(server, port)
+    if extra:
+        refuse_plaintext_password(server, pin)
     conn = _open(server, account.tls_verify, pin=pin)
     try:
         if server.get("auth", True):
@@ -99,6 +111,8 @@ def check(server, username, password, verify=True, allow_private=False, extra=Tr
     """Connects and signs in, without sending: is this server, username and password right?"""
     port = int(server.get("port") or 587)
     pin = public_address(server["host"], port, allow_private) if extra else server_pin(server, port)
+    if extra:
+        refuse_plaintext_password(server, pin)
     conn = _open(server, verify, timeout=15, pin=pin)
     try:
         if server.get("auth", True):
