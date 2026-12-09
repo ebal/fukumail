@@ -41,6 +41,7 @@ $('#form').onsubmit = async (e) => {
   btn.innerHTML = '<span class="spinner"></span>';
   msg('');
   const body = { email: $('#email').value, password: $('#password').value };
+  if (!$('#code-field').hidden) body.code = $('#code').value.trim();
   // Ticked (the usual case) leaves the stored choice alone: a sending password set
   // earlier in Settings stays.
   if (!$('#same-pw').checked && $('#smtp-password').value) body.smtp_password = $('#smtp-password').value;
@@ -54,9 +55,14 @@ $('#form').onsubmit = async (e) => {
     await api('/api/login', { method: 'POST', body });
     location.href = '/';
   } catch (err) {
-    msg(esc(err.message));
+    msg(esc(err.message), err.status === 428 && !body.code ? 'notice' : 'error');
     btn.disabled = false;
     btn.textContent = 'Sign in';
-    $('#password').select();
+    // 428: the password was right; two-step sign-in asks for a code.
+    if (err.status === 428) {
+      $('#code-field').hidden = false;
+      $('#code').required = true;
+      $('#code').select();
+    } else $('#password').select();
   }
 };

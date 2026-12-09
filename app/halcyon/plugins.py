@@ -233,6 +233,24 @@ class PluginManager:
         return results
 
 
+    def login_check(self, user_id, code):
+        """A second sign-in step from plugins (the totp plugin): '' when the sign-in may go
+        ahead, else the message to show (a code is needed, or that one was wrong). Unlike
+        call(), a hook that fails stops the sign-in: a broken check must not let anyone in."""
+        for pid, fn in self.hooks.get("login_check", []):
+            if not self.is_enabled(pid):
+                continue
+            try:
+                msg = fn(user_id, code)
+            except HTTPException:
+                raise
+            except Exception:
+                log.exception("Plugin %s hook login_check failed; refusing the sign-in", pid)
+                raise HTTPException(503, "Two-step sign-in isn't working right now. Ask your administrator.") from None
+            if msg:
+                return str(msg)
+        return ""
+
     def pipe(self, name, value, *args, **kwargs):
         """Pass a value through every enabled plugin's hook in turn; a hook returns the
         new value (or None to leave it unchanged)."""

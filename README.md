@@ -102,7 +102,7 @@ To run a second copy on the same machine, for example to try a new version, firs
 
 ### First-time setup (5 minutes)
 
-1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`.
+1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`).
 2. **Mail servers**: check the IMAP/POP3 and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
 4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.
@@ -196,7 +196,7 @@ Interactive reference: `http://<host>:8780/api/docs`.
 
 | Where | What |
 | --- | --- |
-| `.env` | Secrets and Docker settings: `APP_SECRET`, `ADMIN_PASSWORD`, `BIND_ADDR`, `PORT`, `PUID`, `PGID`, `LOG_LEVEL` |
+| `.env` | Secrets and Docker settings: `APP_SECRET`, `ADMIN_PASSWORD`, `ADMIN_TOTP_SECRET`, `BIND_ADDR`, `PORT`, `PUID`, `PGID`, `LOG_LEVEL` |
 | `config.yaml` | Everything else, commented. Mounted read-only. |
 | Admin interface | Changes are stored as overrides in SQLite on top of `config.yaml`, which is never rewritten. **Configuration file → Clear all overrides** goes back to the file. |
 
@@ -246,6 +246,7 @@ Built-in plugins:
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
+| `totp` | Two-step sign-in: a code from an authenticator app after the password, with recovery codes. Each person turns it on in Settings. Off by default |
 
 Every plugin can be switched off in Admin → Plugins, and most have settings there.
 

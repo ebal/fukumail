@@ -45,6 +45,8 @@ class LoginBody(BaseModel):
     smtp: Optional[Server] = None
     # Set when sending (SMTP) uses a different password; left out, the stored choice stays.
     smtp_password: Optional[str] = None
+    # The second step (an authenticator code or a recovery code), when a plugin asks for one.
+    code: str = ""
 
 
 @router.post("/login")
@@ -85,10 +87,17 @@ def login(body: LoginBody, request: Request, response: Response):
             except MailError as exc:
                 login_limiter.fail(ip)
                 raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
+    existing = db.one("SELECT id FROM users WHERE email=?", (email,))
+    if existing:
+        # 428: the password is right, and a second step is needed (or that code was wrong).
+        need = plugins.login_check(existing["id"], body.code)
+        if need:
+            if body.code:
+                login_limiter.fail(ip)
+            raise HTTPException(428, need)
     login_limiter.ok(ip)
 
     now = int(time.time())
-    existing = db.one("SELECT id FROM users WHERE email=?", (email,))
     # A different password than the one stored: the old one may have leaked, so whoever
     # signed in with it is signed out.
     if existing and service.mail_password_changed(existing["id"], email, body.password):

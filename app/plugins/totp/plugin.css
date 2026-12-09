@@ -1,0 +1,23 @@
+/* Two-step sign-in settings. Theme tokens only. */
+.tp { display: grid; gap: .9rem; max-width: 36rem; }
+.tp-on { display: flex; gap: .6rem; align-items: flex-start; margin: 0; padding: .7rem .8rem; border-radius: var(--radius-s, 8px); background: var(--success-soft); color: var(--text); }
+.tp-on .i { color: var(--success); flex: none; margin-top: .1rem; }
+.tp .hint { display: flex; gap: .4rem; align-items: flex-start; }
+.tp .hint .i { width: .9rem; height: .9rem; flex: none; margin-top: .15rem; }
+.tp > .btn { justify-self: start; }
+.tp-form { display: flex; align-items: flex-end; gap: .5rem; flex-wrap: wrap; }
+.tp-form .btn { height: 2.6rem; }
+.tp-field .input { height: 2.6rem; box-sizing: border-box; }
+.tp-field { display: grid; gap: .3rem; font-size: .82rem; font-weight: 500; color: var(--text-2); }
+.tp-field .input { width: 12rem; font-size: .95rem; letter-spacing: .08em; }
+.tp-steps { display: grid; gap: 1rem; padding-left: 1.2rem; margin: 0; }
+.tp-steps li { display: grid; gap: .5rem; justify-items: start; min-width: 0; }
+.tp-secret { justify-self: stretch; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; font-size: 1.05rem; letter-spacing: .08em; user-select: all; }
+.tp-codes { display: grid; gap: .6rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius, 12px); background: var(--surface-2); }
+.tp-codes p { margin: 0; }
+.tp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem 1.2rem; margin: 0; padding-left: 1.4rem; }
+.tp-list code { font-size: .95rem; letter-spacing: .06em; }
+@media (max-width: 760px) {
+  .tp-field, .tp-field .input { width: 100%; }
+  .tp-form .btn { width: 100%; justify-content: center; }
+}

@@ -1,0 +1,11 @@
+id: totp
+name: Two-step sign-in
+description: >-
+  People can add a second step to signing in: a 6-digit code from an authenticator app
+  (Aegis, 2FAS, Google Authenticator, 1Password…), with recovery codes for a lost phone.
+  Each person turns it on in Settings → Two-step sign-in. Turning this plugin off turns
+  the second step off for everyone. The admin sign-in has its own: ADMIN_TOTP_SECRET in .env.
+version: 0.1.0
+author: FukuMail
+category: security
+enabled_by_default: false

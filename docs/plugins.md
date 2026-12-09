@@ -85,6 +85,7 @@ def register(api):
 | `fulltext_missing` | `ctx, account_id, folder, limit` | UIDs of that folder your index hasn't read yet (at most `limit`), or `None` if you can't tell. With an answer, word searches in a fully cached folder run locally and ask the mail server only about these |
 | `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you've had mail from |
 | `new_mail` | `account, folder, count` | Nothing. Called after a sync fetched `count` new messages into a folder (from the IDLE watcher, background sync or a page). `account` has `id` and `user_id`; the new rows are already in the `messages` table. Runs in the sync thread: start a thread for slow work (`push` does) |
+| `login_check` | `user_id, code` | A second sign-in step, after the password was right: `None` lets the person in, a string is the message to show (the browser then asks for a code and sends it as `code`). Unlike every other hook, one that raises stops the sign-in. Used by `totp` |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks

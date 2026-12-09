@@ -1,5 +1,6 @@
 """Secrets, sessions, API tokens and the small login rate limiter."""
 import base64
+import binascii
 import hashlib
 import hmac
 import os
@@ -162,6 +163,63 @@ def check_admin_password(password: str) -> bool:
     if not expected:
         return False
     return hmac.compare_digest(password.encode(), expected.encode())
+
+
+# --- one-time codes (TOTP, RFC 6238) -----------------------------------------------
+# The six-digit codes of authenticator apps: HMAC-SHA1 over 30-second steps. Used for the
+# admin sign-in (ADMIN_TOTP_SECRET in .env) and by the totp plugin for people.
+
+TOTP_STEP = 30
+
+
+def totp_secret() -> str:
+    """A new random secret, in the base32 form authenticator apps take."""
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def totp_code(secret: str, step: int) -> str:
+    key = base64.b32decode(secret.strip().replace(" ", "").upper() + "=" * (-len(secret.strip().replace(" ", "")) % 8))
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    return f"{(int.from_bytes(mac[off:off + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def totp_match(secret: str, code: str, after_step: int = -1, now: float = None):
+    """The step a code belongs to (this one, or one either side for a slow clock), or None.
+    Steps up to `after_step` were used already: a code works once."""
+    code = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if len(code) != 6:
+        return None
+    current = int((now or time.time()) // TOTP_STEP)
+    for step in (current - 1, current, current + 1):
+        if step > after_step and hmac.compare_digest(totp_code(secret, step), code):
+            return step
+    return None
+
+
+def totp_uri(secret: str, account: str, issuer: str = "FukuMail") -> str:
+    from urllib.parse import quote
+    return (f"otpauth://totp/{quote(issuer)}:{quote(account)}?secret={secret}&issuer={quote(issuer)}"
+            f"&algorithm=SHA1&digits=6&period={TOTP_STEP}")
+
+
+_admin_step = {"last": -1}
+
+
+def check_admin_code(code: str):
+    """None when the admin sign-in has no second step (no ADMIN_TOTP_SECRET); else True or
+    False for the code. A code works once."""
+    secret = os.environ.get("ADMIN_TOTP_SECRET", "").strip()
+    if not secret:
+        return None
+    try:
+        step = totp_match(secret, code, _admin_step["last"])
+    except (ValueError, binascii.Error):
+        raise HTTPException(503, "ADMIN_TOTP_SECRET in .env isn't a valid secret (base32, like the one an app shows)") from None
+    if step is None:
+        return False
+    _admin_step["last"] = step
+    return True
 
 
 # --- rate limiting --------------------------------------------------------------

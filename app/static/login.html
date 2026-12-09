@@ -45,6 +45,8 @@
     <form id="form" autocomplete="on">
       <div class="field"><label for="email">Email</label><input class="input" id="email" name="username" autocomplete="username" required autofocus></div>
       <div class="field"><label for="password">Password</label><input class="input" id="password" type="password" name="password" autocomplete="current-password" required></div>
+      <div class="field" id="code-field" hidden><label for="code">Code</label><input class="input" id="code" autocomplete="one-time-code" spellcheck="false" maxlength="20">
+        <div class="hint">The 6-digit code from your authenticator app, or one of your recovery codes.</div></div>
       <label class="same-pw"><input type="checkbox" id="same-pw" checked> Use this password for sending mail too</label>
       <div class="field" id="smtp-pw-field" hidden><label for="smtp-password">Sending (SMTP) password</label><input class="input" id="smtp-password" type="password" autocomplete="off">
         <div class="hint">If your provider gave you a separate password for sending. You can change it later in Settings → Accounts.</div></div>

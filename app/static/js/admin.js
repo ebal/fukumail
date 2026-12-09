@@ -414,16 +414,19 @@ function loginScreen() {
       <div id="err"></div>
       <div class="field"><label for="pw">Admin password</label><input class="input" id="pw" type="password" autocomplete="current-password" autofocus required></div>
       <p class="hint" style="margin-top:-.4rem">It's the ADMIN_PASSWORD in your .env file.</p>
+      <div class="field" id="code-field" hidden><label for="code">Code</label><input class="input" id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="8"></div>
       <button class="btn btn-primary btn-block" style="height:2.8rem">Sign in</button>
     </form></div>`;
   $('#admin-login').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api('/api/admin/login', { method: 'POST', body: { password: $('#pw').value } });
+      await api('/api/admin/login', { method: 'POST', body: { password: $('#pw').value, code: $('#code').value.trim() } });
       await loadConfig();
       shell();
     } catch (err) {
       $('#err').innerHTML = `<div class="banner" style="background:var(--danger-soft);color:var(--danger)">${esc(err.message)}</div>`;
+      // 428: the password was right; ADMIN_TOTP_SECRET asks for a code from the app too.
+      if (err.status === 428) { $('#code-field').hidden = false; $('#code').required = true; $('#code').select(); }
     }
   };
 }
