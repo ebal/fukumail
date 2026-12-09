@@ -1,6 +1,7 @@
 """FukuMail application entry point (uvicorn halcyon.main:app)."""
 import functools
 import hashlib
+import html as htmllib
 import logging
 import os
 import re
@@ -141,7 +142,9 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _page(name):
     with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
         html = fh.read()
-    html = html.replace("__VERSION__", BUILD).replace("__APP_NAME__", config.get("app.name", "FukuMail"))
+    # The name is set by the administrator: escaped, as it also goes into attributes.
+    name = htmllib.escape(str(config.get("app.name", "FukuMail")))
+    html = html.replace("__VERSION__", BUILD).replace("__APP_NAME__", name)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 

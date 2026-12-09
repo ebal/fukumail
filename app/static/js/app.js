@@ -1698,6 +1698,13 @@ function bind() {
   $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
   el.emptyBtn.onclick = emptyFolder;
+  // The name at the top is a link to the Inbox. The app reads the address only when it
+  // starts, so a plain click opens the folder here; other clicks (new tab) are left alone.
+  $('#brand-link').onclick = (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openFirstFolder(new URL(e.currentTarget.href).hash);
+  };
   $('#drawer-btn').onclick = () => toggleDrawer();
   $('#view-drawer-btn').onclick = () => toggleDrawer();
   $('#rail-btn').onclick = () => toggleRail();
@@ -2010,6 +2017,7 @@ function useMe(me) {
   localStorage.setItem('halcyon.themes', JSON.stringify(me.themes || []));
   localStorage.setItem('halcyon.defaultTheme', me.app.default_theme || 'auto');
   $('#brand-name').textContent = me.app.name;
+  $('#brand-link').setAttribute('aria-label', `${me.app.name}: Inbox`);
   $('#who').textContent = me.user.email;
   applyPrefs();
   return loadPluginAssets();
@@ -2052,8 +2060,8 @@ async function boot() {
 }
 
 // The folder in the address (#folder@account), or the Inbox.
-function openFirstFolder() {
-  const hash = decodeURIComponent(location.hash.slice(1));
+function openFirstFolder(address = location.hash) {
+  const hash = decodeURIComponent(address.slice(1));
   const [hf, ha] = hash.split('@');
   const f = allFolders().find((x) => x.id === hf && (!ha || String(x.account) === ha)) || allFolders().find((x) => x.role === 'inbox');
   if (f) goFolder({ account: f.account, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role });

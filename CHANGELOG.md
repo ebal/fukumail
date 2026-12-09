@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 福 before the name at the top of the sidebar. The name is now a link to the Inbox: a click opens it, and a middle-click or Ctrl+click opens it in a new tab.
+
+### Fixed
+
+- An app name with quotes in it no longer breaks the page's markup.
+
 ## [0.19.3] - 2026-12-09
 
 ### Changed
