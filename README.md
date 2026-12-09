@@ -109,10 +109,10 @@ Never set it to `*`: anyone could then fake their address and get past the rate 
 | Text size | The − and + buttons, or Settings → Appearance |
 | Rich / Text | The switch above each message (or `t`) |
 | Images | “Show once” or “Always…” on the banner above the message |
-| Every action | Right-click a message (Shift+right-click for the browser's own menu) |
+| Every action | Right-click a message, or long-press it on a phone (Shift+right-click for the browser's own menu) |
 | Quick actions | Hover over a row: Archive, Junk, Delete, Read, Flag (choose which in Settings → Folders & actions) |
 | Delete for good | Shift+Delete, or set Delete to “Delete for good” in Settings → Folders & actions |
-| Folders | **+** next to "Folders" makes one. Right-click a folder for New subfolder, Rename, Hide from sidebar or Delete (its mail goes to Trash) |
+| Folders | **+** next to "Folders" makes one. Right-click a folder (long-press on a phone) for New subfolder, Rename, Hide from sidebar or Delete (its mail goes to Trash) |
 | Collapse folders | The arrow next to a folder with subfolders folds them (a folded folder shows their unread count). Click a section title (Folders, Tags, Unified, Apps) to fold the whole section |
 | Hide folders | Right-click → Hide from sidebar, or untick folders in Settings → Folders & actions. "Hidden folders" at the end of the list shows them again |
 | Filters & vacation reply | Settings → Filters and Settings → Vacation reply, or the filter button above a message |
@@ -124,7 +124,7 @@ Never set it to `*`: anyone could then fake their address and get past the rate 
 | Sending password | At sign-in, untick "Use this password for sending mail too". Or later: Settings → Accounts → Edit next to "Your mail server" |
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
-| Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
+| Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click or long-press a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
 | Undo send | Press **Undo** on the "Sending in 10 s" note at the bottom: the message comes back to edit. Change the wait in Settings → **Undo send** (Off, 5, 10, 20 or 30 seconds) |
 | Send later | The clock next to **Send**: later today, tomorrow morning or afternoon, next week, or pick a time. **Later** under Apps lists them: send now, or Edit (back to Drafts) |
 | Snooze | The clock above a message: it moves to a **Snoozed** folder and comes back to where it was, unread, at that time |

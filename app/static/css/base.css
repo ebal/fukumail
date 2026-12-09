@@ -185,10 +185,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .toast button { background: transparent; border: 0; color: inherit; font-weight: 600; cursor: pointer; padding: .2rem .5rem; border-radius: 8px; opacity: .9; }
 .toast button:hover { background: rgba(255,255,255,.12); }
 .toast.leaving { animation: toast-out 200ms var(--ease) both; }
+/* A menu item's keyboard shortcut; touch screens have no keyboard to use it with */
+.menu .menu-key { margin-left: auto; font: inherit; color: var(--text-3); background: none; border: 0; padding: 0; }
+@media (hover: none) { .menu .menu-key { display: none; } }
+
 /* Fingers: an action in a toast (Undo) needs a 44-point target */
 @media (pointer: coarse) {
   .toast { padding-top: .35rem; padding-bottom: .35rem; }
   .toast button { min-height: 44px; min-width: 44px; padding: 0 .9rem; }
+  /* Buttons and fields a finger can hit: 44px tall (small buttons get an invisible edge instead) */
+  .btn:not(.btn-sm), .input { min-height: 44px; }
+  .btn:not(.btn-sm) { min-width: 44px; }
 }
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }

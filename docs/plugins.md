@@ -162,7 +162,8 @@ app.addNavSection({
 // A row with `members: [...]` stands for several messages; every action applies to all.
 app.addListTransform((items, { folder }) => items);
 
-// Items for a folder's right-click menu in the sidebar (see folder-colors). Called each
+// Items for a folder's right-click menu in the sidebar (see folder-colors; on a phone, a
+// long press opens it). Called each
 // time the menu opens with {account, folder, name, role, key}; return a list of menu items
 // (as for app.menu) or [].
 app.addFolderMenuItems((f, anchor) => (f.role ? [] : [{ label: 'Say hi', icon: 'zap', onClick: () => app.toast(`Hi from ${f.name}`) }]));
@@ -193,7 +194,7 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 ### Useful methods
 
 `app.api(path, {method, body, form})`, `app.toast(text, {action, onAction, error, timeout})` (returns `{el, close}`),
-`app.menu(anchor, items)`, `app.icon(name)`, `app.esc(text)`, `app.state`, `app.prefs`,
+`app.menu(anchor, items)` (an item is `{label, icon, hint, key, danger, onClick}`; `key` is a keyboard shortcut, hidden on touch screens), `app.icon(name)`, `app.esc(text)`, `app.state`, `app.prefs`,
 `app.setPref(key, value)`, `app.next()`, `app.prev()`, `app.reply('reply'|'all'|'forward')`,
 `app.compose({to, subject, text})`, `app.archive()`, `app.trash(items, {permanent})`,
 `app.junk()`, `app.notJunk()`, `app.toggleRead()`,

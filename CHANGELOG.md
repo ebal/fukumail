@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On touch screens, the button in a note at the bottom of the screen (such as Undo) is a full 44-point target.
 - Notes at the bottom of the screen move above an open message's Send bar instead of covering it.
 - On a phone, a row of choices in Settings sits under its label instead of squeezing beside it.
+- Phones, checked on an iPhone 14 held both ways:
+  - Every button, switch, chip and field a finger uses is at least 44 points. The smaller ones keep their look and get a bigger area to tap.
+  - Attachments in a message fill the width, with the preview button at the edge.
+  - "To" and Cc/Bcc line up with the first recipient when the list of addresses wraps.
+  - Menus don't show keyboard shortcuts on touch screens.
+  - On its side, the app keeps clear of the notch. The message list hides the filter chips until you search or filter, so more mail fits; Unread, Flagged and Attachments are in the drawer too. New messages open on the whole screen.
+
+### Fixed
+
+- On an iPhone, a long press now opens the menu of a message, folder, tag or feed. iOS Safari never sends the right-click event, so those menus couldn't be opened there at all.
 
 ## [0.17.0] - 2026-12-08
 

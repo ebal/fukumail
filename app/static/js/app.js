@@ -1215,23 +1215,23 @@ function rowMenu(anchor, item, at) {
   menu(at || anchor, [
     { title: one ? (one.subject || '(no subject)').slice(0, 48) : `${items.length} messages` },
     ...(one ? [
-      { label: 'Reply', icon: 'reply', hint: 'r', onClick: withOpen(() => reply('reply')) },
-      { label: 'Reply all', icon: 'replyall', hint: 'a', onClick: withOpen(() => reply('all')) },
-      { label: 'Forward', icon: 'forward', hint: 'f', onClick: withOpen(() => reply('forward')) },
+      { label: 'Reply', icon: 'reply', key: 'r', onClick: withOpen(() => reply('reply')) },
+      { label: 'Reply all', icon: 'replyall', key: 'a', onClick: withOpen(() => reply('all')) },
+      { label: 'Forward', icon: 'forward', key: 'f', onClick: withOpen(() => reply('forward')) },
       { label: 'Read in focus mode', icon: 'focus', onClick: withOpen(() => toggleFocus(true)) },
       '-',
     ] : []),
-    { label: verbTo('Archive', actionFolderName(items[0].account, 'archive')), icon: 'archive', hint: 'e', onClick: () => archive(items) },
+    { label: verbTo('Archive', actionFolderName(items[0].account, 'archive')), icon: 'archive', key: 'e', onClick: () => archive(items) },
     S.cur.role === 'junk'
       ? { label: 'Not junk', icon: 'checkcircle', onClick: () => junk(items, false) }
-      : { label: verbTo('Junk', actionFolderName(items[0].account, 'junk')), icon: 'junk', hint: '!', onClick: () => junk(items, true) },
-    { label: isPermanent(items) ? 'Delete forever' : (actionFolderName(items[0].account, 'trash').toLowerCase() === 'trash' ? 'Move to Trash' : `Delete to ${actionFolderName(items[0].account, 'trash')}`), icon: 'trash', hint: '#', danger: true, onClick: () => trash(items) },
-    ...(isPermanent(items) ? [] : [{ label: 'Delete forever', icon: 'x', hint: '⇧#', danger: true, onClick: () => trash(items, { permanent: true }) }]),
+      : { label: verbTo('Junk', actionFolderName(items[0].account, 'junk')), icon: 'junk', key: '!', onClick: () => junk(items, true) },
+    { label: isPermanent(items) ? 'Delete forever' : (actionFolderName(items[0].account, 'trash').toLowerCase() === 'trash' ? 'Move to Trash' : `Delete to ${actionFolderName(items[0].account, 'trash')}`), icon: 'trash', key: '#', danger: true, onClick: () => trash(items) },
+    ...(isPermanent(items) ? [] : [{ label: 'Delete forever', icon: 'x', key: '⇧#', danger: true, onClick: () => trash(items, { permanent: true }) }]),
     '-',
-    { label: 'Move to…', icon: 'folder', hint: 'v', onClick: () => moveMenu(anchor, items) },
-    { label: 'Tag…', icon: 'tag', hint: 'l', onClick: () => tagMenu(anchor, items) },
-    { label: seen ? 'Mark unread' : 'Mark read', icon: seen ? 'mail' : 'mailopen', hint: 'm', onClick: () => setFlag('\\Seen', !seen, items) },
-    { label: flagged ? 'Unflag' : 'Flag', icon: 'star', hint: 's', onClick: () => setFlag('\\Flagged', !flagged, items) },
+    { label: 'Move to…', icon: 'folder', key: 'v', onClick: () => moveMenu(anchor, items) },
+    { label: 'Tag…', icon: 'tag', key: 'l', onClick: () => tagMenu(anchor, items) },
+    { label: seen ? 'Mark unread' : 'Mark read', icon: seen ? 'mail' : 'mailopen', key: 'm', onClick: () => setFlag('\\Seen', !seen, items) },
+    { label: flagged ? 'Unflag' : 'Flag', icon: 'star', key: 's', onClick: () => setFlag('\\Flagged', !flagged, items) },
     ...(one ? ['-',
       { label: `More from ${displayName(one.from) || one.from?.email}`, icon: 'search', onClick: () => setSearch(`from:${one.from?.email}`, { everywhere: true }) },
       { label: 'Show original', icon: 'code', onClick: () => showSource(one) },
@@ -1503,6 +1503,44 @@ function bindPhoneNavigation() {
   }, { passive: true });
 }
 
+/* Long press opens the same menu as a right-click: a message, a folder, a tag or a feed.
+   iOS Safari never sends contextmenu for a touch, so after holding still we send it
+   ourselves. Android sends its own; whichever comes second is dropped. */
+const LONG_PRESS = '#list .msg, #nav .nav-item, [data-fd-feed], [data-long-press]';
+function bindLongPress() {
+  const HOLD = 500, SLOP = 10;
+  let timer = null, from = null, startedAt = 0, nativeAt = 0, ownAt = 0, opened = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.isTrusted) return;
+    if (Date.now() - ownAt < 1500) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // ours opened it already
+    nativeAt = Date.now();
+  }, true);
+  document.addEventListener('touchstart', (e) => {
+    cancel();
+    opened = false;
+    const target = e.touches.length === 1 && e.target.closest?.(LONG_PRESS);
+    if (!target) return;
+    const { clientX: x, clientY: y } = e.touches[0];
+    from = { x, y };
+    startedAt = Date.now();
+    timer = setTimeout(() => {
+      timer = null;
+      if (nativeAt >= startedAt) return;                 // the browser opened it itself
+      ownAt = Date.now();
+      opened = !e.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      if (opened) navigator.vibrate?.(10);
+    }, HOLD);
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (timer && Math.hypot(t.clientX - from.x, t.clientY - from.y) > SLOP) cancel();
+  }, { passive: true });
+  // Lifting the finger after a long press is not a tap: it mustn't open the row or pick from the menu.
+  document.addEventListener('touchend', (e) => { cancel(); if (opened) { e.preventDefault(); opened = false; } }, { passive: false });
+  document.addEventListener('touchcancel', cancel, { passive: true });
+}
+
 /* Touch gestures on the message list: swipe a row right to archive it or left to delete it,
    and pull the list down at the top to refresh. Rows keep their buttons and menu too. */
 function bindListGestures() {
@@ -1643,6 +1681,7 @@ function bind() {
   $('#fab-compose').onclick = () => compose();
   bindPhoneNavigation();
   bindListGestures();
+  bindLongPress();
   $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
   el.emptyBtn.onclick = emptyFolder;

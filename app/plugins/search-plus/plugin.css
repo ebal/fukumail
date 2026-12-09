@@ -15,3 +15,8 @@
 .sp-help p { margin: .3rem 0; line-height: 1.9; }
 .sp-help code { background: var(--surface-2); border-radius: 5px; padding: .05rem .3rem; font-size: .78rem; }
 @media (max-width: 760px) { .sp-grid { grid-template-columns: 1fr; } .sp-grid > label:empty { display: none; } }
+/* Fingers: the button keeps its size inside the search box, with a 44px area to hit */
+@media (pointer: coarse) {
+  .search .sp-tools .icon-btn { position: relative; }
+  .search .sp-tools .icon-btn::after { content: ""; position: absolute; inset: -8px; }
+}

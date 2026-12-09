@@ -284,6 +284,8 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .cfield .toggles { display: flex; gap: .2rem; }
 .cfield .toggles button { border: 0; background: none; color: var(--text-3); font-size: .82rem; cursor: pointer; padding: .2rem .4rem; border-radius: 6px; }
 .cfield .toggles button:hover { color: var(--text); background: var(--surface-2); }
+/* When recipients wrap onto more lines, "To" and Cc/Bcc stay with the first line */
+.cfield:has(.recips) { align-items: baseline; }
 .recips { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; flex: 1; padding: .35rem 0; }
 .recip { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .3rem .15rem .55rem; border-radius: 999px; background: var(--surface-2); font-size: .83rem; max-width: 100%; }
 .recip.invalid { background: var(--danger-soft); color: var(--danger); }
@@ -462,21 +464,35 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
   .app.drawer-open .fab, .app:has(.bulk:not([hidden])) .fab { display: none; }
 
   .attachments { display: grid; grid-template-columns: 1fr; }
+  .attachment { max-width: none; }
+  .attachment .meta { flex: 1; }
   .quick-reply .btn { flex: 1; justify-content: center; }
 }
 
-/* Touch screens: fingers need bigger targets than a mouse (Apple asks for 44 points) */
+/* Touch screens: fingers need bigger targets than a mouse (Apple asks for 44 points).
+   In px, not rem: with a smaller text size, 2.75rem is less than 44. */
 @media (pointer: coarse) {
   .msg-scroll { overscroll-behavior-y: contain; }
   .msg { touch-action: pan-y; }
-  .icon-btn { width: 2.75rem; height: 2.75rem; }
-  .nav-title .icon-btn { width: 2.25rem; height: 2.25rem; }
+  /* A long press opens the row's menu, so no text selection or iOS callout there */
+  .msg, .nav-item, [data-fd-feed] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .icon-btn { width: 44px; height: 44px; }
+  .nav-title { padding-bottom: 0; }
+  .nav-title .icon-btn { width: 44px; height: 44px; }
+  .nav-fold { min-height: 44px; }
   .filter { height: 2.3rem; padding: 0 .9rem; }
-  .search .clear { width: 2.4rem; height: 2.4rem; }
-  .nav-item { min-height: 2.75rem; }
-  .menu button { min-height: 2.75rem; }
+  .search .clear { width: 44px; height: 44px; }
+  .nav-item { min-height: 44px; }
+  .menu button { min-height: 44px; }
   .cfield .toggles button { padding: .55rem .65rem; }
   .segmented button { min-height: 2.3rem; }
+  /* Small controls keep their look; an invisible edge makes the area a finger can hit 44px */
+  .filter, .segmented button, .btn-sm, .recip button, .switch, .msg-meta .to button, .trust-pill, .smtp-default,
+  .settings-body summary { position: relative; }
+  .filter::after, .segmented button::after, .btn-sm::after, .recip button::after, .switch::after, .msg-meta .to button::after,
+  .trust-pill::after, .smtp-default::after, .settings-body summary::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); translate: -50% -50%;
+  }
 }
 
 @keyframes slide-in { from { transform: translateX(14%); opacity: 0; } }
@@ -485,6 +501,31 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
   .sidebar, .list-pane, .reader-bar, .quick-reply, .compose, .banner { display: none !important; }
   .app { display: block; height: auto; }
   html, body { overflow: visible; }
+}
+
+/* With viewport-fit=cover, a phone on its side is wider than 760 and has its notch on the
+   left or right: keep the app clear of it (on computers the insets are 0) */
+@media (min-width: 761px) {
+  .app { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .msg-scroll { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+  .reader-inner { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  .app .sidebar { padding-left: env(safe-area-inset-left); padding-bottom: env(safe-area-inset-bottom); }
+}
+/* A short screen (a phone on its side) gives its height to the messages: the filter chips
+   show only while searching or filtering. Unread, Flagged and Attachments are in the drawer too. */
+@media (max-height: 500px) {
+  .list-head { gap: .45rem; padding-top: max(.5rem, env(safe-area-inset-top)); padding-bottom: .4rem; }
+  .list-head:not(:has(#search:not(:placeholder-shown))):not(:has(.filter[aria-pressed="true"])) .filters { display: none; }
+}
+/* Writing on a phone on its side: the whole screen, since the keyboard takes half of it */
+@media (max-height: 500px) and (pointer: coarse) {
+  .compose, .compose.expanded {
+    inset: 0; width: 100%; height: 100dvh; border-radius: 0; transform: none; translate: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .compose [data-c="min"], .compose [data-c="expand"] { display: none; }
 }
 
 /* ---------- compose: from + signatures ---------- */

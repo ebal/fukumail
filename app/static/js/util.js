@@ -188,7 +188,7 @@ export function menu(anchor, items, { width, focus = true } = {}) {
     b.setAttribute('role', 'menuitem');
     if (it.active) b.classList.add('active');
     if (it.danger) b.classList.add('danger');
-    b.innerHTML = `${it.icon ? icon(it.icon) : ''}${it.html || ''}<span>${esc(it.label || '')}</span>${it.hint ? `<span class="faint" style="margin-left:auto">${esc(it.hint)}</span>` : ''}`;
+    b.innerHTML = `${it.icon ? icon(it.icon) : ''}${it.html || ''}<span>${esc(it.label || '')}</span>${it.hint ? `<span class="faint" style="margin-left:auto">${esc(it.hint)}</span>` : ''}${it.key ? `<kbd class="menu-key">${esc(it.key)}</kbd>` : ''}`;
     b.onclick = (e) => { e.stopPropagation(); closeMenu(); it.onClick && it.onClick(); };
     el.append(b);
   }
