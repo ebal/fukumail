@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-09
+
 ### Fixed
 
 - Sending on Wi-Fi without internet (on a plane before you pay, or at a hotel sign-in page): with Undo send on, the message failed with "You are offline" instead of going to the Outbox. It goes to the Outbox now, and the Outbox is sent as soon as Halcyon reaches the server again, without a restart. Before, it waited for the phone to report a change of network, which never comes on such Wi-Fi.
