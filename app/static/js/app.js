@@ -79,6 +79,12 @@ window.addEventListener('pagehide', () => {
 function setPref(key, value) {
   S.me.prefs = { ...prefs(), [key]: value };
   localStorage.setItem('halcyon.prefs', JSON.stringify(S.me.prefs));
+  // The saved account draws the next start before the server answers: keep its prefs
+  // current too, or plugins that read a pref as they start see the old value.
+  try {
+    const saved = JSON.parse(localStorage.getItem('halcyon.me') || 'null');
+    if (saved) localStorage.setItem('halcyon.me', JSON.stringify({ ...saved, prefs: S.me.prefs }));
+  } catch { /* unreadable: the next start asks the server */ }
   savePrefsRemote({ [key]: value });
   applyPrefs();
 }

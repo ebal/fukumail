@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Calendar: a Work week view, next to Month, Week and Agenda. It shows Monday to Friday, with more room for each day. The calendar remembers it like the other views.
 
+### Fixed
+
+- Settings changed on a device are now part of the copy it starts from next time. Before, a plugin that read a setting as it started could briefly see the old value: the calendar sometimes opened in the view you'd left before last.
+
 ## [0.18.3] - 2026-12-09
 
 ### Security
