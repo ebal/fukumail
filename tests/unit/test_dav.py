@@ -323,3 +323,42 @@ def test_task_input_is_checked(fields):
 def test_apps_that_only_set_completed_count_as_done():
     ics = OTHER_APP_TODO.replace("STATUS:NEEDS-ACTION\r\n", "COMPLETED:20261202T090000Z\r\n")
     assert dl.todo_fields(ics)["status"] == "COMPLETED"
+
+
+def test_a_redirect_to_another_port_gets_no_password():
+    """Same host, other port (or scheme): the password stays home."""
+    import http.server
+    import threading
+
+    seen = []
+
+    class Other(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    other = http.server.HTTPServer(("127.0.0.1", 0), Other)
+
+    class Home(Other):
+        def do_GET(self):  # noqa: N802
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_port}/dav/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    home = http.server.HTTPServer(("127.0.0.1", 0), Home)
+    for s in (other, home):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        c = dl.Client(f"http://127.0.0.1:{home.server_port}/", "me", "pw", allow_private=True)
+        c.request("GET", "/", ok=(200,))
+        assert seen == [None]
+    finally:
+        other.shutdown()
+        home.shutdown()

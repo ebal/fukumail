@@ -9,3 +9,4 @@ version: 0.1.0
 author: FukuMail
 category: security
 enabled_by_default: false
+sign_in_step: true

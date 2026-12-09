@@ -101,6 +101,7 @@ def test_decide():
     assert tp.decide("Promotion", False, lambda: None) == ("Promotion", "rule")
     assert tp.decide("Personal", False, lambda: None) == ("", "")
     assert tp.decide("Scam", False, lambda: "Action needed") == ("Scam", "rule")
+    assert tp.decide("Scam", False, lambda: "Personal") == ("Scam", "rule")
     assert tp.decide("Scam", False, lambda: "Notification") == ("Notification", "model")
 
     def down():

@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote
 
 from fastapi import Body, Depends, HTTPException
 
@@ -344,7 +345,9 @@ def register(api):
     def inside(col, href):
         """A task's href must be a file directly in its list: never another collection's."""
         href = str(href or "")
-        if not href.startswith(col["href"]) or "/" in href[len(col["href"]):] or ".." in href or len(href) > 1000:
+        plain = unquote(href)
+        if (not href.startswith(col["href"]) or "/" in plain[len(unquote(col["href"])):] or ".." in plain
+                or "\\" in plain or len(href) > 1000):
             raise HTTPException(400, "That task isn't in this list")
         return href
 

@@ -4,28 +4,38 @@ Turning it on is two steps, so a mistyped secret can't lock anyone out: `setup` 
 secret and shows it, `enable` keeps it once a code from the app matches. Then the person
 gets ten recovery codes, shown once and stored only as hashes. Turning it off needs a code.
 
-The secret is encrypted like the stored mail passwords. Each code works once. Wrong codes
-count towards the sign-in rate limit, per address and per person.
+The secret is encrypted like the stored mail passwords; recovery codes are kept as HMACs
+keyed by APP_SECRET, so a copy of the database alone can't recover them. Each code works
+once (checks are serialised). Wrong codes count towards the sign-in rate limit, per address
+and per person.
 
-Only a browser session can change any of this: an API token can't turn it off.
+Only a browser session can change any of this, and turning it on or off also needs the mail
+password: a stolen session can't take the account over or lock its owner out.
 """
 import base64
 import hashlib
+import hmac
 import secrets
+import threading
 
 from fastapi import Body, Depends, HTTPException, Request
 
-from halcyon import service
-from halcyon.security import (SESSION_COOKIE, RateLimiter, current_user, decrypt, encrypt, totp_match, totp_secret,
-                              totp_uri)
+from halcyon import db, service
+from halcyon.mail import accounts
+from halcyon.security import (SESSION_COOKIE, RateLimiter, app_secret, current_user, decrypt, encrypt, totp_match,
+                              totp_secret, totp_uri)
 
 RECOVERY_CODES = 10
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"          # no 0/o, 1/l/i
 codes_limiter = RateLimiter(max_failures=5, window=900)
 
 
+_check_lock = threading.Lock()
+
+
 def _hash(code):
-    return hashlib.sha256("".join(ch for ch in str(code).lower() if ch.isalnum()).encode()).hexdigest()
+    key = hashlib.sha256(b"fukumail-totp-recovery:" + app_secret().encode()).digest()
+    return hmac.new(key, "".join(ch for ch in str(code).lower() if ch.isalnum()).encode(), hashlib.sha256).hexdigest()
 
 
 def new_recovery_codes():
@@ -45,6 +55,22 @@ def _open(sealed):
 def check_code(store, code):
     """True when `code` is the app's current code (used once) or an unused recovery code
     (used up); the store is updated. False otherwise."""
+    with _check_lock:
+        return _check_code(store, code)
+
+
+def mail_password_ok(user, password):
+    """The password of the account the person signs in with, checked like a sign-in would."""
+    acc = next((a for a in accounts.for_user(user.id) if a.email.lower() == user.email.lower()), None)
+    if acc is None or not password:
+        return False
+    try:
+        return hmac.compare_digest(acc.password.encode(), str(password).encode())
+    except Exception:  # noqa: BLE001 - unreadable (APP_SECRET changed)
+        return False
+
+
+def _check_code(store, code):
     state = store.get("state") or {}
     if not state.get("secret"):
         return False
@@ -70,6 +96,11 @@ def register(api):
 
     def limited(user):
         codes_limiter.check(f"totp:{user.id}")
+
+    def password(user, body):
+        if not mail_password_ok(user, body.get("password")):
+            codes_limiter.fail(f"totp:{user.id}")
+            raise HTTPException(400, "That isn't your mail password")
 
     def wrong(user, message="That code isn't right. Use the newest one from your app, or a recovery code."):
         codes_limiter.fail(f"totp:{user.id}")
@@ -113,6 +144,7 @@ def register(api):
     def r_enable(request: Request, body: dict = Body(...), user=Depends(current_user)):
         browser_only(user)
         limited(user)
+        password(user, body)
         s = store(user.id)
         pending = s.get("pending")
         if not pending:
@@ -127,12 +159,15 @@ def register(api):
         codes_limiter.ok(f"totp:{user.id}")
         # Anyone already signed in elsewhere got in without the code: they're signed out.
         ended = service.end_sessions(user.id, keep_token=request.cookies.get(SESSION_COOKIE))
-        return {"ok": True, "recovery_codes": codes, "sessions_ended": ended}
+        # API tokens don't sign in, so they keep working: say so, in case one isn't yours.
+        tokens = db.one("SELECT COUNT(*) n FROM api_tokens WHERE user_id=?", (user.id,))["n"]
+        return {"ok": True, "recovery_codes": codes, "sessions_ended": ended, "api_tokens": tokens}
 
     @r.post("/disable")
     def r_disable(body: dict = Body(...), user=Depends(current_user)):
         browser_only(user)
         limited(user)
+        password(user, body)
         s = store(user.id)
         if not check_code(s, body.get("code")):
             wrong(user)

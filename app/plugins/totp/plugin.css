@@ -21,3 +21,4 @@
   .tp-field, .tp-field .input { width: 100%; }
   .tp-form .btn { width: 100%; justify-content: center; }
 }
+.tp-tokens { margin: 0; }

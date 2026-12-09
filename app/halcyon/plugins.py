@@ -161,6 +161,10 @@ class PluginManager:
     def is_enabled(self, pid):
         if pid not in self.manifests or pid in self.errors:
             return False
+        return self.config_enabled(pid)
+
+    def config_enabled(self, pid):
+        """Switched on (in Admin, or by default), whether or not it loaded."""
         entry = config.get("plugins", {}).get(pid, {}) or {}
         if "enabled" in entry:
             return bool(entry["enabled"])
@@ -236,7 +240,14 @@ class PluginManager:
     def login_check(self, user_id, code):
         """A second sign-in step from plugins (the totp plugin): '' when the sign-in may go
         ahead, else the message to show (a code is needed, or that one was wrong). Unlike
-        call(), a hook that fails stops the sign-in: a broken check must not let anyone in."""
+        call(), a hook that fails stops the sign-in: a broken check must not let anyone in.
+        So does a plugin marked `sign_in_step` that failed to load, for anyone it holds data
+        for (switching it off in Admin is the deliberate way to turn the step off)."""
+        for pid in self.errors:
+            if self.manifests.get(pid, {}).get("sign_in_step") and self.config_enabled(pid) and db.one(
+                    "SELECT 1 FROM plugin_data WHERE plugin=? AND user_id=? LIMIT 1", (pid, user_id)):
+                log.error("Plugin %s failed to load; refusing sign-in for user %s", pid, user_id)
+                raise HTTPException(503, "Two-step sign-in isn't working right now. Ask your administrator.")
         for pid, fn in self.hooks.get("login_check", []):
             if not self.is_enabled(pid):
                 continue

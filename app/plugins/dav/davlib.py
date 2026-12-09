@@ -84,6 +84,8 @@ def digest_header(ch, username, password, method, uri, nc=1, cnonce=None):
     return "Digest " + ", ".join(parts)
 
 
+_PORTS = {"http": 80, "https": 443}
+
 class Client:
     def __init__(self, url, username="", password="", token=None, allow_private=False, verify=True, timeout=20):
         if not re.match(r"^https?://", url or "", re.I):
@@ -148,8 +150,9 @@ class Client:
                 conn.close()
             if res.status in (301, 302, 303, 307, 308) and res.getheader("Location"):
                 new = urljoin(url, res.getheader("Location"))
-                if urlsplit(new).hostname != parts.hostname:
-                    send_auth = False                   # never send the password to another host
+                n = urlsplit(new)
+                if (n.scheme, n.hostname, n.port or _PORTS.get(n.scheme)) != (parts.scheme, parts.hostname, parts.port or _PORTS.get(parts.scheme)):
+                    send_auth = False                   # never send the password elsewhere, or over plain http
                 url = new
                 if res.status == 303:
                     method, data = "GET", None

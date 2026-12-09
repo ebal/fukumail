@@ -12,6 +12,7 @@
     "author": { "type": "string" },
     "category": { "enum": ["privacy", "security", "productivity", "reading", "search", "writing", "fun", "general"] },
     "enabled_by_default": { "type": "boolean", "default": false },
+    "sign_in_step": { "type": "boolean", "default": false, "description": "Adds a sign-in step (login_check). If the plugin is on but fails to load, people it holds data for can't sign in, rather than skipping the step" },
     "settings": {
       "type": "array",
       "description": "Server-wide settings, shown as a form in Admin → Plugins and stored under plugins.<id>.settings",

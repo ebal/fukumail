@@ -38,11 +38,10 @@ def test_secrets_are_random_and_uris_name_fukumail():
     assert uri.startswith("otpauth://totp/FukuMail:me%40example.com?secret=") and "issuer=FukuMail" in uri
 
 
-def test_admin_code_from_env(monkeypatch):
+def test_admin_code_from_env(env, monkeypatch):
     monkeypatch.delenv("ADMIN_TOTP_SECRET", raising=False)
     assert security.check_admin_code("") is None                   # not set: password only
     monkeypatch.setenv("ADMIN_TOTP_SECRET", RFC_SECRET)
-    monkeypatch.setitem(security._admin_step, "last", -1)
     code = security.totp_code(RFC_SECRET, int(security.time.time()) // 30)
     assert security.check_admin_code("") is False and security.check_admin_code("000000") in (False, True)
     assert security.check_admin_code(code) is True
@@ -93,6 +92,7 @@ def env(tmp_path, monkeypatch):
     here = security.create_session(1, "user", 30, "here")
     security.create_session(1, "user", 30, "elsewhere")
     monkeypatch.setattr(tp, "codes_limiter", security.RateLimiter())
+    monkeypatch.setattr(tp.accounts, "for_user", lambda uid: [SimpleNamespace(email="me@example.com", password="pw")])
     api = FakeApi()
     tp.register(api)
     me = SimpleNamespace(id=1, email="me@example.com", via="cookie")
@@ -107,7 +107,7 @@ def now_code(secret):
 
 def turn_on(env):
     setup = env.api.route("/setup")(env.me)
-    res = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"])}, env.me)
+    res = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"]), "password": "pw"}, env.me)
     return setup["secret"].replace(" ", ""), res
 
 
@@ -117,10 +117,10 @@ def test_turning_on_needs_a_matching_code_and_signs_out_elsewhere(env):
     setup = env.api.route("/setup")(env.me)
     assert setup["uri"].startswith("otpauth://totp/FukuMail:")
     with pytest.raises(HTTPException):
-        env.api.route("/enable")(env.request, {"code": "000000" if now_code(setup["secret"]) != "000000" else "111111"}, env.me)
+        env.api.route("/enable")(env.request, {"code": "000000" if now_code(setup["secret"]) != "000000" else "111111", "password": "pw"}, env.me)
     assert check(1, "") is None                                   # a wrong code changed nothing
-    res = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"])}, env.me)
-    assert len(res["recovery_codes"]) == 10 and res["sessions_ended"] == 1
+    res = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"]), "password": "pw"}, env.me)
+    assert len(res["recovery_codes"]) == 10 and res["sessions_ended"] == 1 and res["api_tokens"] == 0
     assert security._session_user_id(env.here, "user") == 1
     stored = db.one("SELECT value FROM plugin_data WHERE plugin='totp' AND key='state'")["value"]
     assert setup["secret"].replace(" ", "") not in stored and res["recovery_codes"][0] not in stored
@@ -150,12 +150,14 @@ def test_wrong_codes_are_rate_limited(env):
 def test_turning_off_and_new_recovery_codes_need_a_code(env):
     secret, res = turn_on(env)
     with pytest.raises(HTTPException):
-        env.api.route("/disable")({"code": "nope"}, env.me)
+        env.api.route("/disable")({"code": "nope", "password": "pw"}, env.me)
     fresh = env.api.route("/recovery-codes")({"code": res["recovery_codes"][1]}, env.me)["recovery_codes"]
     assert set(fresh).isdisjoint(res["recovery_codes"])
     with pytest.raises(HTTPException):
-        env.api.route("/disable")({"code": res["recovery_codes"][2]}, env.me)   # old codes stopped working
-    env.api.route("/disable")({"code": fresh[0]}, env.me)
+        env.api.route("/disable")({"code": res["recovery_codes"][2], "password": "pw"}, env.me)   # old codes stopped working
+    with pytest.raises(HTTPException):
+        env.api.route("/disable")({"code": fresh[0], "password": "wrong"}, env.me)   # a stolen session alone can't
+    env.api.route("/disable")({"code": fresh[0], "password": "pw"}, env.me)
     assert env.api.hooks["login_check"](1, "") is None
 
 
@@ -165,3 +167,39 @@ def test_api_tokens_cant_change_it(env):
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 403
+
+
+def test_turning_on_needs_the_mail_password(env):
+    setup = env.api.route("/setup")(env.me)
+    for pw in (None, "", "guess"):
+        with pytest.raises(HTTPException) as e:
+            env.api.route("/enable")(env.request, {"code": now_code(setup["secret"]), "password": pw}, env.me)
+        assert e.value.status_code == 400
+    assert env.api.hooks["login_check"](1, "") is None            # still off
+
+
+def test_recovery_codes_are_keyed_by_app_secret(env, monkeypatch):
+    _, res = turn_on(env)
+    stored = tp._hash(res["recovery_codes"][0])
+    monkeypatch.setenv("APP_SECRET", "y" * 40)
+    assert tp._hash(res["recovery_codes"][0]) != stored
+
+
+def test_admin_codes_stay_used_after_a_restart(env, monkeypatch):
+    monkeypatch.setenv("ADMIN_TOTP_SECRET", RFC_SECRET)
+    code = security.totp_code(RFC_SECRET, int(security.time.time()) // 30)
+    assert security.check_admin_code(code) is True
+    assert db.kv_get("admin_totp_step") is not None
+    assert security.check_admin_code(code) is False               # the step is in the database
+
+
+def test_a_plugin_that_failed_to_load_refuses_its_people(env, monkeypatch):
+    turn_on(env)
+    monkeypatch.setattr(plugins, "hooks", {})
+    monkeypatch.setattr(plugins, "errors", {"totp": "ImportError: boom"})
+    monkeypatch.setattr(plugins, "manifests", {"totp": {"sign_in_step": True, "enabled_by_default": True}})
+    with pytest.raises(HTTPException) as e:
+        plugins.login_check(1, "")
+    assert e.value.status_code == 503
+    db.run("INSERT INTO users(id, email, created_at) VALUES(2, 'other@example.com', 0)")
+    assert plugins.login_check(2, "") == ""                       # people who never used it still get in

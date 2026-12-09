@@ -203,23 +203,24 @@ def totp_uri(secret: str, account: str, issuer: str = "FukuMail") -> str:
             f"&algorithm=SHA1&digits=6&period={TOTP_STEP}")
 
 
-_admin_step = {"last": -1}
+_admin_lock = threading.Lock()
 
 
 def check_admin_code(code: str):
     """None when the admin sign-in has no second step (no ADMIN_TOTP_SECRET); else True or
-    False for the code. A code works once."""
+    False for the code. A code works once, also across a restart (the last step is stored)."""
     secret = os.environ.get("ADMIN_TOTP_SECRET", "").strip()
     if not secret:
         return None
-    try:
-        step = totp_match(secret, code, _admin_step["last"])
-    except (ValueError, binascii.Error):
-        raise HTTPException(503, "ADMIN_TOTP_SECRET in .env isn't a valid secret (base32, like the one an app shows)") from None
-    if step is None:
-        return False
-    _admin_step["last"] = step
-    return True
+    with _admin_lock:
+        try:
+            step = totp_match(secret, code, int(db.kv_get("admin_totp_step", -1)))
+        except (ValueError, binascii.Error):
+            raise HTTPException(503, "ADMIN_TOTP_SECRET in .env isn't a valid secret (base32, like the one an app shows)") from None
+        if step is None:
+            return False
+        db.kv_set("admin_totp_step", step)
+        return True
 
 
 # --- rate limiting --------------------------------------------------------------

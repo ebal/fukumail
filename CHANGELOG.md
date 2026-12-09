@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New task lists can be made in Settings → Calendars & contacts.
 - Agent tools `list_tasks`, `create_task` and `move_task`. Tasks an agent adds get the label "agent".
 - Plugins can open a page with `app.openView(id)` and a message with `app.openMessage({account, folder, uid})`.
-- Two-step sign-in (the `totp` plugin, off by default): after the password, a 6-digit code from an authenticator app, with ten recovery codes for a lost phone. Each person turns it on in Settings → Two-step sign-in; turning it on signs out their other devices. Each code works once, and wrong codes are rate limited.
+- Two-step sign-in (the `totp` plugin, off by default): after the password, a 6-digit code from an authenticator app, with ten recovery codes for a lost phone. Each person turns it on in Settings → Two-step sign-in, with a code and their mail password; turning it on signs out their other devices. Each code works once, and wrong codes are rate limited. Recovery codes are stored as keyed hashes.
 - The admin sign-in can ask for a code too: set `ADMIN_TOTP_SECRET` in `.env`.
-- A `login_check` hook for plugins that add a sign-in step. If the check itself breaks, nobody gets in.
+- A `login_check` hook for plugins that add a sign-in step. If the check itself breaks, or the plugin fails to load, nobody who uses it gets in.
 - Triage (the `triage` plugin, off by default): new inbox mail gets a tag: Action needed, Personal, Newsletter, Promotion, Notification, Scam or Spam. Rules sort the clear cases from the headers. An optional small language model on your own server sorts the rest: the `triage` Docker Compose profile runs one on the CPU, or point it at Ollama. Each person turns it on in Settings → Triage.
 - Plugins can search with `app.search(q)`.
 
@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The rule against signing in to a public sending server without encryption now checks the exact address FukuMail connects to, so a name that answers differently the second time can't get around it.
 - Calendars and contacts: an event or contact address naming another server is refused. Before, it made FukuMail send your CalDAV password to that server.
+- Calendars and contacts: a server redirect to another port or to plain http no longer gets your password.
 - Sending servers saved before 0.19.3 are now checked each time they are used. One that would send your password unencrypted over the internet is refused, with a message saying how to fix it.
 
 ## [0.20.0] - 2026-12-09

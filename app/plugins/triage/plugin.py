@@ -52,8 +52,9 @@ def decide(rule_label, sure, ask_model):
         label = ask_model()
     except OSError:
         label = None
-    if label == "Action needed" and rule_label == "Scam":
-        # Phishing is written to look urgent: a scam phrase beats "do something now".
+    if rule_label == "Scam" and label in ("Action needed", "Personal"):
+        # Phishing is written to look urgent or friendly, and its text can talk to the model:
+        # a scam phrase beats "do something now" and "just a person".
         return "Scam", "rule"
     if label:
         return label, "model"
@@ -64,8 +65,24 @@ def decide(rule_label, sure, ask_model):
 def register(api):
     db.conn().executescript(SCHEMA)
     store = api.storage
+    # One waiting job per (user, account, folder): more new mail there only raises its count,
+    # so nobody can fill the queue and push other people's mail out.
     jobs = queue.Queue(maxsize=QUEUE_SIZE)
+    waiting, waiting_lock = {}, threading.Lock()
     state = {"model_error": "", "sorted": 0}
+
+    def enqueue(user_id, account_id, folder, count):
+        key = (user_id, account_id, folder)
+        with waiting_lock:
+            if key in waiting:
+                waiting[key] = min(MAX_PER_BATCH, waiting[key] + int(count))
+                return True
+            try:
+                jobs.put_nowait(key)
+            except queue.Full:
+                return False
+            waiting[key] = min(MAX_PER_BATCH, max(1, int(count)))
+            return True
 
     def is_on(user_id):
         return bool(store(user_id).get("on", False))
@@ -96,8 +113,9 @@ def register(api):
             return None
         raw, _flags = service._raw(acc, be, folder, row["uid"])
         parsed = parse.parse_message(raw)
+        # Only the topmost Authentication-Results is your own server's; the sender can write the rest.
         rule, sure = lib.classify(parsed.get("headers") or [], row["from_addr"], row["subject"],
-                                  parsed.get("text") or "", parsed.get("auth_results") or [])
+                                  parsed.get("text") or "", (parsed.get("auth_results") or [])[:1])
         label, source = decide(rule, sure, model_asker(row, parsed))
         db.run("INSERT OR IGNORE INTO plugin_triage_seen(user_id, msgid, label, source, at) VALUES(?,?,?,?,?)",
                (user.id, msgid, label, source, int(time.time())))
@@ -127,10 +145,12 @@ def register(api):
 
     def worker():
         while True:
-            job = jobs.get()
+            key = jobs.get()
+            with waiting_lock:
+                count = waiting.pop(key, 0)
             try:
-                if api.enabled:
-                    run(*job)
+                if api.enabled and count:
+                    run(*key, count)
             except Exception:
                 api.log.exception("Triage: a batch failed")
             finally:
@@ -144,9 +164,7 @@ def register(api):
     def new_mail(acc, folder, count):
         if folder.upper() not in FOLDERS or not is_on(acc.user_id):
             return
-        try:
-            jobs.put_nowait((acc.user_id, acc.id, folder, count))
-        except queue.Full:
+        if not enqueue(acc.user_id, acc.id, folder, count):
             api.log.warning("Triage: the queue is full; skipping %s new messages", count)
 
     r = api.router
@@ -156,8 +174,8 @@ def register(api):
         counts = {row["label"]: row["n"] for row in db.q(
             "SELECT label, COUNT(*) n FROM plugin_triage_seen WHERE user_id=? AND label<>'' GROUP BY label", (user.id,))}
         return {"on": is_on(user.id), "labels": list(lib.LABELS), "counts": counts,
-                "model": bool(api.settings.get("use_model")), "model_error": state["model_error"],
-                "waiting": jobs.qsize()}
+                "model": bool(api.settings.get("use_model")), "model_down": bool(state["model_error"]),
+                "waiting": sum(1 for k in list(waiting) if k[0] == user.id)}
 
     @r.put("/me")
     def set_on(body: dict = Body(...), user=Depends(current_user)):
@@ -177,11 +195,9 @@ def register(api):
         queued = 0
         for acc in accounts.for_user(user.id):
             for folder in FOLDERS:
-                try:
-                    jobs.put_nowait((user.id, acc.id, folder, n))
-                    queued += 1
-                except queue.Full:
-                    raise HTTPException(429, "Triage is busy. Try again in a minute.") from None
+                if not enqueue(user.id, acc.id, folder, n):
+                    raise HTTPException(429, "Triage is busy. Try again in a minute.")
+                queued += 1
         return {"queued": queued}
 
     @r.post("/forget")

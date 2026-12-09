@@ -23,11 +23,11 @@ Halcyon.plugin('triage', (app) => {
         : 'Rules sort the clear cases from the headers. Mail the rules aren\'t sure about stays untagged.';
       box.innerHTML = `<label class="tg-row"><span><strong>Sort new mail in my inbox</strong><span class="muted">${how} Nothing leaves your server.</span></span>
           <span class="switch"><input type="checkbox" data-tg="on" ${s.on ? 'checked' : ''}><span class="track"></span></span></label>
-        ${s.model_error ? `<p class="tg-warn">${icon('alert')}<span>The model server isn't answering, so only rules are sorting for now. Tell your administrator.</span></p>` : ''}
+        ${s.model_down ? `<p class="tg-warn">${icon('alert')}<span>The model server isn't answering, so only rules are sorting for now. Tell your administrator.</span></p>` : ''}
         <ul class="tg-labels">${s.labels.map((l) => `<li><button class="tg-tag" data-tg-tag="${esc(l)}" title="Show these">${icon('tag')}${esc(l)}</button><span class="muted">${esc(HELP[l] || '')}</span><span class="tg-n">${s.counts[l] || ''}</span></li>`).join('')}</ul>
         <p class="hint">They're ordinary tags: search <code>tag:Newsletter</code>, rename them, or remove one from a message. A removed tag stays removed.</p>
         <div class="row"><button class="btn" data-tg="sort" ${s.on ? '' : 'disabled'}>${icon('refresh')}Sort my latest 50 now</button>
-          ${s.waiting ? `<span class="muted">${s.waiting} waiting…</span>` : ''}</div>`;
+          ${s.waiting ? '<span class="muted">Sorting…</span>' : ''}</div>`;
     };
     box.onchange = async (e) => {
       if (e.target.dataset.tg !== 'on') return;
