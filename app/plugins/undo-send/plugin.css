@@ -1,0 +1,2 @@
+/* Undo send: the countdown keeps its width while the seconds change */
+.toast.undo-send span { font-variant-numeric: tabular-nums; }

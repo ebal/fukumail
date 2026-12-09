@@ -355,6 +355,25 @@ export class Composer {
     }
   }
 
+  // While something else (the undo-send plugin) holds the message: out of sight, not saved
+  // anywhere, and no local draft left behind if the page closes. resume() brings it back.
+  async hold() {
+    this.closed = true;
+    this.el.hidden = true;
+    await store.del('drafts', this.id).catch(() => {});
+    this.app.renderOutbox();
+  }
+
+  async resume() {
+    this.closed = false;
+    this.el.hidden = false;
+    this.dirty = true;
+    $('[data-c="send"]', this.el).disabled = false;
+    this.status.textContent = '';
+    await this.persist();
+    this.body.focus();
+  }
+
   async finish() {
     this.closed = true;
     clearInterval(this.serverTimer);

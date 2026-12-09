@@ -164,7 +164,7 @@ export function toast(message, { action, onAction, error = false, timeout = 4500
   const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 200); };
   if (action) el.querySelector('button').onclick = () => { close(); onAction && onAction(); };
   const t = setTimeout(close, timeout);
-  return { close: () => { clearTimeout(t); close(); } };
+  return { el, close: () => { clearTimeout(t); close(); } };
 }
 
 /* ---------- menus ---------- */

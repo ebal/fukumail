@@ -270,6 +270,8 @@ html, body { height: 100%; overflow: hidden; }
   animation: compose-in 260ms var(--ease) both;
 }
 .compose.minimized { height: 3.2rem; overflow: hidden; }
+/* With a message open for writing, toasts sit above its Send bar instead of on it */
+body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .compose.expanded { right: 50%; transform: translateX(50%); bottom: 50%; translate: 0 50%; width: min(56rem, calc(100vw - 4rem)); height: min(48rem, calc(100dvh - 4rem)); border-radius: var(--radius-l); border-bottom: 1px solid var(--border); }
 .compose.dragover::after { content: "Drop files to attach"; position: absolute; inset: .5rem; border: 2px dashed var(--accent); border-radius: var(--radius); display: grid; place-items: center; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); color: var(--accent-strong); font-weight: 600; z-index: 3; }
 @keyframes compose-in { from { transform: translateY(24px); opacity: 0; } }
@@ -436,6 +438,9 @@ html, body { height: 100%; overflow: hidden; }
   .compose, .compose.expanded { inset: var(--vv-top, 0) 0 auto 0; height: var(--vv-height, 100dvh); }
   .compose [data-c="min"], .compose [data-c="expand"] { display: none; }
   .toasts { bottom: calc(1.5rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 2rem); }
+  body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+  /* A row of choices doesn't fit beside its label on a phone: put it underneath */
+  .setting:has(.segmented) { flex-wrap: wrap; gap: .6rem; }
 
   /* The toolbar fits the screen: back, reply, archive, delete, move, and More for the rest */
   .only-phone { display: inline-grid !important; }

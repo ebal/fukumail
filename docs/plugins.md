@@ -91,6 +91,7 @@ Hooks run in plugin-id order and a failing hook is logged and skipped; it never 
 the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions`, `message_view` for invitations), `sieve` (an external protocol, settings tabs and MCP tools), `tracker-blocker` (`transform_html`), `local-index`
 (`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route), `push`
 (`new_mail`), `later` (a background thread, a page, and buttons in the composer and reader),
+`undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
 `backup` (admin-only routes with `Depends(current_admin)`).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,
@@ -166,8 +167,12 @@ app.addListTransform((items, { folder }) => items);
 // (as for app.menu) or [].
 app.addFolderMenuItems((f, anchor) => (f.role ? [] : [{ label: 'Say hi', icon: 'zap', onClick: () => app.toast(`Hi from ${f.name}`) }]));
 
-// Veto or change something before it happens. Return false to stop.
-app.intercept('beforeSend', async (payload, composer) => true);
+// Veto or change something before it happens. Return false to stop. Interceptors run
+// lowest `order` first (default 0); undo-send uses 100 because it takes over sending.
+// The composer: composer.form(payload) (FormData with the attachments, as /api/send
+// takes it), composer.hold() (hide it and drop its local draft while you send),
+// composer.resume() (bring it back to edit) and composer.finish() (close it: sent).
+app.intercept('beforeSend', async (payload, composer) => true, { order: 0 });
 ```
 
 Read-only helpers for plugins: `app.identities()`, `app.signatures()`,
@@ -187,7 +192,7 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 
 ### Useful methods
 
-`app.api(path, {method, body, form})`, `app.toast(text, {action, onAction, error})`,
+`app.api(path, {method, body, form})`, `app.toast(text, {action, onAction, error, timeout})` (returns `{el, close}`),
 `app.menu(anchor, items)`, `app.icon(name)`, `app.esc(text)`, `app.state`, `app.prefs`,
 `app.setPref(key, value)`, `app.next()`, `app.prev()`, `app.reply('reply'|'all'|'forward')`,
 `app.compose({to, subject, text})`, `app.archive()`, `app.trash(items, {permanent})`,

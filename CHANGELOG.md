@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `undo-send` plugin (on by default): after Send, the message waits 10 seconds on the server with an **Undo** button, then goes out. It still goes out if you close the page or lock your phone, because the server holds it, not the browser. A message that can't be sent is saved to Drafts. Each person picks the wait in Settings → Undo send (Off, 5, 10, 20 or 30 seconds); the admin sets the default.
+- Plugins can choose when their `beforeSend` check runs (`app.intercept(name, fn, {order})`), and a composer can be held out of sight and brought back (`composer.hold()`, `composer.resume()`).
+
+### Changed
+
+- On touch screens, the button in a note at the bottom of the screen (such as Undo) is a full 44-point target.
+- Notes at the bottom of the screen move above an open message's Send bar instead of covering it.
+- On a phone, a row of choices in Settings sits under its label instead of squeezing beside it.
+
 ## [0.17.0] - 2026-12-08
 
 ### Added

@@ -1,0 +1,17 @@
+id: undo-send
+name: Undo send
+description: >-
+  After you press Send, the message waits a few seconds on the server, with an Undo
+  button on screen. Undo brings it back to edit. Because the server holds it, the
+  message still goes out if you close the tab or lock your phone. Everyone can pick
+  their own delay, or turn it off, in Settings → Undo send.
+version: 1.0.0
+author: Halcyon
+category: writing
+enabled_by_default: true
+settings:
+  - key: seconds
+    type: select
+    label: Default delay before sending
+    options: [[5, 5 seconds], [10, 10 seconds], [20, 20 seconds], [30, 30 seconds]]
+    default: 10

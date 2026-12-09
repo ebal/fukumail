@@ -599,8 +599,26 @@ print(f"     (sent after {time.time() - started:.0f}s)")
 sl = [i for i in call("GET", f"/api/messages?account={acc}&folder={sentf}&limit=50")["items"] if i["subject"] == "Sent later"]
 check("send later: copy in Sent with its attachment", len(sl) == 1 and sl[0].get("has_attachments"), sl)
 
+# --- undo send
+u1 = post_form("/api/plugins/undo-send/hold", {"account": acc, "to": ["ada@example.org"], "subject": "Undo me", "text": "x", "undo_seconds": 5})
+check("undo send: held for the chosen time", u1.get("ok") and u1.get("seconds") == 5 and u1["send_at"] >= time.time() + 3, u1)
+check("undo send: taken back while waiting", call("POST", f"/api/plugins/undo-send/{u1['id']}/undo").get("ok"))
+u2 = post_form("/api/plugins/undo-send/hold", {"account": acc, "to": ["ada@example.org"], "subject": "Held then sent", "text": "x",
+                                               "undo_seconds": 7})       # 7 isn't a choice: the admin default (10)
+check("undo send: an odd delay falls back to the default", u2.get("seconds") == 10, u2)
+started = time.time()
+while time.time() - started < 30 and call("GET", f"/api/plugins/undo-send/{u2['id']}")["status"] in ("waiting", "sending"):
+    time.sleep(1)
+st = call("GET", f"/api/plugins/undo-send/{u2['id']}")
+check("undo send: sent when its time came", st["status"] == "sent" and time.time() - started >= 8, (st, round(time.time() - started)))
+r = call("POST", f"/api/plugins/undo-send/{u2['id']}/undo", expect=409)
+check("undo send: too late to undo once sent", "Too late" in r.get("detail", ""), r)
+sent_subjects = [i["subject"] for i in call("GET", f"/api/messages?account={acc}&folder={sentf}&limit=50")["items"]]
+check("undo send: only the one that wasn't undone went out", "Held then sent" in sent_subjects and "Undo me" not in sent_subjects,
+      sent_subjects[:5])
+
 # --- snooze
-inbox_items = call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]
+inbox_items =call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]
 gr = next(i for i in inbox_items if i["subject"] == "Report attached")
 call("POST", "/api/messages/flags", {"account": acc, "folder": "INBOX", "uids": [gr["uid"]], "add": ["\\Seen"]})
 z = call("POST", "/api/plugins/later/snooze", {"account": acc, "folder": "INBOX", "uid": gr["uid"], "until": int(time.time()) + 3600})
@@ -630,7 +648,8 @@ call("POST", "/api/admin/login", {"password": admin_pw})
 b = call("POST", "/api/plugins/backup/run")
 check("backup: made and checked", b.get("ok") and b["backup"]["name"].endswith(".db.gz") and b["backup"]["size"] > 1000, b)
 lb = call("GET", "/api/plugins/backup/")
-check("backup: listed", [x["name"] for x in lb["backups"]] == [b["backup"]["name"]], lb)
+# The nightly one may be there too: the plugin makes it a minute after start-up when it's past its hour.
+check("backup: listed, newest first", lb["backups"] and lb["backups"][0]["name"] == b["backup"]["name"], lb)
 
 # --- loading fast: caching, versioned modules, compression --------------------------
 release = call("GET", "/api/public-config")["version"]

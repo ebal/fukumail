@@ -37,7 +37,7 @@ const settingsTabs = [];
 const navSections = [];     // plugin sidebar sections: {id, title, items: [{label, icon, folder, account, query}]}
 const folderMenuItems = []; // plugin items for the folder context menu: fn({account, folder, name, role, key}, anchor) -> [items]
 const listTransforms = [];  // plugin functions items -> items (e.g. group conversations)
-const interceptors = {};    // name -> [async fn]; any returning false cancels (e.g. beforeSend)
+const interceptors = {};    // name -> [{fn, order}], lowest order first; any returning false cancels (e.g. beforeSend)
 const plugins = {};
 let composer = null;
 
@@ -1882,9 +1882,13 @@ const appApi = {
   identities, signatures, signatureText, defaultIdentity, actionPrefs, actionFolderName, allFolders,
   addNavSection(sec) { const i = navSections.findIndex((x) => x.id === sec.id); i >= 0 ? navSections.splice(i, 1, sec) : navSections.push(sec); if (S.me) renderSidebar(); },
   addListTransform(fn) { listTransforms.push(fn); if (S.me && S.list.raw.length) { S.list.items = transform(S.list.raw); renderList(); } },
-  intercept(name, fn) { (interceptors[name] ||= []).push(fn); },
+  intercept(name, fn, { order = 0 } = {}) {
+    const list = (interceptors[name] ||= []);
+    list.push({ fn, order });
+    list.sort((a, b) => a.order - b.order);   // stable: same order keeps load order
+  },
   async runIntercept(name, ...args) {
-    for (const fn of interceptors[name] || []) {
+    for (const { fn } of interceptors[name] || []) {
       try { if (await fn(...args) === false) return false; } catch (e) { console.error(`[halcyon] ${name} interceptor failed`, e); }
     }
     return true;

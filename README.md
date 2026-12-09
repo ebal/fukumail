@@ -18,6 +18,7 @@ Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose 
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
 - **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, Halcyon draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
 - **Send later and snooze**: pick a time next to Send, or snooze a message until tomorrow morning: it leaves the Inbox on every device and comes back unread. The Later page lists both.
+- **Undo send**: after Send, the message waits a few seconds with an **Undo** button. The server holds it, so it still goes out if you close the page or lock your phone. Pick the delay, or turn it off, in Settings → Undo send.
 - **Push notifications**: new mail shows a notification on your phone or computer even with Halcyon closed (needs HTTPS).
 - **Feeds**: follow websites and blogs through RSS or Atom, next to your mail. Paste a site's address and Halcyon finds its feed. Folders, starred items, unread counts, OPML import and export, podcasts that play in place, and updates in the background.
 - **Live and fast**: new mail shows up within a second or two (IMAP IDLE), without reloading. Every folder is kept in a local cache in the background, so lists open from it and "All folders" search covers everything. With CONDSTORE servers such as Dovecot, checking an unchanged folder costs one round trip.
@@ -124,6 +125,7 @@ Never set it to `*`: anyone could then fake their address and get past the rate 
 | More sending servers | Settings → Accounts → **Add a sending server**; the round button picks the default. Writing → Send as picks a server per address |
 | New mail password | Changed it at your provider? Settings → Accounts → **Change password** |
 | Feeds | **Feeds** under Apps; **+** follows a site or feed. Right-click a feed to rename, move to a folder or unfollow. Keys: `j`/`k` next and previous, `s` star, `m` read or unread, `o` open the site, `r` check now, `Shift+A` mark all read. OPML in Settings → Feeds |
+| Undo send | Press **Undo** on the "Sending in 10 s" note at the bottom: the message comes back to edit. Change the wait in Settings → **Undo send** (Off, 5, 10, 20 or 30 seconds) |
 | Send later | The clock next to **Send**: later today, tomorrow morning or afternoon, next week, or pick a time. **Later** under Apps lists them: send now, or Edit (back to Drafts) |
 | Snooze | The clock above a message: it moves to a **Snoozed** folder and comes back to where it was, unread, at that time |
 | Notifications | Settings → **Notifications** → Turn on, on each device (needs HTTPS). **Send a test** checks it |
@@ -213,6 +215,7 @@ Built-in plugins:
 | `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures, text files and Office files (Word, Excel, PowerPoint, OpenDocument) |
 | `phishing-check` | Warns about look-alike sender domains, fake addresses in the sender's name, free-mail Reply-To and links that open a different site than they show |
 | `later` | Send later and snooze, with a Later page under Apps |
+| `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
