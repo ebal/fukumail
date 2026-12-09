@@ -55,6 +55,19 @@ def test_parse_rss():
     assert b["enclosures"][0]["type"] == "audio/mpeg"
 
 
+def test_only_web_links_are_kept():
+    """A feed picks its own links: javascript: and data: ones would end up in a link or a player."""
+    bad = """<?xml version="1.0"?><rss version="2.0"><channel><title>Bad</title><link>javascript:alert(1)</link>
+    <item><title>One</title><link> JavaScript:alert(2)</link><guid>b1</guid>
+      <enclosure url="data:audio/mpeg;base64,AAAA" type="audio/mpeg"/>
+      <enclosure url="https://bad.example/ok.mp3" type="audio/mpeg"/></item></channel></rss>"""
+    p = lib.parse(res(bad, url="https://bad.example/rss.xml"))
+    assert p["site"] == ""
+    [e] = p["entries"]
+    assert e["link"] == "" and [x["url"] for x in e["enclosures"]] == ["https://bad.example/ok.mp3"]
+    assert lib.web_url(" https://a.example/x ") == "https://a.example/x" and lib.web_url("ftp://a.example/") == ""
+
+
 def test_stored_html_is_sanitised():
     from halcyon.mail import parse
     html = parse.sanitize_html(lib.parse(res(RSS))["entries"][0]["html"])

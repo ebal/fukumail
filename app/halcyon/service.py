@@ -134,23 +134,58 @@ def list_tags(user):
     return [dict(r) for r in rows]
 
 
-def create_tag(user, name, color=None):
+TAG_COLORS = 8
+
+
+def _tag_name_ok(name):
     name = (name or "").strip()[:40]
     if not name:
         raise HTTPException(400, "Tag name is required")
+    return name
+
+
+def _tag_color_ok(color):
+    try:
+        color = int(color)
+    except (TypeError, ValueError):
+        color = -1
+    if not 0 <= color < TAG_COLORS:
+        raise HTTPException(400, f"Tag colour must be a number from 0 to {TAG_COLORS - 1}")
+    return color
+
+
+def create_tag(user, name, color=None):
+    name = _tag_name_ok(name)
     if color is None:
-        color = (db.one("SELECT COUNT(*) AS n FROM tags WHERE user_id=?", (user.id,))["n"]) % 8
+        color = (db.one("SELECT COUNT(*) AS n FROM tags WHERE user_id=?", (user.id,))["n"]) % TAG_COLORS
+    color = _tag_color_ok(color)
     db.run("INSERT OR IGNORE INTO tags(user_id, name, color) VALUES(?,?,?)", (user.id, name, int(color)))
     return dict(db.one("SELECT id, name, color FROM tags WHERE user_id=? AND name=?", (user.id, name)))
 
 
-def _tag_id(user, ref):
-    """A tag by id or by name; names are created on first use (handy for agents)."""
+def update_tag(user, tag_id, name, color=None):
+    """Rename a tag or change its colour. Names stay unique per person."""
+    name = _tag_name_ok(name)
+    if not db.one("SELECT 1 FROM tags WHERE id=? AND user_id=?", (int(tag_id), user.id)):
+        raise HTTPException(404, "Tag not found")
+    if db.one("SELECT 1 FROM tags WHERE user_id=? AND name=? AND id!=?", (user.id, name, int(tag_id))):
+        raise HTTPException(400, f"You already have a tag called “{name}”")
+    color = None if color is None else _tag_color_ok(color)
+    db.run("UPDATE tags SET name=?, color=COALESCE(?, color) WHERE id=? AND user_id=?", (name, color, int(tag_id), user.id))
+    return dict(db.one("SELECT id, name, color FROM tags WHERE id=?", (int(tag_id),)))
+
+
+def _tag_id(user, ref, create=True):
+    """A tag by id or by name. Adding a tag by name creates it on first use (handy for
+    agents); removing one by a name that doesn't exist gives None, and creates nothing."""
     if isinstance(ref, int) or (isinstance(ref, str) and ref.isdigit()):
         row = db.one("SELECT id FROM tags WHERE id=? AND user_id=?", (int(ref), user.id))
         if not row:
             raise HTTPException(404, f"Tag {ref} not found")
         return row["id"]
+    if not create:
+        row = db.one("SELECT id FROM tags WHERE user_id=? AND name=?", (user.id, str(ref).strip()[:40]))
+        return row["id"] if row else None
     return create_tag(user, str(ref))["id"]
 
 
@@ -163,7 +198,9 @@ def tag_messages(user, account_id, folder, uids, add=(), remove=()):
         for m in msgids:
             db.run("INSERT OR IGNORE INTO message_tags(user_id, tag_id, msgid) VALUES(?,?,?)", (user.id, tid, m))
     for ref in remove:
-        tid = _tag_id(user, ref)
+        tid = _tag_id(user, ref, create=False)
+        if tid is None:
+            continue
         for m in msgids:
             db.run("DELETE FROM message_tags WHERE tag_id=? AND msgid=?", (tid, m))
     return {"ok": True, "count": len(msgids)}
@@ -309,8 +346,17 @@ def _tag_name(user, tag_id):
     return '"' + row["name"] + '"' if " " in row["name"] else row["name"]
 
 
+# Unified folders list the newest this many messages. Each page asks every account for the
+# newest offset + limit, so without a limit one request could ask for whole mailboxes.
+UNIFIED_DEPTH = 10_000
+
+
 def _list_unified(user, offset, limit, q, role="inbox"):
-    """One list over the same kind of folder (inbox, sent, archive, ...) in every account."""
+    """One list over the same kind of folder (inbox, sent, archive, ...) in every account:
+    the newest UNIFIED_DEPTH messages (older ones are in each account's own folder)."""
+    if offset >= UNIFIED_DEPTH:
+        return {"total": UNIFIED_DEPTH, "items": [], "errors": []}
+    end = min(offset + limit, UNIFIED_DEPTH)
     merged, total, errors = [], 0, []
     for acc in accounts.for_user(user.id):
         be = accounts.backend(acc)
@@ -320,15 +366,15 @@ def _list_unified(user, offset, limit, q, role="inbox"):
                 target = target or "INBOX"
             if not target:
                 continue
-            res = be.list(target, 0, offset + limit, q or "", fulltext=_fulltext(user))
+            res = be.list(target, 0, end, q or "", fulltext=_fulltext(user))
         except MailError as exc:
             errors.append(f"{acc.email}: {exc}")
             continue
         merged += res["items"]
         total += res["total"]
     merged.sort(key=lambda i: i["date"], reverse=True)
-    items = _with_tags(user, merged[offset:offset + limit])
-    return {"total": total, "items": items, "errors": errors}
+    items = _with_tags(user, merged[offset:end])
+    return {"total": min(total, UNIFIED_DEPTH), "items": items, "errors": errors}
 
 
 def _fulltext(user):

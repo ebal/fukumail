@@ -1913,7 +1913,12 @@ function tagContextMenu(anchor, id) {
       onClick: async () => { await api(`/api/tags/${id}`, { method: 'PUT', body: { name: t.name, color: c } }); await loadTags(); renderSidebar(); loadList({ silent: true }); },
     })),
     '-',
-    { label: 'Rename…', icon: 'pen', onClick: async () => { const n = prompt('Rename tag', t.name); if (n) { await api(`/api/tags/${id}`, { method: 'PUT', body: { name: n } }); await loadTags(); renderSidebar(); } } },
+    { label: 'Rename…', icon: 'pen', onClick: async () => {
+      const n = prompt('Rename tag', t.name);
+      if (!n || n.trim() === t.name) return;
+      try { await api(`/api/tags/${id}`, { method: 'PUT', body: { name: n } }); } catch (err) { toast(err.message, { error: true }); return; }
+      await loadTags(); renderSidebar(); loadList({ silent: true });
+    } },
     { label: 'Delete tag', icon: 'trash', onClick: async () => { if (confirm(`Delete the tag “${t.name}”? Messages stay where they are.`)) { await api(`/api/tags/${id}`, { method: 'DELETE' }); await loadTags(); renderSidebar(); loadList({ silent: true }); } } },
   ]);
 }

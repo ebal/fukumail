@@ -17,6 +17,7 @@ from .config import config
 SESSION_COOKIE = "halcyon_session"
 ADMIN_COOKIE = "halcyon_admin"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+LAST_USED_EVERY = 60      # seconds between updates of an API token's "last used"
 
 _fernet = None
 
@@ -113,10 +114,13 @@ def bearer_user(request: Request):
     if not auth.lower().startswith("bearer "):
         return None
     token = auth[7:].strip()
-    row = db.one("SELECT id, user_id FROM api_tokens WHERE token_hash=?", (token_hash(token),))
+    row = db.one("SELECT id, user_id, last_used FROM api_tokens WHERE token_hash=?", (token_hash(token),))
     if not row:
         return None
-    db.run("UPDATE api_tokens SET last_used=? WHERE id=?", (int(time.time()), row["id"]))
+    # "Last used" is shown to the minute: an agent making many calls needn't write each time.
+    now = int(time.time())
+    if not row["last_used"] or now - row["last_used"] >= LAST_USED_EVERY:
+        db.run("UPDATE api_tokens SET last_used=? WHERE id=?", (now, row["id"]))
     return _load_user(row["user_id"], "token")
 
 

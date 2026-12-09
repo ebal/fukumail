@@ -11,9 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 福 before the name at the top of the sidebar. The name is now a link to the Inbox: a click opens it, and a middle-click or Ctrl+click opens it in a new tab.
 
+### Changed
+
+- Unified folders (all inboxes, all sent, ...) list the newest 10,000 messages. Older ones are in each account's own folder.
+- An API token's "last used" time is saved at most once a minute, so agents making many calls don't write to the database each time.
+
 ### Fixed
 
+- Renaming a tag to a name you already use, or to an empty name, now says why it can't, instead of failing silently. Tag colours outside the eight choices are refused.
+- Removing a tag by a name that doesn't exist no longer creates an empty tag.
+- With too many FukuMail pages open, the oldest one is now the one that stops getting live updates, not a random one.
 - An app name with quotes in it no longer breaks the page's markup.
+
+### Security
+
+- Feeds can only link to `http` and `https` addresses. Links, site addresses and media of any other kind (such as `javascript:`) are dropped.
 
 ## [0.19.3] - 2026-12-09
 

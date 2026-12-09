@@ -485,9 +485,8 @@ def new_tag(body: TagDef, user: User = Depends(current_user)):
 
 @router.put("/tags/{tag_id}")
 def edit_tag(tag_id: int, body: TagDef, user: User = Depends(current_user)):
-    db.run("UPDATE tags SET name=?, color=COALESCE(?, color) WHERE id=? AND user_id=?",
-           (body.name.strip()[:40], body.color, tag_id, user.id))
-    return {"ok": True}
+    """Rename a tag or change its colour (0-7). Returns the tag; 400 if the name is empty or taken."""
+    return {"ok": True, "tag": service.update_tag(user, tag_id, body.name, body.color)}
 
 
 @router.delete("/tags/{tag_id}")

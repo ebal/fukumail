@@ -367,3 +367,24 @@ def test_search_right_after_a_sync_skips_the_server_check(backend):
     db.run("UPDATE folder_state SET synced_at=0")
     be.list("INBOX", 0, 50, "subject:Message")
     assert srv.calls == ["SELECT"]
+
+
+def test_too_many_streams_drops_the_oldest(monkeypatch):
+    """Past MAX_STREAMS_PER_USER pages, the page opened first is told to go, not a random one."""
+    import asyncio
+
+    from halcyon.mail import sync
+
+    monkeypatch.setattr(sync.manager, "user_online", lambda user_id: None)
+
+    async def run():
+        bus = sync.Bus()
+        subs = [bus.subscribe(7) for _ in range(sync.MAX_STREAMS_PER_USER + 1)]
+        await asyncio.sleep(0)                          # let the "bye" be delivered
+        told = [s for s in subs if not s.queue.empty()]
+        assert told == [subs[0]] and subs[0].queue.get_nowait() == {"type": "bye"}
+        assert subs[0] not in bus._subs[7] and len(bus._subs[7]) == sync.MAX_STREAMS_PER_USER
+        for s in subs[1:]:
+            bus.unsubscribe(s)
+        assert not bus.online_users() - {7} and 7 not in bus._subs
+    asyncio.run(run())

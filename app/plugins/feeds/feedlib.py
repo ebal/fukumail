@@ -204,6 +204,13 @@ def _when(entry):
     return None
 
 
+def web_url(url):
+    """url when it is an http(s) address, else "". A feed chooses its links: a javascript: or
+    data: link must never reach a link or a player in the page."""
+    url = (url or "").strip()
+    return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
+
+
 def parse(res):
     """Feed title, site link and entries [{guid, link, title, author, html, summary, published}]."""
     d = feedparser.parse(res["body"], response_headers={"content-type": res["type"] or "application/xml",
@@ -221,18 +228,18 @@ def parse(res):
         body = content or summary_html
         if body and "<" not in body:                       # plain text: keep its paragraphs
             body = "".join(f"<p>{html.escape(p)}</p>" for p in body.split("\n\n") if p.strip())
-        link = e.get("link") or ""
+        link = web_url(e.get("link"))
         title = text_of(e.get("title") or "") or text_of(summary_html, 80) or "(untitled)"
         guid = e.get("id") or link or hashlib.sha1(f"{title}|{e.get('published', '')}".encode()).hexdigest()
-        enclosures = [{"url": x.get("href"), "type": x.get("type") or "", "length": x.get("length")}
-                      for x in e.get("enclosures") or [] if x.get("href")]
+        enclosures = [{"url": web_url(x.get("href")), "type": x.get("type") or "", "length": x.get("length")}
+                      for x in e.get("enclosures") or [] if web_url(x.get("href"))]
         entries.append({
             "guid": guid[:500], "link": link[:2000], "title": title[:500], "author": text_of(e.get("author") or "")[:200],
             "html": body, "summary": text_of(summary_html or content, 300), "published": _when(e) or now,
             "enclosures": enclosures[:5],
         })
     feed = d.feed
-    return {"title": text_of(feed.get("title") or "")[:200], "site": feed.get("link") or "",
+    return {"title": text_of(feed.get("title") or "")[:200], "site": web_url(feed.get("link")),
             "entries": entries}
 
 

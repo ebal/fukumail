@@ -78,3 +78,36 @@ def test_expired_entries_are_dropped_first(monkeypatch):
     rl.fail("recent")
     rl.fail("new")
     assert set(rl._fails) == {"recent", "new"}
+
+
+def test_token_last_used_is_written_once_a_minute(tmp_path, monkeypatch):
+    """An agent making many calls doesn't write to the database on every one."""
+    from types import SimpleNamespace
+
+    from halcyon import db
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    try:
+        db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0)")
+        db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1, 't', ?, 'hal_x', 0)",
+               (security.token_hash("hal_secret"),))
+        writes = []
+        real_run = db.run
+        monkeypatch.setattr(db, "run", lambda sql, params=(): (writes.append(sql), real_run(sql, params))[1])
+        clock = [1_000_000.0]
+        monkeypatch.setattr(security.time, "time", lambda: clock[0])
+        req = SimpleNamespace(headers={"authorization": "Bearer hal_secret"})
+        for step in (0, 10, 30, 59):                   # first use, then three within the minute
+            clock[0] = 1_000_000 + step
+            assert security.bearer_user(req).email == "me@example.com"
+        assert len(writes) == 1
+        clock[0] = 1_000_000 + 60
+        security.bearer_user(req)
+        assert len(writes) == 2
+        assert db.one("SELECT last_used FROM api_tokens")["last_used"] == 1_000_060
+        assert security.bearer_user(SimpleNamespace(headers={"authorization": "Bearer nope"})) is None
+    finally:
+        db._local.conn.close()
+        db._local.conn = None

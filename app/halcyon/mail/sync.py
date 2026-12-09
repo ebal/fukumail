@@ -48,25 +48,25 @@ class _Subscription:
 class Bus:
     def __init__(self):
         self._lock = threading.Lock()
-        self._subs = {}            # user_id -> set of subscriptions
+        self._subs = {}            # user_id -> {subscription: None}, oldest first (a dict keeps order)
         self._last_seen = {}       # user_id -> time the last page closed
 
     def subscribe(self, user_id):
         sub = _Subscription(user_id, asyncio.get_running_loop())
         with self._lock:
-            subs = self._subs.setdefault(user_id, set())
+            subs = self._subs.setdefault(user_id, {})
             if len(subs) >= MAX_STREAMS_PER_USER:
                 oldest = next(iter(subs))
-                subs.discard(oldest)
+                del subs[oldest]
                 self._put(oldest, {"type": "bye"})
-            subs.add(sub)
+            subs[sub] = None
         manager.user_online(user_id)
         return sub
 
     def unsubscribe(self, sub):
         with self._lock:
-            subs = self._subs.get(sub.user_id, set())
-            subs.discard(sub)
+            subs = self._subs.get(sub.user_id, {})
+            subs.pop(sub, None)
             if not subs:
                 self._subs.pop(sub.user_id, None)
                 self._last_seen[sub.user_id] = time.time()

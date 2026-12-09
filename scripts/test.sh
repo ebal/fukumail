@@ -3,7 +3,7 @@
 # Run FukuMail's checks. Everything runs in containers: the host needs only Docker.
 #
 #   scripts/test.sh            lint + unit tests + end-to-end tests
-#   scripts/test.sh lint       ruff, syntax of every Python and JavaScript file, shellcheck
+#   scripts/test.sh lint       ruff, syntax of every Python and JavaScript file, shellcheck on every script
 #   scripts/test.sh unit       pytest on tests/unit inside the FukuMail image
 #   scripts/test.sh e2e        GreenMail + FukuMail stack, seeded, checked over HTTP
 #
@@ -60,8 +60,11 @@ PY
     [ "$rc" -eq 0 ] && echo "javascript: ok"
     exit "$rc"' || return "${E_LINT}"
   log "shellcheck"
-  docker run --rm -v "${ROOT}/scripts:/mnt:ro" "${SHELLCHECK_IMAGE}" /mnt/test.sh || return "${E_LINT}"
-  echo "shellcheck: ok"
+  # Every script, not just this one. The image has no shell, so the names are listed here.
+  local scripts=() f
+  for f in "${ROOT}"/scripts/*.sh; do scripts+=("/mnt/${f##*/}"); done
+  docker run --rm -v "${ROOT}/scripts:/mnt:ro" "${SHELLCHECK_IMAGE}" "${scripts[@]}" || return "${E_LINT}"
+  echo "shellcheck: ok (${#scripts[@]} scripts)"
 }
 
 run_unit() {
