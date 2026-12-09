@@ -339,7 +339,8 @@ def other_filters():
     sock.sendall(b"STARTTLS\r\n")
     until_ok()
     ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # GreenMail's self-signed test certificate
     sock = ctx.wrap_socket(sock)
     f = sock.makefile("rb")
     until_ok()

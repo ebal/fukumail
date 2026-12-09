@@ -97,12 +97,25 @@ log.info("Halcyon %s (static %s): %d plugins found, %d enabled", __version__, BU
 _IMPORT = re.compile(r"""(\b(?:from|import)\s*\(?\s*)(['"])(\./[\w-]+\.js)\2""")
 
 
+JS_DIR = os.path.realpath(os.path.join(STATIC, "js"))
+
+
+def _module_path(name: str):
+    """The file of one of the app's modules, or None: a plain name, inside static/js."""
+    if not re.fullmatch(r"[\w-]+\.js", name):
+        return None
+    path = os.path.realpath(os.path.join(JS_DIR, name))
+    if not path.startswith(JS_DIR + os.sep) or not os.path.isfile(path):
+        return None
+    return path
+
+
 @functools.lru_cache(maxsize=64)
 def _module(name: str, versioned: bool):
     """A module of the app, and its ETag. Versioned, its imports of sibling modules get the
     same ?v=, so the whole module graph can be cached for a year like the page's own
     <script> (and isn't mixed with an older release's modules after an upgrade)."""
-    with open(os.path.join(STATIC, "js", name), encoding="utf-8") as fh:
+    with open(_module_path(name), encoding="utf-8") as fh:
         src = fh.read()
     if versioned:
         src = _IMPORT.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}?v={BUILD}{m.group(2)}", src)
@@ -113,7 +126,7 @@ def _module(name: str, versioned: bool):
 @app.get("/static/js/{name}", include_in_schema=False)
 def static_module(name: str, request: Request):
     # Registered before the /static mount, so it answers for the app's modules.
-    if not re.fullmatch(r"[\w-]+\.js", name) or not os.path.isfile(os.path.join(STATIC, "js", name)):
+    if not _module_path(name):
         return Response(status_code=404)
     body, etag = _module(name, request.query_params.get("v") == BUILD)
     headers = {"Cache-Control": static_cache(request), "ETag": etag}

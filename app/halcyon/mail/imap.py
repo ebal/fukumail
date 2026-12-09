@@ -83,6 +83,7 @@ def quote(name: str) -> str:
 
 def tls_context(verify=True):
     ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2   # Python's default too; stated so it can't slip
     if not verify:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE

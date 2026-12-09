@@ -75,6 +75,7 @@ def connection(url, allow_private=False, timeout=10, verify=True):
     ip = resolve(parts.hostname, port, allow_private)
     if parts.scheme == "https":
         ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         if not verify:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE

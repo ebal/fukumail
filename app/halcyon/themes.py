@@ -14,7 +14,7 @@ import re
 
 STATIC_THEMES = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "themes")
 USER_THEMES = os.path.join(os.environ.get("HALCYON_DATA", "/data"), "themes")
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}\.css$")
+NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}\.css")   # used with fullmatch
 
 
 def _meta(path):
@@ -32,7 +32,7 @@ def list_themes():
         if not os.path.isdir(base):
             continue
         for fname in sorted(os.listdir(base)):
-            if not NAME_RE.match(fname):
+            if not NAME_RE.fullmatch(fname):
                 continue
             meta = _meta(os.path.join(base, fname))
             tid = fname[:-4] if origin == "builtin" else "user-" + fname[:-4]
@@ -48,7 +48,10 @@ def list_themes():
 
 
 def user_theme_path(fname):
-    if not NAME_RE.match(fname):
+    if not NAME_RE.fullmatch(fname):
         return None
-    path = os.path.join(USER_THEMES, fname)
+    base = os.path.realpath(USER_THEMES)
+    path = os.path.realpath(os.path.join(base, fname))
+    if not path.startswith(base + os.sep):   # never outside the themes folder
+        return None
     return path if os.path.isfile(path) else None

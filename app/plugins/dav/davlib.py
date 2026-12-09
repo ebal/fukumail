@@ -92,6 +92,7 @@ class Client:
         self.allow_private, self.timeout = allow_private, timeout
         self.digest, self.nc = None, 0       # the server's Digest challenge, once it sent one
         self.ctx = ssl.create_default_context()
+        self.ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         if not verify:
             self.ctx.check_hostname = False
             self.ctx.verify_mode = ssl.CERT_NONE

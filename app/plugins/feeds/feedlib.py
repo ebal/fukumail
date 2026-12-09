@@ -81,6 +81,7 @@ def fetch(url, etag=None, modified=None, allow_private=False, verify=True):
         ip = _address(parts.hostname, port, allow_private)
         if parts.scheme == "https":
             ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             if not verify:
                 ctx.check_hostname = False
                 ctx.verify_mode = ssl.CERT_NONE

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Every TLS connection (IMAP, POP3, SMTP, ManageSieve, CalDAV/CardDAV, feeds, push) now states TLS 1.2 as the oldest version it accepts. This was already Python's default, so nothing changes in practice; it just can't slip.
+- User theme files and the app's JavaScript modules are served only from inside their own folders, and a theme name must match in full: before, a name ending in a newline was accepted. Neither could reach another file, because names were already limited to letters, digits, `-` and `_`.
+
 ## [0.18.2] - 2026-12-09
 
 ### Added
