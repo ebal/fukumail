@@ -10,7 +10,7 @@ name: fukumail
 services:
   halcyon:
     build: .
-    image: halcyon-webmail:${VERSION:-0.18.1}
+    image: halcyon-webmail:${VERSION:-0.18.2}
     container_name: halcyon
     restart: unless-stopped
 
