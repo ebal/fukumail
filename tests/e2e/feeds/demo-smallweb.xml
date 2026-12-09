@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Demo feed for the README screenshots (scripts/screenshots.sh). Fictional. -->
+<rss version="2.0"><channel><title>Small Web Weekly</title><link>http://feeds:8000/smallweb/</link>
+<description>Self-hosting, open source and the independent web.</description>
+<item><title>Self-hosting your mail in 2026: what changed</title><link>http://feeds:8000/smallweb/mail-2026</link><guid isPermaLink="false">s6</guid>
+  <pubDate>Wed, 09 Dec 2026 06:00:00 GMT</pubDate>
+  <description><![CDATA[<p>DMARC is everywhere, IPv6 is normal and the big providers finally explain why they reject a message.
+  Running your own server is still work, but it is <i>predictable</i> work.</p>]]></description></item>
+<item><title>A tiny RSS reader in 200 lines</title><link>http://feeds:8000/smallweb/rss-200</link><guid isPermaLink="false">s5</guid>
+  <pubDate>Mon, 07 Dec 2026 12:00:00 GMT</pubDate>
+  <description><![CDATA[<p>Feeds are just XML. Fetch, parse, store the GUID, done.</p>]]></description></item>
+<item><title>Why plain ES modules still win</title><link>http://feeds:8000/smallweb/es-modules</link><guid isPermaLink="false">s4</guid>
+  <pubDate>Thu, 03 Dec 2026 10:00:00 GMT</pubDate>
+  <description><![CDATA[<p>No bundler, no build step, and the browser caches each file on its own.</p>]]></description></item>
+<item><title>Backups you have actually restored</title><link>http://feeds:8000/smallweb/backups</link><guid isPermaLink="false">s3</guid>
+  <pubDate>Sat, 28 Nov 2026 15:00:00 GMT</pubDate>
+  <description><![CDATA[<p>A backup you never restored is a hope, not a backup.</p>]]></description></item>
+</channel></rss>

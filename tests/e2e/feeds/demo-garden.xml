@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Demo feed for the README screenshots (scripts/screenshots.sh). Fictional. -->
+<rss version="2.0"><channel><title>The Slow Garden</title><link>http://feeds:8000/garden/</link>
+<description>Notes from a small city garden.</description>
+<item><title>Winter sowing in milk jugs</title><link>http://feeds:8000/garden/winter-sowing</link><guid isPermaLink="false">g5</guid>
+  <pubDate>Tue, 08 Dec 2026 07:30:00 GMT</pubDate>
+  <description><![CDATA[<p>Cut a jug in half, add four inches of compost, sow, tape it shut and leave it outside.
+  The cold does the work: seeds sprout when they are ready, already hardened off.</p>
+  <p>Good candidates: <b>kale, poppies, snapdragons</b> and most perennials.</p>]]></description></item>
+<item><title>The best tool I bought this year</title><link>http://feeds:8000/garden/hori-hori</link><guid isPermaLink="false">g4</guid>
+  <pubDate>Fri, 04 Dec 2026 09:00:00 GMT</pubDate>
+  <description><![CDATA[<p>A hori-hori knife: trowel, saw and ruler in one. It lives in my back pocket now.</p>]]></description></item>
+<item><title>Planning beds on graph paper</title><link>http://feeds:8000/garden/graph-paper</link><guid isPermaLink="false">g3</guid>
+  <pubDate>Mon, 30 Nov 2026 18:00:00 GMT</pubDate>
+  <description><![CDATA[<p>One square is one foot. Tomatoes get four, lettuce one, and the path gets more than you think.</p>]]></description></item>
+<item><title>Leaves are not waste</title><link>http://feeds:8000/garden/leaves</link><guid isPermaLink="false">g2</guid>
+  <pubDate>Wed, 25 Nov 2026 08:00:00 GMT</pubDate>
+  <description><![CDATA[<p>Shred them with the mower and pile them up. By spring you have leaf mould, free.</p>]]></description></item>
+</channel></rss>

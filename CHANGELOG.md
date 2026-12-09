@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Screenshots in the README, of the desktop app and of an iPhone. Every message, person and event in them is made up.
+- `scripts/screenshots.sh` takes them again: it fills a fresh test stack with demo data (`tests/e2e/demo.py`) and takes the pictures with Playwright.
+
 ## [0.19.0] - 2026-12-09
 
 ### Added

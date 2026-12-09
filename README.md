@@ -2,6 +2,25 @@
 
 Halcyon is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
 
+### Screenshots
+
+<a href="docs/screenshots/inbox.png"><img src="docs/screenshots/inbox.png" alt="The inbox and a conversation in the Morning theme"></a>
+
+<table>
+<tr><td width="50%"><a href="docs/screenshots/dark.png"><img src="docs/screenshots/dark.png" alt="Tokyo Night theme, a message with four attachments"></a><br>Fifteen themes. Here Tokyo Night, with a message and its attachments.</td><td width="50%"><a href="docs/screenshots/compose.png"><img src="docs/screenshots/compose.png" alt="Writing a message in a window next to the conversation"></a><br>Write next to the conversation. Send later, and drafts kept on the device.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/search.png"><img src="docs/screenshots/search.png" alt="The search builder with a query being built"></a><br>The search builder writes the query for you.</td><td width="50%"><a href="docs/screenshots/attachment-preview.png"><img src="docs/screenshots/attachment-preview.png" alt="A photo attachment in the large preview"></a><br>Preview pictures, PDFs and Office files without downloading.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/phishing.png"><img src="docs/screenshots/phishing.png" alt="A phishing message with its warnings"></a><br>Look-alike senders and deceptive links get a clear warning.</td><td width="50%"><a href="docs/screenshots/newsletter.png"><img src="docs/screenshots/newsletter.png" alt="A newsletter with trackers blocked and one-click unsubscribe"></a><br>Trackers blocked, and one-click unsubscribe.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/invitation.png"><img src="docs/screenshots/invitation.png" alt="A meeting invitation with Add to calendar"></a><br>Invitations go into your calendar in one click.</td><td width="50%"><a href="docs/screenshots/calendar.png"><img src="docs/screenshots/calendar.png" alt="The calendar in the Work week view"></a><br>CalDAV calendars: month, week, work week and agenda.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/contacts.png"><img src="docs/screenshots/contacts.png" alt="The CardDAV address book"></a><br>CardDAV contacts, also used for address suggestions.</td><td width="50%"><a href="docs/screenshots/feeds.png"><img src="docs/screenshots/feeds.png" alt="RSS and Atom feeds next to the mail"></a><br>Follow sites and blogs through RSS and Atom.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" alt="The Later page with a snoozed message and a scheduled send"></a><br>Snoozed mail and scheduled sends in one place.</td><td width="50%"><a href="docs/screenshots/filters.png"><img src="docs/screenshots/filters.png" alt="Server-side filters in Settings"></a><br>Filters run on your mail server, even with Halcyon closed.</td></tr>
+</table>
+
+On an iPhone it installs as an app, with the same features:
+
+<table><tr><td width="25%"><a href="docs/screenshots/phone-inbox.png"><img src="docs/screenshots/phone-inbox.png" alt="The inbox on an iPhone"></a></td><td width="25%"><a href="docs/screenshots/phone-reader.png"><img src="docs/screenshots/phone-reader.png" alt="Reading a conversation on an iPhone"></a></td><td width="25%"><a href="docs/screenshots/phone-calendar.png"><img src="docs/screenshots/phone-calendar.png" alt="The calendar agenda on an iPhone"></a></td><td width="25%"><a href="docs/screenshots/phone-compose.png"><img src="docs/screenshots/phone-compose.png" alt="Writing a message on an iPhone"></a></td></tr></table>
+
+All the mail, people and events in these pictures are made up. `scripts/screenshots.sh` takes them again from demo data.
+
 ### Features
 
 - **Quiet design**: a pastel palette and 15 themes: Morning, Dusk, Sakura, Dracula, Solarized, Nord, Gruvbox, Catppuccin, Rosé Pine and Tokyo Night, in light and dark versions. Each theme is one CSS file of design tokens, and you can add your own.

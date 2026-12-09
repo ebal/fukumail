@@ -159,8 +159,9 @@ def connect(deadline=60):
             time.sleep(1)
 
 
-s = connect()
-for m in msgs:
-    s.send_message(m, to_addrs=['me@example.com'])
-s.quit()
-print('sent', len(msgs))
+if __name__ == '__main__':      # demo.py imports the helpers above without sending these
+    s = connect()
+    for m in msgs:
+        s.send_message(m, to_addrs=['me@example.com'])
+    s.quit()
+    print('sent', len(msgs))
