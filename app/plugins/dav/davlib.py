@@ -136,7 +136,9 @@ class Client:
         for _ in range(6):
             parts = urlsplit(url)
             conn = self._connection(parts)
-            path = parts.path or "/"
+            # Hrefs are kept unquoted (multistatus unquotes them): quote them again for the wire,
+            # once, so a list called "my tasks" works and "my%20tasks" doesn't become "my%2520tasks".
+            path = quote(unquote(parts.path or "/"), safe=PATH_SAFE)
             if parts.query:
                 path += "?" + parts.query
             auth = self._auth(method, path) if send_auth else None
@@ -163,7 +165,8 @@ class Client:
                 if send_auth and ch and not self.token and (not retried or ch.get("stale", "").lower() == "true"):
                     self.digest, self.nc, retried = ch, 0, True
                     continue
-                raise DavError("The server didn't accept the username or password", 401)
+                raise DavError("The calendar server didn't accept the username or password. "
+                               "Check them in Settings → Calendars & contacts.", 401)
             if res.status not in ok:
                 raise DavError(f"The server answered {res.status} {res.reason} for {method} {urlsplit(url).path}", res.status)
             return res.status, {k.lower(): v for k, v in res.getheaders()}, payload, url
@@ -188,6 +191,9 @@ class Client:
     def report(self, href, body, depth=1):
         _, _, payload, final = self.request("REPORT", href, body, depth=depth, ok=(207,))
         return multistatus(payload, final)
+
+
+PATH_SAFE = "/:@!$&'()*+,;="        # RFC 3986 pchar, besides letters, digits and -._~
 
 
 def multistatus(payload, base):

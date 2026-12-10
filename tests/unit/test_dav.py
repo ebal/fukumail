@@ -376,3 +376,67 @@ def test_a_redirect_to_another_port_gets_no_password():
     finally:
         other.shutdown()
         home.shutdown()
+
+
+def test_hrefs_with_spaces_and_odd_characters_reach_the_server():
+    """multistatus gives hrefs unquoted ("/cal/my tasks/a b.ics"): they're quoted again on
+    the wire, and an href that is already quoted isn't quoted twice."""
+    import http.server
+    import threading
+
+    paths = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            paths.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        c = dl.Client(f"http://127.0.0.1:{srv.server_port}/dav.php/", "me", "pw", allow_private=True)
+        c.request("GET", "/dav.php/calendars/me/my tasks/a b.ics", ok=(200,))
+        c.request("GET", "/dav.php/calendars/me/my%20tasks/caf%C3%A9.ics", ok=(200,))
+        c.request("GET", "/dav.php/calendars/me@example.com/ünï 50%.ics", ok=(200,))
+        assert paths == ["/dav.php/calendars/me/my%20tasks/a%20b.ics", "/dav.php/calendars/me/my%20tasks/caf%C3%A9.ics",
+                         "/dav.php/calendars/me@example.com/%C3%BCn%C3%AF%2050%25.ics"]
+    finally:
+        srv.shutdown()
+
+
+def test_a_wrong_calendar_password_is_not_a_fukumail_sign_out():
+    """The browser takes any 401 as "you're signed out of FukuMail"."""
+    from fastapi import HTTPException
+    _spec2 = importlib.util.spec_from_file_location("dav_plugin", ROOT / "plugins" / "dav" / "plugin.py")
+    mod = importlib.util.module_from_spec(_spec2)
+    _spec2.loader.exec_module(mod)
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_PROPFIND(self):  # noqa: N802
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="dav"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        c = mod.davlib.Client(f"http://127.0.0.1:{srv.server_port}/", "me", "wrong", allow_private=True)
+        with pytest.raises(mod.DavError) as d:
+            c.propfind("/", "<d:resourcetype/>")
+        assert d.value.status == 401                                  # discovery still tells it apart
+        with pytest.raises(HTTPException) as e:
+            mod._fail(d.value)
+        assert e.value.status_code == 400 and "calendar server" in e.value.detail and "Settings" in e.value.detail
+    finally:
+        srv.shutdown()

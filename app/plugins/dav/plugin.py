@@ -42,8 +42,9 @@ pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="dav")
 
 
 def _fail(exc):
+    # The calendar server's 401 becomes a 400: the browser takes any 401 as "signed out of FukuMail".
     if isinstance(exc, DavError):
-        raise HTTPException(exc.status if exc.status in (400, 401) else 409 if exc.status == 412 else 502, str(exc)) from exc
+        raise HTTPException(400 if exc.status in (400, 401) else 409 if exc.status == 412 else 502, str(exc)) from exc
     raise exc
 
 

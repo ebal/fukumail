@@ -415,7 +415,10 @@ check("sieve preview", 'fileinto "Newsletters"' in pv.get("script", "") and "vac
 
 # --- calendars & contacts against Radicale ---------------------------------------------
 D = "/api/plugins/dav"
-call("POST", f"{D}/accounts", {"url": "http://radicale:5232/", "username": "me", "password": "wrong"}, expect=401)
+# A wrong calendar password is a 400: the browser takes any 401 as "signed out of FukuMail".
+bad = call("POST", f"{D}/accounts", {"url": "http://radicale:5232/", "username": "me", "password": "wrong"}, expect=400)
+check("wrong dav password says so", "calendar server didn't accept" in str(bad), bad)
+call("GET", "/api/me")                                       # still signed in
 dav = call("POST", f"{D}/accounts", {"url": "http://radicale:5232/", "username": "me", "password": "pw", "label": "Radicale"})
 check("dav account added", dav.get("label") == "Radicale" and dav.get("homes", {}).get("calendar"), dav)
 check("dav password never sent back", "secret" not in dav and "password" not in json.dumps(dav))

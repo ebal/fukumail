@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Calendars & contacts: a wrong or changed calendar password no longer signs you out of FukuMail. The page says the calendar server didn't accept it, and where to fix it.
+- Calendars & contacts: calendars, task lists and address books with a space or other special characters in their address (made by another app) now work.
+
 ## [0.21.1] - 2026-12-10
 
 ### Security
