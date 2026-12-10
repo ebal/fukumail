@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Tasks: a board under Apps with To do, In progress, Done and Cancelled, over the task lists on your CalDAV server (Baïkal, Nextcloud, Radicale…). Phones and other task apps see the same tasks. Drag cards between columns, or use "Move to…" on a phone; each move can be undone.
+- Tasks: a board under Apps with To do, In progress, On hold, Done and Cancelled, over the task lists on your CalDAV server (Baïkal, Nextcloud, Radicale…). Phones and other task apps see the same tasks. Drag cards between columns, or use "Move to…" on a phone; each move can be undone.
 - "Make a task" on every email turns it into a card with the subject, the sender and the start of the text. The card links back, and opens the email again.
 - New task lists can be made in Settings → Calendars & contacts.
 - Agent tools `list_tasks`, `create_task` and `move_task`. Tasks an agent adds get the label "agent".

@@ -539,7 +539,11 @@ def event_only(ics):
 
 # --- tasks ----------------------------------------------------------------------------------
 
-TODO_STATUSES = ("NEEDS-ACTION", "IN-PROCESS", "COMPLETED", "CANCELLED")
+RFC_STATUSES = ("NEEDS-ACTION", "IN-PROCESS", "COMPLETED", "CANCELLED")
+# The board's columns. RFC 5545 has no "on hold": FukuMail keeps STATUS open (so other apps
+# see an open task) and marks it with its own property, which other apps keep and ignore.
+HOLD, HOLD_PROP = "ON-HOLD", "X-FUKUMAIL-STATUS"
+TODO_STATUSES = ("NEEDS-ACTION", "IN-PROCESS", HOLD, "COMPLETED", "CANCELLED")
 MAX_TITLE, MAX_NOTES, MAX_LABELS = 300, 20000, 20
 
 
@@ -582,10 +586,12 @@ def todo_fields(ics):
     if t is None or any(True for _ in cal.walk("VEVENT")):
         return None
     status = str(t.get("STATUS") or "NEEDS-ACTION").upper()
-    if status not in TODO_STATUSES:
+    if status not in RFC_STATUSES:
         status = "NEEDS-ACTION"
     if status == "NEEDS-ACTION" and t.get("COMPLETED") is not None:
         status = "COMPLETED"            # some apps only set COMPLETED
+    if status in ("NEEDS-ACTION", "IN-PROCESS") and str(t.get(HOLD_PROP) or "").upper() == HOLD:
+        status = HOLD                   # done or cancelled in another app wins over the mark
     due = t.get("DUE")
     url = str(t.get("URL") or "")
     try:
@@ -670,7 +676,10 @@ def build_todo(fields, existing=None):
     if "status" in fields or not existing:
         status = str(fields.get("status") or "NEEDS-ACTION").upper()
         if status not in TODO_STATUSES:
-            raise DavError("Status is NEEDS-ACTION, IN-PROCESS, COMPLETED or CANCELLED", 400)
+            raise DavError("Status is NEEDS-ACTION, IN-PROCESS, ON-HOLD, COMPLETED or CANCELLED", 400)
+        put(HOLD_PROP, HOLD if status == HOLD else None)
+        if status == HOLD:              # keep a started task started; anything else is to do
+            status = "IN-PROCESS" if str(t.get("STATUS") or "").upper() == "IN-PROCESS" else "NEEDS-ACTION"
         put("STATUS", status)
         if status == "COMPLETED":
             if t.get("COMPLETED") is None:

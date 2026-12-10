@@ -7,7 +7,8 @@ screen (cached for a minute); contacts are copied locally and kept in step by ET
 address suggestions in the composer are instant.
 
 Tasks (VTODO) live on the server too, so phones and other apps see the same board. The
-board's four columns are the standard STATUS values; a card made from an email keeps a
+board's columns are the standard STATUS values plus On hold (an open task with FukuMail's
+own mark, which other apps ignore); a card made from an email keeps a
 `mid:` link (RFC 2392) to its Message-ID.
 
 The protocol pieces are in davlib.py. Passwords are encrypted with APP_SECRET.
@@ -816,7 +817,7 @@ def register(api):
             raise HTTPException(400, str(exc)) from exc
 
     @api.mcp_tool("list_tasks", "The user's tasks (CalDAV VTODO) from every shown task list. status filters: "
-                  "NEEDS-ACTION (to do), IN-PROCESS, COMPLETED or CANCELLED.", {
+                  "NEEDS-ACTION (to do), IN-PROCESS, ON-HOLD, COMPLETED or CANCELLED.", {
                       "type": "object", "properties": {"status": {"type": "string",
                                                                   "enum": ["", *davlib.TODO_STATUSES]}}})
     def mcp_tasks(user, args):
@@ -841,7 +842,7 @@ def register(api):
                                                          "due": args.get("due"), "priority": args.get("priority") or 0,
                                                          "labels": labels})
 
-    @api.mcp_tool("move_task", "Move a task to another column: NEEDS-ACTION, IN-PROCESS, COMPLETED or CANCELLED.", {
+    @api.mcp_tool("move_task", "Move a task to another column: NEEDS-ACTION, IN-PROCESS, ON-HOLD, COMPLETED or CANCELLED.", {
         "type": "object", "properties": {"account": {"type": "string"}, "list": {"type": "string"}, "href": {"type": "string"},
                                          "status": {"type": "string", "enum": list(davlib.TODO_STATUSES)}},
         "required": ["account", "list", "href", "status"]})

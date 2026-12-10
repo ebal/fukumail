@@ -658,8 +658,9 @@ Halcyon.plugin('dav', (app) => {
 
   /* ===================================================================== tasks */
   // A board over the tasks (VTODO) in the CalDAV account: the columns are the standard
-  // STATUS values, so phones and other apps agree on where each card is.
-  const COLUMNS = [['NEEDS-ACTION', 'To do'], ['IN-PROCESS', 'In progress'], ['COMPLETED', 'Done'], ['CANCELLED', 'Cancelled']];
+  // STATUS values, so phones and other apps agree on where each card is. On hold is
+  // FukuMail's own: other apps see those tasks as open (see davlib.HOLD).
+  const COLUMNS = [['NEEDS-ACTION', 'To do'], ['IN-PROCESS', 'In progress'], ['ON-HOLD', 'On hold'], ['COMPLETED', 'Done'], ['CANCELLED', 'Cancelled']];
   const colName = (s) => (COLUMNS.find((c) => c[0] === s) || COLUMNS[0])[1];
   const PRIORITIES = [[0, 'None'], [1, 'High'], [5, 'Medium'], [9, 'Low']];
   const prioName = (p) => (!p ? '' : p <= 4 ? 'High' : p === 5 ? 'Medium' : 'Low');
@@ -674,7 +675,7 @@ Halcyon.plugin('dav', (app) => {
     const days = Math.round((dayStart(d) - today) / 864e5);
     const label = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday'
       : fmt(d, { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
-    const open = t.status === 'NEEDS-ACTION' || t.status === 'IN-PROCESS';
+    const open = t.status !== 'COMPLETED' && t.status !== 'CANCELLED';
     return { label, late: open && days < 0, soon: open && days >= 0 && days <= 1 };
   }
 
@@ -796,7 +797,7 @@ Halcyon.plugin('dav', (app) => {
 
   function cardMenu(anchor, t) {
     app.menu(anchor, [
-      ...COLUMNS.filter(([s]) => s !== t.status).map(([s, l]) => ({ label: `Move to ${l}`, icon: s === 'COMPLETED' ? 'check' : s === 'CANCELLED' ? 'x' : 'list', onClick: () => moveTask(t, s) })),
+      ...COLUMNS.filter(([s]) => s !== t.status).map(([s, l]) => ({ label: `Move to ${l}`, icon: s === 'COMPLETED' ? 'check' : s === 'CANCELLED' ? 'x' : s === 'ON-HOLD' ? 'clock' : 'list', onClick: () => moveTask(t, s) })),
       ...(t.message_id ? [{ label: 'Open the email', icon: 'mail', onClick: () => openMail(t) }] : []),
       { label: 'Delete', icon: 'trash', danger: true, onClick: () => deleteTask(t) },
     ]);

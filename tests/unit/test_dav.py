@@ -297,6 +297,20 @@ def test_moving_a_card_sets_the_standard_fields():
         dl.build_todo({"status": "DONE"}, ics)
 
 
+def test_on_hold_is_an_open_task_with_our_mark():
+    ics, _ = dl.build_todo({"title": "A", "status": "IN-PROCESS"})
+    held, _ = dl.build_todo({"status": "ON-HOLD"}, ics)
+    assert "X-FUKUMAIL-STATUS:ON-HOLD" in held and "STATUS:IN-PROCESS" in held      # other apps: still started
+    assert dl.todo_fields(held)["status"] == "ON-HOLD"
+    fresh, _ = dl.build_todo({"title": "B", "status": "ON-HOLD"})
+    assert "STATUS:NEEDS-ACTION" in fresh and dl.todo_fields(fresh)["status"] == "ON-HOLD"
+    back, _ = dl.build_todo({"status": "NEEDS-ACTION"}, held)
+    assert "X-FUKUMAIL-STATUS" not in back and dl.todo_fields(back)["status"] == "NEEDS-ACTION"
+    # Finished in another app, which kept our mark: done wins.
+    done_elsewhere = held.replace("STATUS:IN-PROCESS", "STATUS:COMPLETED")
+    assert dl.todo_fields(done_elsewhere)["status"] == "COMPLETED"
+
+
 def test_other_apps_fields_are_kept():
     f = dl.todo_fields(OTHER_APP_TODO)
     assert f["labels"] == ["home", "money", "urgent"] and f["title"] == "Pay the bill"
