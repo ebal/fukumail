@@ -96,7 +96,7 @@ function applyPrefs() {
   document.body.classList.toggle('density-compact', p.density === 'compact');
   document.body.classList.toggle('reading-serif', p.reading_font === 'serif');
   const link = $('#theme');
-  const url = window.halcyonThemeUrl(p.theme || S.me?.app?.default_theme || 'auto');
+  const url = window.halcyonThemeUrl(p.theme || S.me?.app?.default_theme || 'auto', lightTheme(), darkTheme());
   if (!link.href.endsWith(url)) link.href = url;
   link.onload = syncThemeColor;
   syncThemeColor();
@@ -118,6 +118,10 @@ function syncThemeColor() {
   const bg = getComputedStyle(document.querySelector('.list-pane') || document.body).backgroundColor;
   if (meta && bg && bg !== 'rgba(0, 0, 0, 0)') meta.content = bg;
 }
+
+// The person's light and dark themes: Match system and the moon/sun button switch between them.
+const lightTheme = () => prefs().theme_light || S.me?.app?.default_theme_light || 'light';
+const darkTheme = () => prefs().theme_dark || S.me?.app?.default_theme_dark || 'dark';
 
 function themeMode() {
   const id = prefs().theme || S.me?.app?.default_theme || 'auto';
@@ -1711,7 +1715,7 @@ function bind() {
   applyRail();
   $('#theme-toggle').onclick = () => {
     const dark = themeMode() === 'dark';
-    setPref('theme', dark ? (prefs().theme_light || 'light') : (prefs().theme_dark || 'dark'));
+    setPref('theme', dark ? lightTheme() : darkTheme());
   };
 
   // sidebar
@@ -2030,6 +2034,8 @@ function useMe(me) {
   localStorage.setItem('halcyon.prefs', JSON.stringify(me.prefs || {}));
   localStorage.setItem('halcyon.themes', JSON.stringify(me.themes || []));
   localStorage.setItem('halcyon.defaultTheme', me.app.default_theme || 'auto');
+  localStorage.setItem('halcyon.defaultLight', me.app.default_theme_light || 'light');
+  localStorage.setItem('halcyon.defaultDark', me.app.default_theme_dark || 'dark');
   $('#brand-name').textContent = me.app.name;
   $('#brand-link').setAttribute('aria-label', `${me.app.name}: Inbox`);
   $('#who').textContent = me.user.email;

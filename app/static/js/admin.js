@@ -138,12 +138,16 @@ function pageMail() {
 
 function pageGeneral() {
   const themes = (cfg.themes || []).map((t) => [t.id, t.name]);
+  const lights = (cfg.themes || []).filter((t) => t.mode !== 'dark').map((t) => [t.id, t.name]);
+  const darks = (cfg.themes || []).filter((t) => t.mode === 'dark').map((t) => [t.id, t.name]);
   return `<h1>General</h1><p class="lead">How FukuMail looks and behaves for everyone. People can still pick their own theme.</p>
     ${section({ id: 'app', title: 'Appearance & behaviour', iconName: 'drop', resetSection: 'app',
       fields: [
         { key: 'app.name', label: 'Name', hint: 'Shown in the sidebar, tab title and sign-in page.' },
         { key: 'app.base_url', label: 'Public URL', placeholder: 'https://mail.example.com', hint: 'The address people use. With https:// offline mode and app install work.' },
         { key: 'app.default_theme', label: 'Default theme', type: 'select', options: [['auto', 'Match system (light / dark)'], ...themes] },
+        [{ key: 'app.default_theme_light', label: 'Match system: light', type: 'select', options: lights },
+          { key: 'app.default_theme_dark', label: 'Match system: dark', type: 'select', options: darks }],
         [{ key: 'app.session_days', label: 'Stay signed in (days)', type: 'number' }, { key: 'app.max_attachment_mb', label: 'Attachment limit (MB)', type: 'number' }, { key: 'app.poll_seconds', label: 'Check for mail every (s) without live updates', type: 'number' }],
       ] })}
     ${section({ id: 'offline', title: 'Offline', iconName: 'cloud', resetSection: 'offline',

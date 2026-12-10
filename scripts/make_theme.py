@@ -73,7 +73,22 @@ def rgba(h, alpha):
 
 # Palettes: background ramp, text ramp, accent, status colours, and eight tag colours
 # (lavender, mint, peach, sky, butter, rose, sage, lilac in the default theme).
+# flat=True: no coloured shapes behind the sign-in page.
 PALETTES = {
+    "classic-light": dict(
+        name="Classic light", mode="light", author="FukuMail", flat=True,
+        description="White and neutral grey, a blue accent and clear colours. No pastels.",
+        bg="#f4f5f7", sidebar="#eef0f3", surface="#ffffff", surface2="#f3f4f6", border="#dcdfe4",
+        text="#1d2025", text2="#4a505a", text3="#6b717c",
+        accent="#1f6fd1", accent_strong="#1557a8", danger="#c8322b", success="#1d7f3c", warn="#a55f00",
+        tags=["#6b4fc8", "#1d8a42", "#e06a0c", "#1f6fd1", "#d49a00", "#d33a32", "#0f8c84", "#c02a6f"]),
+    "classic-dark": dict(
+        name="Classic dark", mode="dark", author="FukuMail", flat=True,
+        description="Neutral dark grey, a blue accent and clear colours. No pastels.",
+        bg="#1c1d20", sidebar="#18191b", surface="#222326", surface2="#2a2b2f", border="#35363b",
+        text="#e7e9ec", text2="#b9bdc4", text3="#959aa3",
+        accent="#6ea8f7", accent_strong="#9cc3fa", danger="#f2837a", success="#79c78f", warn="#f2c75c",
+        tags=["#a993e6", "#79c78f", "#f5a46a", "#6ea8f7", "#f2c75c", "#f2837a", "#5fcdc2", "#ef8fbd"]),
     "dracula": dict(
         name="Dracula", mode="dark", author="FukuMail (Dracula palette, draculatheme.com, MIT)",
         description="The classic purple-and-pink night palette.",
@@ -190,6 +205,12 @@ def build(pid, p):
     # Secondary and faint text (dates, hints) must be readable on every surface they sit
     # on, selected and checked rows included: move them toward the main text colour.
     surfaces = [bg, p["sidebar"], p["surface"], p["surface2"], surface3, accent_soft]
+    # Tag text must be readable on its own tag colour, and as text on the sidebar and the
+    # list (folder names take these colours too).
+    edge = "#ffffff" if dark else "#000000"
+    pairs = [(b, readable(f, [b, p["sidebar"], p["surface"], bg], edge)) for b, f in pairs]
+    if p.get("flat"):
+        blobs = [bg, bg, bg]                     # no coloured shapes behind the sign-in page
     text2 = readable(p["text2"], surfaces, p["text"], need=secondary_need(p["text"], surfaces))
     text3 = readable(p["text3"], surfaces, p["text"])
     lines = [

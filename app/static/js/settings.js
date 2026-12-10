@@ -51,11 +51,22 @@ function render(app, tab, body) {
   if (tab === 'appearance') {
     const cur = p.theme || me.app.default_theme || 'auto';
     const all = me.themes || [];
-    const auto = { id: 'auto', name: 'Match system', mode: 'light + dark', url: '/static/themes/light.css' };
+    const lights = all.filter((t) => t.mode !== 'dark');
+    const darks = all.filter((t) => t.mode === 'dark');
+    // Match system switches between the person's light and dark themes (the moon/sun button too).
+    const light = p.theme_light || me.app.default_theme_light || 'light';
+    const dark = p.theme_dark || me.app.default_theme_dark || 'dark';
+    const pick = (key, list, value, label) => `<label class="pair-pick"><span class="faint">${label}</span>
+      <select class="input" data-pref-text="${key}" aria-label="Match system: ${label.toLowerCase()} theme">${list.map((t) =>
+        `<option value="${esc(t.id)}"${t.id === value ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`;
+    const auto = { id: 'auto', name: 'Match system', mode: 'light + dark', url: (lights.find((t) => t.id === light) || {}).url || '/static/themes/light.css' };
     html += `<h3>Appearance</h3>
-      <div class="themes">${[auto, ...all.filter((t) => t.mode !== 'dark')].map((t) => themeCard(t, cur)).join('')}</div>
+      ${setting('Your light and dark themes', 'Match system follows your device between these two, and the moon/sun button switches between them',
+        `<div class="pair">${pick('theme_light', lights, light, 'Light')}${pick('theme_dark', darks, dark, 'Dark')}</div>`)}
+      <h4>Light</h4>
+      <div class="themes">${[auto, ...lights].map((t) => themeCard(t, cur)).join('')}</div>
       <h4>Dark</h4>
-      <div class="themes">${all.filter((t) => t.mode === 'dark').map((t) => themeCard(t, cur)).join('')}</div>
+      <div class="themes">${darks.map((t) => themeCard(t, cur)).join('')}</div>
       <h4>Text</h4>
       ${setting('Text size', 'Also: the + and − buttons above a message', `<div class="row" style="min-width:14rem"><span class="faint">A</span><input type="range" min="0.85" max="1.6" step="0.05" value="${p.font_scale || 1}" data-pref="font_scale" class="grow" aria-label="Text size"><span style="font-size:1.3rem">A</span></div>`)}
       ${setting('Message list', 'Compact hides previews and fits more on screen', seg('density', p.density || 'comfortable', [['comfortable', 'Comfortable'], ['compact', 'Compact']]))}
@@ -505,7 +516,9 @@ export function openSettings(app, tab) {
       app.setPref('theme', theme.dataset.theme);
       const t = (app.state.me.themes || []).find((x) => x.id === theme.dataset.theme);
       if (t) app.setPref(t.mode === 'dark' ? 'theme_dark' : 'theme_light', t.id);  // the light/dark toggle remembers it
-      $$('[data-theme]', dlg).forEach((b) => b.setAttribute('aria-pressed', b === theme));
+      const y = body.scrollTop;
+      render(app, 'appearance', body);                // the light/dark pair above follows the pick
+      body.scrollTop = y;
       return;
     }
     const actBtn = e.target.closest('button[data-action-role]');
@@ -605,6 +618,11 @@ export function openSettings(app, tab) {
     const t = e.target;
     if (t.dataset.pref === 'font_scale') app.setPref('font_scale', Number(t.value));
     if (t.dataset.prefText) app.setPref(t.dataset.prefText, t.value);
+    if (t.dataset.prefText === 'theme_light' || t.dataset.prefText === 'theme_dark') {
+      const y = body.scrollTop;
+      render(app, 'appearance', body);                // the Match system card shows the light one
+      body.scrollTop = y;
+    }
     if (t.dataset.prefNum) app.setPref(t.dataset.prefNum, Number(t.value));
     if (t.dataset.identField && t.tagName !== 'SELECT') saveIdentities(app, body);
     if (t.dataset.sigField) saveSignatures(app, body);

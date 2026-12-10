@@ -39,6 +39,11 @@ To change only a few colours, import a built-in theme first, as `sakura.css` doe
 `@mode` is `light` or `dark`. It tells the light/dark toggle and the "Match system" choice
 which kind of theme this is.
 
+"Match system" shows one light and one dark theme, following the device. Each person picks
+the pair in **Settings → Appearance** (the moon/sun button switches between the same two).
+The admin sets the pair for everyone else (**General → Match system: light / dark**, or
+`app.default_theme_light` and `app.default_theme_dark` in `config.yaml`).
+
 ## Generate one from a palette
 
 `scripts/make_theme.py` turns about a dozen colours into a complete theme file, so you

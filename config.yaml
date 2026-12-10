@@ -12,6 +12,9 @@ app:
   # auto (follow the device's light/dark setting), light, dark, sakura,
   # or the id of one of your themes in data/themes/ (user-<file name>)
   default_theme: auto
+  # What "auto" shows when the device is light or dark (people can pick their own pair)
+  default_theme_light: light
+  default_theme_dark: dark
   session_days: 30
   max_attachment_mb: 25
   poll_seconds: 60

@@ -95,7 +95,7 @@ Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
 
 | Key | Shape |
 | --- | --- |
-| `theme`, `theme_light`, `theme_dark` | Theme id; the moon/sun button switches between the last two |
+| `theme`, `theme_light`, `theme_dark` | Theme id (`auto`: Match system); `theme_light` and `theme_dark` are the pair that Match system and the moon/sun button switch between |
 | `font_scale`, `density`, `reading_font`, `view_mode` | Reading settings |
 | `folder_actions` | `{account_id: {archive, junk, trash, delete: "trash"\|"permanent", junk_keywords}}` |
 | `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `prev` or `list` |

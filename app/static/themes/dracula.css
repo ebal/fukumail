@@ -42,12 +42,12 @@
   --shadow-2: 0 24px 50px -18px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
   --ring: 0 0 0 3px rgba(189, 147, 249, 0.35);
 
-  --p0-bg: #4c4465; --p0-fg: #c7a3fa;
+  --p0-bg: #4c4465; --p0-fg: #caa8fa;
   --p1-bg: #345b49; --p1-fg: #6afb8f;
   --p2-bg: #5a4c46; --p2-fg: #ffc382;
   --p3-bg: #415766; --p3-fg: #9cecfd;
   --p4-bg: #575b4d; --p4-fg: #f3fb9d;
-  --p5-bg: #5a3e5a; --p5-fg: #ff8dcf;
+  --p5-bg: #5a3e5a; --p5-fg: #ff92d1;
   --p6-bg: #465351; --p6-fg: #b2daaf;
   --p7-bg: #514a66; --p7-fg: #dcb8ff;
 

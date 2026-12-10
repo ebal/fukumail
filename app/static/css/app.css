@@ -317,6 +317,15 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .setting:last-child { border-bottom: 0; }
 .setting .text { min-width: 0; }
 .setting .text .hint { margin-top: .15rem; }
+.pair { display: flex; gap: .6rem; flex: none; }
+.pair-pick { display: grid; gap: .2rem; font-size: .82rem; }
+.pair-pick .input { width: 10.5rem; }
+@media (max-width: 760px) {
+  .setting:has(.pair) { flex-wrap: wrap; gap: .7rem; }
+  .pair { flex: 1 1 100%; }
+  .pair-pick { flex: 1; min-width: 0; }
+  .pair-pick .input { width: 100%; }
+}
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .8rem; }
 .theme-card { border: 2px solid var(--border); border-radius: var(--radius); padding: .5rem; cursor: pointer; background: var(--surface); text-align: left; color: var(--text); transition: border-color var(--speed); }
 .theme-card[aria-pressed="true"] { border-color: var(--accent); }

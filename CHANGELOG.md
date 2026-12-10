@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Classic light and Classic dark themes: neutral white and grey, or neutral dark grey, with a blue accent and clear colours instead of pastels.
+- Match system can follow any light and dark theme. Pick the pair in Settings → Appearance; the moon/sun button switches between the same two. Admins set the pair for everyone else in General.
+
+### Changed
+
+- Tag and folder colours in Nord, Nord Snow, Catppuccin Latte, Rosé Pine, Rosé Pine Dawn, Solarized, Gruvbox Dark and Dracula are a little stronger where they were hard to read as text.
+
 ## [0.21.2] - 2026-12-10
 
 ### Fixed

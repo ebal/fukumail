@@ -42,14 +42,14 @@
   --shadow-2: 0 24px 50px -18px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
   --ring: 0 0 0 3px rgba(250, 189, 47, 0.35);
 
-  --p0-bg: #554347; --p0-fg: #da98aa;
+  --p0-bg: #554347; --p0-fg: #dfa6b6;
   --p1-bg: #465040; --p1-fg: #9fc990;
-  --p2-bg: #5f422a; --p2-fg: #fe933c;
-  --p3-bg: #444a46; --p3-fg: #96b2a7;
+  --p2-bg: #5f422a; --p2-fg: #fea053;
+  --p3-bg: #444a46; --p3-fg: #a4bcb2;
   --p4-bg: #5e4f2f; --p4-fg: #fbc74e;
-  --p5-bg: #5e3630; --p5-fg: #fc6452;
+  --p5-bg: #5e3630; --p5-fg: #fd8c7f;
   --p6-bg: #4f4f2d; --p6-fg: #c3c547;
-  --p7-bg: #52454c; --p7-fg: #cea0be;
+  --p7-bg: #52454c; --p7-fg: #d4abc6;
 
   --blob-1: #534045;
   --blob-2: #562f2b;

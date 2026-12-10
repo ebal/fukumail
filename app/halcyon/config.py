@@ -20,6 +20,8 @@ DEFAULTS = {
         "name": "FukuMail",
         "base_url": "",
         "default_theme": "auto",
+        "default_theme_light": "light",       # what "auto" shows in the day, unless people pick their own
+        "default_theme_dark": "dark",
         "session_days": 30,
         "max_attachment_mb": 25,
         "poll_seconds": 60,

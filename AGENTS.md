@@ -22,7 +22,7 @@ the code.
 - **No build step, no new frontend dependencies.** Plain ES modules, CSS custom
   properties, and Feather-style icons in `static/js/icons.js`.
 - **Use theme tokens** (`var(--accent)`, `var(--p0-bg)` ... `var(--p7-fg)`,
-  `var(--danger)`) and never hard-coded colours, so all 15 themes keep working.
+  `var(--danger)`) and never hard-coded colours, so all 17 themes keep working.
   Generate new themes with `scripts/make_theme.py`.
 - **Schema changes are migrations**: append to `db.MIGRATIONS`. Don't edit shipped ones.
 - **New user preference?** Add the key to `api.PREF_KEYS` and to the table in

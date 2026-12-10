@@ -147,6 +147,8 @@ def me(user: User = Depends(current_user)):
         "app": {
             "name": config.get("app.name"), "version": __version__,
             "default_theme": config.get("app.default_theme"),
+            "default_theme_light": config.get("app.default_theme_light") or "light",
+            "default_theme_dark": config.get("app.default_theme_dark") or "dark",
             "poll_seconds": config.get("app.poll_seconds", 60),
             "push": bool(config.get("sync.push", True)),
             "max_attachment_mb": config.get("app.max_attachment_mb", 25),
