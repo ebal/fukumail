@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-10
+
 ### Fixed
 
 - Calendars & contacts: a wrong or changed calendar password no longer signs you out of FukuMail. The page says the calendar server didn't accept it, and where to fix it.
