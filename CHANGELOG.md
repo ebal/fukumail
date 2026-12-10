@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-10
+
 ### Added
 
 - Tasks: a board under Apps with To do, In progress, On hold, Done and Cancelled, over the task lists on your CalDAV server (Baïkal, Nextcloud, Radicale…). Phones and other task apps see the same tasks. Drag cards between columns, or use "Move to…" on a phone; each move can be undone.
