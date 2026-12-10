@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-10
+
 ### Added
 
 - Select all: a button above the list, and a box in the selection bar, select every message shown. When a folder or search has more than are loaded, "Select all N in this search" selects them all (up to 2,000), ready to archive, move, delete, tag or mark read. Right-click a message, or press and hold it on a phone, and choose Select to start selecting.
