@@ -242,6 +242,7 @@ Built-in plugins:
 | `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures, text files and Office files (Word, Excel, PowerPoint, OpenDocument) |
 | `phishing-check` | Warns about look-alike sender domains, fake addresses in the sender's name, free-mail Reply-To and links that open a different site than they show |
 | `later` | Send later and snooze, with a Later page under Apps |
+| `templates` | Saved replies and snippets, inserted from the composer with their formatting; `{first_name}`, `{my_name}` and `{date}` are filled in. Agents can list them over MCP |
 | `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |

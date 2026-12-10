@@ -20,12 +20,15 @@ class RecipientField {
   }
 
   bind() {
+    // Close only our own suggestions: never a menu something else opened meanwhile.
+    const close = () => { if (this.suggesting) { this.suggesting = false; closeMenu(); } };
     const suggest = debounce(async () => {
       const q = this.input.value.trim();
-      if (q.length < 2 || !navigator.onLine) return closeMenu();
+      if (q.length < 2 || !navigator.onLine) return close();
       try {
         const { contacts } = await api('/api/contacts/suggest?q=' + encodeURIComponent(q));
-        if (!contacts.length || this.input !== document.activeElement) return closeMenu();
+        if (!contacts.length || this.input !== document.activeElement) return close();
+        this.suggesting = true;
         menu(this.input, contacts.map((c) => ({
           label: c.name ? `${c.name} — ${c.email}` : c.email, icon: 'users',
           onClick: () => { this.add(c.name ? `${c.name} <${c.email}>` : c.email); this.input.value = ''; this.input.focus(); },
@@ -37,7 +40,7 @@ class RecipientField {
       else suggest();
     });
     this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && this.input.value.trim()) { e.preventDefault(); this.commit(); closeMenu(); }
+      if (e.key === 'Enter' && this.input.value.trim()) { e.preventDefault(); this.commit(); closeMenu(); this.suggesting = false; }
       if (e.key === 'ArrowDown' && $('.menu')) { e.preventDefault(); $('.menu button')?.focus(); }
       if (e.key === 'Backspace' && !this.input.value && this.values.length) this.remove(this.values.length - 1);
     });

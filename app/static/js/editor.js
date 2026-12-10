@@ -211,6 +211,34 @@ export class Editor {
 
   get text() { return this.value().text; }
 
+  /* What you wrote, without the signature and the quoted message: {text, html}. html is ''
+     when there's no formatting. (Templates saves this.) */
+  ownPart() {
+    if (this.format === 'text') {
+      const t = this.textarea.value;
+      const cut = t.search(/^(-- |On .+ wrote:|---------- Forwarded message ----------)$/m);
+      return { text: (cut >= 0 ? t.slice(0, cut) : t).replace(/\s+$/, ''), html: '' };
+    }
+    const d = this.area.cloneNode(true);
+    d.querySelectorAll('[data-sig], [data-quote]').forEach((x) => x.remove());
+    return { text: htmlToText(d), html: d.querySelector(FORMATTED) ? d.innerHTML : '' };
+  }
+
+  /* Insert {text, html} at the cursor (at the start if the cursor was never in the text).
+     html is cleaned first; plain text keeps its lines. */
+  insert({ text = '', html = '' }) {
+    if (this.format === 'text') {
+      const t = this.textarea;
+      t.focus();
+      const add = text || htmlToText(this.fromHtml(html));
+      t.setRangeText(add, t.selectionStart, t.selectionEnd, 'end');
+      this.onChange();
+      return;
+    }
+    if (!this.saved) this.focus(true);
+    this.insertHtml(html ? cleanHtml(html, { tables: true }) : textToHtml(text));
+  }
+
   /* Switch between formatted and plain text. Going plain asks first when formatting would go. */
   setFormat(format) {
     if (format === this.format) return true;

@@ -181,8 +181,9 @@ app.addFolderMenuItems((f, anchor) => (f.role ? [] : [{ label: 'Say hi', icon: '
 
 // Veto or change something before it happens. Return false to stop. Interceptors run
 // lowest `order` first (default 0); undo-send uses 100 because it takes over sending.
-// The composer: composer.form(payload) (FormData with the attachments, as /api/send
-// takes it), composer.hold() (hide it and drop its local draft while you send),
+// The composer: composer.editor (insert({text, html}) at the cursor; ownPart() is what was
+// written, without signature and quote; see templates), composer.form(payload) (FormData with
+// the attachments, as /api/send takes it), composer.hold() (hide it and drop its local draft while you send),
 // composer.resume() (bring it back to edit) and composer.finish() (close it: sent).
 app.intercept('beforeSend', async (payload, composer) => true, { order: 0 });
 ```
@@ -207,7 +208,7 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 `app.api(path, {method, body, form})`, `app.toast(text, {action, onAction, error, timeout})` (returns `{el, close}`),
 `app.menu(anchor, items)` (an item is `{label, icon, hint, key, danger, onClick}`; `key` is a keyboard shortcut, hidden on touch screens), `app.icon(name)`, `app.esc(text)`, `app.state`, `app.prefs`,
 `app.setPref(key, value)`, `app.next()`, `app.prev()`, `app.reply('reply'|'all'|'forward')`,
-`app.compose({to, subject, text})`, `app.archive()`, `app.trash(items, {permanent})`,
+`app.compose({to, subject, text})`, `app.editor({format, html, text, onChange, placeholder})` (a formatted-text editor of your own: put its `toolbar` and `el` on the page; `value()` gives `{text, html}`), `app.archive()`, `app.trash(items, {permanent})`,
 `app.junk()`, `app.notJunk()`, `app.toggleRead()`,
 `app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`, `app.toggleRail()`,
 `app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`,

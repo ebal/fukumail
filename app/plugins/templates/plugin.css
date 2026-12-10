@@ -1,0 +1,18 @@
+/* Templates: the composer's "save as" form, and Settings → Templates. Theme tokens only. */
+.tpl-save { display: grid; gap: .4rem; padding: .3rem .5rem .5rem; }
+.tpl-save > div { display: flex; gap: .4rem; }
+.tpl-save .input { flex: 1; min-width: 0; }
+.tpl-subj { display: flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--text-2); min-height: 2rem; }
+.tpl-list .grow { display: grid; gap: .15rem; }
+.tpl-preview { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-form { display: grid; gap: .2rem; max-width: 40rem; }
+.tpl-editor { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-s, 8px); background: var(--surface); overflow: hidden; }
+.tpl-editor .ed { min-height: 11rem; max-height: 22rem; }
+.tpl-editor .ed-area { padding: .7rem .8rem; }
+.tpl-editor .ed-area:focus-visible { box-shadow: none; }
+.tpl-editor .ed-bar { border-top: 0; border-bottom: 1px solid var(--border); }
+.tpl-editor:focus-within { border-color: var(--accent); }
+@media (max-width: 760px) {
+  .tpl-list > div { flex-wrap: wrap; }
+  .tpl-list .grow { flex-basis: 100%; }
+}

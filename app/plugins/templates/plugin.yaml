@@ -1,0 +1,11 @@
+id: templates
+name: Templates
+description: >-
+  Saved replies and snippets. Insert one in the composer with the Templates button, at the
+  cursor, keeping its formatting. {first_name}, {name}, {my_name} and {date} are filled in.
+  Save what you wrote as a template, and edit them in Settings → Templates.
+version: 1.0.0
+author: FukuMail
+category: writing
+enabled_by_default: true
+settings: []

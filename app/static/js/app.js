@@ -7,7 +7,7 @@ import {
   closeMenu, hashIndex, installTooltips,
 } from './util.js';
 import { Composer } from './compose.js';
-import { signatureHtml, textToHtml as editorHtml } from './editor.js';
+import { Editor, signatureHtml, textToHtml as editorHtml } from './editor.js';
 import { openSettings } from './settings.js';
 
 injectSprite();
@@ -2011,6 +2011,7 @@ const appApi = {
     return openMessage({ account: Number(account), folder, uid: Number(uid) });
   },
   addSettingsTab(t) { settingsTabs.push(t); },
+  editor: (opts) => new Editor(opts),
   addFolderMenuItems(fn) { folderMenuItems.push(fn); },
   get settingsTabs() { return settingsTabs; },
   get composer() { return composer && !composer.closed ? composer : null; },
