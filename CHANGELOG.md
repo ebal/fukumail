@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The sidebar shows 福 in place of the coloured square, and only 福 when the sidebar is collapsed.
 - Tag and folder colours in Nord, Nord Snow, Catppuccin Latte, Rosé Pine, Rosé Pine Dawn, Solarized, Gruvbox Dark and Dracula are a little stronger where they were hard to read as text.
 
 ## [0.21.2] - 2026-12-10
