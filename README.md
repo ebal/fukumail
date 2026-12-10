@@ -30,6 +30,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Rich ⇄ text**: switch any message between its original HTML and clean text. Plain-text mail is shown with links and paragraphs.
 - **Actions without menus**: Reply, Reply all and Forward sit next to each other. Archive, Junk and a red Delete appear on hover over a row. Right-click any message for every action.
 - **Your folders, your rules**: choose which folder Archive and Junk use, and whether Delete moves to Trash or deletes for good. Settings are per account. Junk also teaches the server's spam filter.
+- **Formatted or plain text**: bold, lists, links and quotes from a small toolbar or the keyboard (`- ` starts a list). Pasted text keeps its formatting but not its fonts and colours. Replies quote the original cleanly; replies to plain-text mail stay plain text.
 - **Several From addresses and signatures**: pick the sender while writing. Replies come from the address the mail was sent to.
 - **Drag and drop**: drag messages onto folders, tags, Junk or Trash, or files onto a message you're writing. Shift- or Ctrl-click to select several.
 - **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.

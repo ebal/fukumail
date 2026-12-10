@@ -262,6 +262,7 @@ PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "sig
              "theme_light", "theme_dark",  # what the light/dark toggle switches between
              "nav_rail",            # true: the sidebar is collapsed to icons (wide screens)
              "time_format",         # "auto" | "24" | "12": how times are shown everywhere
+             "compose_format",      # "html" (formatted, the default) | "text": how new messages start
              "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
              "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
              }
@@ -404,6 +405,12 @@ def message_body(account: int, folder: str, uid: int, images: int = 0, user: Use
         "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-cache",
     })
+
+
+@router.get("/message/compose")
+def message_for_compose(account: int, folder: str, uid: int, user: User = Depends(current_user)):
+    """The message's HTML, cleaned to quote in a reply or forward, or to edit a draft again."""
+    return service.message_for_compose(user, account, folder, uid)
 
 
 @router.get("/message/source")

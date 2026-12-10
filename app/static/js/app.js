@@ -7,6 +7,7 @@ import {
   closeMenu, hashIndex, installTooltips,
 } from './util.js';
 import { Composer } from './compose.js';
+import { signatureHtml, textToHtml as editorHtml } from './editor.js';
 import { openSettings } from './settings.js';
 
 injectSprite();
@@ -1290,12 +1291,20 @@ function identityFor(msg) {
 function signatureText(id) { return signatures().find((x) => x.id === id)?.text || ''; }
 
 /* ======================================================================== compose */
+// Formatted or plain text: what you chose in Settings → Writing (formatted unless you changed it).
+const composeFormat = () => (prefs().compose_format === 'text' ? 'text' : 'html');
+
 function compose(opts = {}) {
   const account = opts.account || S.open?.msg?.account || S.cur.account || S.accounts[0]?.id;
+  // A draft saved on this device before formatting existed is plain text.
+  opts = { ...opts, format: opts.format || (opts.restoreId ? 'text' : composeFormat()) };
   if (!('identity' in opts)) {
     const ident = defaultIdentity();
     opts = { ...opts, identity: ident?.id || '', signature: opts.signature ?? ident?.signature ?? '' };
-    if (opts.signature && !opts.text && !opts.restoreId) opts.text = `\n\n-- \n${signatureText(opts.signature)}`;
+    if (opts.signature && !opts.text && !opts.restoreId) {
+      opts.text = `\n\n-- \n${signatureText(opts.signature)}`;
+      opts.html = `<div><br></div>${signatureHtml(signatureText(opts.signature))}`;
+    }
   }
   if (composer && !composer.closed) {
     if (composer.isEmpty()) composer.close(true);
@@ -1307,25 +1316,44 @@ function compose(opts = {}) {
   return composer;
 }
 
+const quoteHead = (msg) => `On ${longDate(msg.date).replace(/ \(.*\)$/, '')}, ${msg.from?.name || msg.from?.email} wrote:`;
+
 function quoteText(msg) {
-  const head = `On ${longDate(msg.date).replace(/ \(.*\)$/, '')}, ${msg.from?.name || msg.from?.email} wrote:`;
-  return `\n\n${head}\n` + (msg.text || '').split('\n').map((l) => '> ' + l).join('\n');
+  return `\n\n${quoteHead(msg)}\n` + (msg.text || '').split('\n').map((l) => '> ' + l).join('\n');
 }
 
-function reply(mode = 'reply') {
+/* The original message as editor HTML, for a formatted reply or forward: its own HTML
+   (cleaned by the server: no styles or images), or its text when it has none or we're offline. */
+async function quoteHtml(msg) {
+  if (msg.has_html && navigator.onLine) {
+    try {
+      const { html } = await api('/api/message/compose?' + qs({ account: msg.account, folder: msg.folder, uid: msg.uid }));
+      if (html) return html;
+    } catch { /* fall back to the text */ }
+  }
+  return editorHtml(msg.text || '');
+}
+
+async function reply(mode = 'reply') {
   const msg = S.open?.msg;
   if (!msg) return;
+  // A reply to a plain-text message starts in plain text too.
+  const format = msg.has_html ? composeFormat() : 'text';
+  const original = format === 'html' ? await quoteHtml(msg) : '';
   const me = new Set(S.accounts.map((a) => a.email.toLowerCase()));
   const fmt = (p) => (p.name ? `${p.name} <${p.email}>` : p.email);
   const subj = msg.subject || '';
   const ident = identityFor(msg);
   const sigId = ident?.signature || '';
   const sig = sigId && signatureText(sigId) ? `\n\n-- \n${signatureText(sigId)}` : '';
+  const sigHtml = `<div><br></div>${sigId && signatureText(sigId) ? signatureHtml(signatureText(sigId)) : ''}`;
   if (mode === 'forward') {
-    const head = ['', '', '---------- Forwarded message ----------', `From: ${fmt(msg.from)}`, `Date: ${longDate(msg.date)}`,
-      `Subject: ${subj}`, `To: ${(msg.to || []).map(fmt).join(', ')}`, '', ''].join('\n');
+    const lines = ['---------- Forwarded message ----------', `From: ${fmt(msg.from)}`, `Date: ${longDate(msg.date)}`,
+      `Subject: ${subj}`, `To: ${(msg.to || []).map(fmt).join(', ')}`];
+    const head = ['', '', ...lines, '', ''].join('\n');
     return compose({
-      identity: ident?.id || '', signature: sigId,
+      identity: ident?.id || '', signature: sigId, format,
+      html: `${sigHtml}<div data-quote>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}<div><br></div>${original}</div>`,
       account: msg.account, subject: /^fwd?:/i.test(subj) ? subj : `Fwd: ${subj}`, text: sig + head + (msg.text || ''),
       forward_of: { account: msg.account, folder: msg.folder, uid: msg.uid },
       forwardFiles: (msg.attachments || []).filter((a) => !a.inline),
@@ -1344,7 +1372,8 @@ function reply(mode = 'reply') {
   if (me.has((msg.from?.email || '').toLowerCase()) && msg.to?.length) to = msg.to.map(fmt);
   if (mode === 'all') cc = cc.filter((c) => !me.has((parseAddr(c) || '').toLowerCase()));
   compose({
-    identity: ident?.id || '', signature: sigId,
+    identity: ident?.id || '', signature: sigId, format,
+    html: `${sigHtml}<div data-quote><div>${esc(quoteHead(msg))}</div><blockquote>${original}</blockquote></div>`,
     account: msg.account, to, cc, subject: /^re:/i.test(subj) ? subj : `Re: ${subj}`,
     text: sig + quoteText(msg), in_reply_to: msg.msgid, references: msg.references,
     reply_of: { account: msg.account, folder: msg.folder, uid: msg.uid },
@@ -1357,7 +1386,9 @@ async function openDraftFromServer(item) {
   try {
     const msg = await api('/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid }));
     const fmt = (p) => (p.name ? `${p.name} <${p.email}>` : p.email);
+    const html = msg.has_html ? (await api('/api/message/compose?' + qs({ account: item.account, folder: item.folder, uid: item.uid }))).html : '';
     compose({
+      format: html ? 'html' : 'text', html,
       identity: identities().find((i) => i.email.toLowerCase() === (msg.from?.email || '').toLowerCase())?.id ?? '',
       signature: '',
       account: msg.account, to: (msg.to || []).map(fmt), cc: (msg.cc || []).map(fmt), subject: msg.subject,

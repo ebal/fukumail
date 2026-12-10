@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Formatted messages: bold, italic, underline, strikethrough, lists, links and quotes, from a toolbar or the keyboard (Ctrl/⌘+B, I, U, K; typing `- `, `1. ` or `> ` starts a list or a quote). Formatting is on for new messages; turn it off for one message with the Aa button, or for good in Settings → Writing.
+- Replies to formatted mail quote it with its formatting (without its styles or images). Replies to plain-text mail stay plain text.
+- Pasting from Word, Google Docs or a web page keeps bold, italics, links and lists, and drops fonts, colours and images. Ctrl/⌘+Shift+V pastes plain text.
+- Sent formatted mail has a plain-text part too, and no colours of your theme. Drafts, Send later, Undo send and the offline outbox keep the formatting.
+- API and MCP: `html` in `/api/send`, `/api/drafts`, `create_draft` and `send_message`, and `/api/message/compose` for a message's HTML to quote.
+
+### Security
+
+- HTML sent through `/api/send` and `/api/drafts` is now cleaned to simple formatting before it goes out.
+
 ## [0.23.0] - 2026-12-10
 
 ### Added

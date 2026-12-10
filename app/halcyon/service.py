@@ -487,6 +487,32 @@ def message_body_html(user, account_id, folder, uid, images=False):
 
 
 @mail_errors
+def message_for_compose(user, account_id, folder, uid):
+    """A message's HTML made safe to quote in a reply or forward, or to edit again (a draft):
+    structure and simple formatting only, no styles or images (parse.sanitize_compose).
+    html is "" for a plain-text message."""
+    acc, be = _backend(user, account_id)
+    raw, _ = _raw(acc, be, folder, uid)
+    parsed = parse.parse_message(raw)
+    return {"html": parse.sanitize_compose(parsed["html"]) if parsed["html"] else ""}
+
+
+def _with_html(payload):
+    """A message with formatting: the HTML part cleaned for sending, and a plain-text part
+    made from it when the caller sent none. Without (usable) HTML, plain text only."""
+    html = payload.get("html")
+    if html in (None, ""):
+        return {**payload, "html": None}
+    if not isinstance(html, str):
+        raise HTTPException(400, "html must be text")
+    if len(html) > 2_000_000:
+        raise HTTPException(413, "The message is too long")
+    if not parse.sanitize_compose(html):
+        return {**payload, "html": None}
+    return {**payload, "html": parse.outgoing_html(html), "text": payload.get("text") or parse.html_to_text(html)}
+
+
+@mail_errors
 def attachment(user, account_id, folder, uid, part):
     acc, be = _backend(user, account_id)
     raw, _ = _raw(acc, be, folder, uid)
@@ -687,6 +713,7 @@ def _forwarded_attachments(user, ref):
 @mail_errors
 def send(user, payload, uploads=()):
     check_may_send(user)
+    payload = _with_html(payload)
     acc, be = _backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")
@@ -730,6 +757,7 @@ def send(user, payload, uploads=()):
 
 @mail_errors
 def save_draft(user, payload, uploads=()):
+    payload = _with_html(payload)
     acc, be = _backend(user, payload.get("account"))
     msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, list(uploads))
     drafts = be.role_folder("drafts", create_name="Drafts")

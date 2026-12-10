@@ -1,5 +1,7 @@
-// The compose sheet: recipients as chips, autosave to this device, server drafts, offline outbox.
+// The compose sheet: recipients as chips, formatted or plain text (editor.js), autosave to
+// this device, server drafts, offline outbox.
 import { api } from './api.js';
+import { Editor } from './editor.js';
 import { icon } from './icons.js';
 import { store } from './store.js';
 import { $, $$, esc, debounce, fileSize, toast, menu, closeMenu, parseRecipient } from './util.js';
@@ -112,11 +114,12 @@ export class Composer {
         <button class="icon-btn" data-c="close" aria-label="Close (keeps a draft)">${icon('x')}</button>
       </div>
       <div class="compose-fields"></div>
-      <div class="compose-body"><textarea aria-label="Message" placeholder="Write something kind…"></textarea></div>
+      <div class="compose-body"></div>
       <div class="compose-files"></div>
       <div class="compose-foot">
         <button class="btn btn-primary" data-c="send">${icon('send')}Send</button>
         <button class="icon-btn" data-c="attach" aria-label="Attach files" data-tip="Attach">${icon('clip')}</button>
+        <button class="icon-btn" data-c="format" aria-label="Formatting" data-tip="Formatting: off for plain text">${icon('type')}</button>
         <span class="status" aria-live="polite"></span>
         <button class="icon-btn" data-c="save" aria-label="Save draft" data-tip="Save draft">${icon('drafts')}</button>
         <button class="icon-btn btn-danger" data-c="discard" aria-label="Discard" data-tip="Discard">${icon('trash')}</button>
@@ -150,8 +153,11 @@ export class Composer {
         this[b.dataset.show].input.focus();
       });
     }
-    this.body = $('textarea', el);
-    this.body.value = o.text || '';
+    this.editor = new Editor({ format: o.format, html: o.html, text: o.text, onChange: () => this.changed() });
+    $('.compose-body', el).append(this.editor.el);
+    $('.compose-foot', el).before(this.editor.toolbar);
+    this.body = this.editor.textarea;          // the plain-text field
+    this.formatButton();
     this.fileInput = $('input[type=file]', el);
     this.status = $('.status', el);
     document.body.append(el);
@@ -159,7 +165,7 @@ export class Composer {
     this.bind();
     setTimeout(() => {
       if (!this.to.values.length) this.to.input.focus();
-      else { this.body.focus(); this.body.setSelectionRange(0, 0); this.body.scrollTop = 0; }
+      else this.editor.focus();
     }, 50);
   }
 
@@ -196,10 +202,23 @@ export class Composer {
     return row;
   }
 
+  formatButton() {
+    const b = $('[data-c="format"]', this.el);
+    const on = this.editor.format === 'html';
+    b.setAttribute('aria-pressed', String(on));
+    b.dataset.tip = on ? 'Formatting: off for plain text' : 'Formatting: bold, lists, links…';
+  }
+
   /* Swap the "-- " block for another signature, leaving the rest of the text alone. */
   setSignature(id) {
     const oldText = this.app.signatureText(this.signature);
     const newText = this.app.signatureText(id);
+    if (this.editor.format === 'html') {
+      this.editor.setSignature(newText);
+      this.signature = id;
+      $$('[data-sig]', this.el).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.sig) === String(id)));
+      return;
+    }
     const block = (t) => `\n\n-- \n${t}`;
     let body = this.body.value;
     if (oldText && body.includes(block(oldText))) {
@@ -216,7 +235,6 @@ export class Composer {
   bind() {
     const el = this.el;
     this.subject.addEventListener('input', () => { $('.title', el).textContent = this.subject.value || 'New message'; this.changed(); });
-    this.body.addEventListener('input', () => this.changed());
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-c]');
       if (!b) return;
@@ -226,6 +244,7 @@ export class Composer {
         close: () => this.close(),
         send: () => this.send(),
         attach: () => this.fileInput.click(),
+        format: () => { if (this.editor.setFormat(this.editor.format === 'html' ? 'text' : 'html')) this.formatButton(); },
         save: () => this.saveServer(true),
         discard: () => this.discard(),
       })[b.dataset.c]?.();
@@ -279,10 +298,11 @@ export class Composer {
 
   payload() {
     const o = this.opts;
+    const { text, html } = this.editor.value();
     return {
       account: this.account, identity: this.identity || undefined, signature: this.signature,
       to: this.to.list, cc: this.cc.list, bcc: this.bcc.list,
-      subject: this.subject.value, text: this.body.value,
+      subject: this.subject.value, text, html, format: this.editor.format,
       in_reply_to: o.in_reply_to, references: o.references, reply_of: o.reply_of,
       forward_of: o.forward_of, include_attachments: true, draft_uid: this.draftUid,
     };
@@ -290,7 +310,8 @@ export class Composer {
 
   isEmpty() {
     const sig = (this.app.signatureText(this.signature) || '').trim();
-    const body = (sig ? this.body.value.replace(sig, '') : this.body.value).replace(/^\s*--\s*$/m, '').trim();
+    const value = this.editor.text;
+    const body = (sig ? value.replace(sig, '') : value).replace(/^\s*--\s*$/m, '').trim();
     return !this.to.values.length && !this.subject.value.trim() && !body && !this.files.length;
   }
 
@@ -371,7 +392,7 @@ export class Composer {
     $('[data-c="send"]', this.el).disabled = false;
     this.status.textContent = '';
     await this.persist();
-    this.body.focus();
+    this.editor.focus(false);
   }
 
   async finish() {
@@ -409,5 +430,5 @@ export class Composer {
     toast('Discarded');
   }
 
-  focus() { this.el.classList.remove('minimized'); this.body.focus(); }
+  focus() { this.el.classList.remove('minimized'); this.editor.focus(false); }
 }

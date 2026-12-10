@@ -94,6 +94,7 @@ function render(app, tab, body) {
   } else if (tab === 'writing') {
     html += `<h3>Writing</h3>
       <div class="field"><label for="s-name">Your name</label><input id="s-name" class="input" data-pref-text="display_name" value="${esc(p.display_name || '')}" placeholder="How people see you"></div>
+      ${setting('Write messages as', 'Formatted lets you use bold, lists and links. Replies to plain-text mail are always plain text. Switch for one message with the Aa button.', seg('compose_format', p.compose_format === 'text' ? 'text' : 'html', [['html', 'Formatted'], ['text', 'Plain text']]))}
       <h4>Send as</h4>
       <p class="hint" style="margin:-.3rem 0 .6rem">Addresses you can pick in “From”. Replies use the address a message was sent to. Your mail server must allow sending as them (an alias).${me.app.identities?.enabled === false ? ' <strong>Your administrator turned extra addresses off.</strong>' : ''}${me.app.identities?.allowed_domains?.length ? ` Allowed domains: ${esc(me.app.identities.allowed_domains.join(', '))}.` : ''}</p>
       <div class="list-rows" id="ident-list">${identRows(app)}</div>

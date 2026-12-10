@@ -39,6 +39,7 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | GET | `/api/message?account=1&folder=INBOX&uid=42` | One message: headers, text, attachments, tags, plugin data |
 | GET | `/api/message/body?…&images=1` | Sanitised HTML body |
 | GET | `/api/message/source?…` | Raw message (.eml) |
+| GET | `/api/message/compose?…` | `{html}`: the message's HTML cleaned to quote in a reply or edit as a draft (no styles or images); `""` for plain text |
 | GET | `/api/attachment?…&part=2` | Download an attachment |
 | POST | `/api/messages/flags` | `{account, folder, uids, add: ["\\Seen"], remove: []}` |
 | POST | `/api/messages/move` | `{account, folder, uids, dest}` |
@@ -49,7 +50,7 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | POST | `/api/folders/empty` | `{account, folder}`: deletes every message in the Trash or Junk folder for good (other folders get 400). Returns `{deleted, role}` |
 | POST | `/api/messages/tags` | `{account, folder, uids, add: ["Work"], remove: []}`. A name in `add` is created on first use; a name in `remove` that doesn't exist is ignored |
 | GET/POST/PUT/DELETE | `/api/tags` | Manage tags: `{name, color}`. Names are unique per person, colours 0-7; a clash or an empty name is a `400` |
-| POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files). `message.smtp` picks a sending server (0 = the account's own); otherwise the From address's, else the default |
+| POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files). `message.smtp` picks a sending server (0 = the account's own); otherwise the From address's, else the default. `message.html` (optional) adds a formatted part: it's cleaned to simple formatting (no styles, images or scripts; links only http, https, mailto), and `message.text` is made from it when empty |
 | GET | `/api/accounts/{id}/sending` | The mail server and the sending servers, with which is the default. Never returns a password |
 | PUT | `/api/accounts/{id}/password` | `{password}`: store a new mail password, after the mail server accepts it |
 | PUT | `/api/accounts/{id}/smtp/0` | `{username, same_password, password}`: the account's own SMTP server, with the mail password or its own (checked by signing in) |
@@ -151,7 +152,7 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
 | `delete_folder` | Delete a folder (its messages go to Trash); needs `confirm: true` |
 | `empty_folder` | Empty the Trash or Junk folder for good; needs `confirm: true` |
 | `list_tags`, `tag_messages` | Tags by id or name (adding a new name creates it; removing an unknown one does nothing) |
-| `create_draft` | Write a draft or a reply draft for you to review; `from` picks an identity |
+| `create_draft` | Write a draft or a reply draft for you to review; `from` picks an identity, `html` adds formatting |
 | `send_message` | Only when the administrator sets `mcp.allow_send: true` and the token may send |
 | `check_sender_domain` | sender-trust plugin: grade a domain's mail set-up |
 | `get_conversation` | conversations plugin: every message in a thread, oldest first |

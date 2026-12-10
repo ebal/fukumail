@@ -143,7 +143,7 @@ def t_tag(user, a):
 def _compose_payload(user, a):
     payload = {"account": a.get("account") or _first_account(user), "to": a.get("to", []),
                "cc": a.get("cc", []), "bcc": a.get("bcc", []), "subject": a.get("subject", ""),
-               "text": a.get("body", ""), "identity": a.get("from") or None}
+               "text": a.get("body", ""), "html": a.get("html") or None, "identity": a.get("from") or None}
     reply = a.get("reply_to")
     if reply:
         orig = service.get_message(user, reply["account"], reply["folder"], reply["uid"])
@@ -179,6 +179,7 @@ def _first_account(user):
 _UIDS = {"type": "array", "items": {"type": "integer"}, "minItems": 1}
 _ADDRS = {"type": "array", "items": {"type": "string"}, "description": 'e.g. ["Ada <ada@example.com>"]'}
 _FROM = {"type": "string", "description": "Identity id or email from list_identities (default: the usual one)"}
+_HTML = {"type": "string", "description": "Optional formatted version of body (simple HTML; cleaned before sending)"}
 _REPLY = _obj({"account": {"type": "integer"}, "folder": {"type": "string"}, "uid": {"type": "integer"}},
               ["account", "folder", "uid"])
 
@@ -225,12 +226,13 @@ TOOLS = {
     "tag_messages": (t_tag, "Add or remove tags (by id or name; new names are created).",
                      _obj({**_SEL, "uids": _UIDS, "add": {"type": "array", "items": {"type": "string"}},
                            "remove": {"type": "array", "items": {"type": "string"}}}, ["account", "folder", "uids"])),
-    "create_draft": (t_draft, "Save a draft (plain text) to the Drafts folder for the user to review and send.",
+    "create_draft": (t_draft, "Save a draft to the Drafts folder for the user to review and send. body is the plain text; "
+                              "html (optional) adds formatting: b, i, u, s, a, ul, ol, li, blockquote, br, div, p.",
                      _obj({"account": {"type": "integer"}, "to": _ADDRS, "cc": _ADDRS, "subject": {"type": "string"},
-                           "body": {"type": "string"}, "reply_to": _REPLY, "from": _FROM}, ["body"])),
-    "send_message": (t_send, "Send a message (only if the administrator allowed sending over MCP).",
+                           "body": {"type": "string"}, "html": _HTML, "reply_to": _REPLY, "from": _FROM}, ["body"])),
+    "send_message": (t_send, "Send a message (only if the administrator allowed sending over MCP). body is the plain text; html (optional) adds formatting.",
                      _obj({"account": {"type": "integer"}, "to": _ADDRS, "cc": _ADDRS, "bcc": _ADDRS,
-                           "subject": {"type": "string"}, "body": {"type": "string"}, "reply_to": _REPLY,
+                           "subject": {"type": "string"}, "body": {"type": "string"}, "html": _HTML, "reply_to": _REPLY,
                            "from": _FROM}, ["body"])),
 }
 

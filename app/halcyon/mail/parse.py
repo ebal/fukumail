@@ -271,6 +271,37 @@ def sanitize_html(html: str, cid_url=None) -> str:
     return clean
 
 
+# HTML people write in the composer (and quoted mail in it): structure and simple formatting
+# only. No styles, classes, images or colours, so it reads well in any client and theme, and
+# quoting a message in a reply can't restyle FukuMail or load anything.
+_COMPOSE_TAGS = {"a", "b", "strong", "i", "em", "u", "s", "strike", "del", "br", "div", "p", "span",
+                 "ul", "ol", "li", "blockquote", "pre", "code", "hr", "sub", "sup",
+                 "h1", "h2", "h3", "h4", "h5", "h6",
+                 "table", "thead", "tbody", "tfoot", "tr", "td", "th"}
+_COMPOSE_ATTRS = {"a": {"href"}, "ol": {"start"}, "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan"}}
+_QUOTE_STYLE = "margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex"
+
+
+def sanitize_compose(html: str) -> str:
+    """Composer HTML: the allowed tags above, links only to http, https and mailto."""
+    return nh3.clean(
+        html or "",
+        tags=_COMPOSE_TAGS,
+        clean_content_tags=_CLEAN_CONTENT | {"style"},
+        attributes=_COMPOSE_ATTRS,
+        url_schemes={"http", "https", "mailto"},
+        link_rel=None,
+        strip_comments=True,
+    ).strip()
+
+
+def outgoing_html(html: str) -> str:
+    """The HTML part of a message being sent: cleaned, quotes marked the way mail clients
+    show them (the only style in it), in a minimal document."""
+    body = sanitize_compose(html).replace("<blockquote>", f'<blockquote style="{_QUOTE_STYLE}">')
+    return f'<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>\n{body}\n</body></html>\n'
+
+
 EMAIL_FRAME = """<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
