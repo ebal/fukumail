@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-10
+
 ### Added
 
 - Templates: saved replies and snippets. The Templates button next to Attach inserts one at the cursor with its formatting, and fills in `{first_name}`, `{name}`, `{my_name}` and `{date}`; a template's subject is used when the message has none. Save what you wrote as a template from the same button, and edit them in Settings → Templates. They're kept on the server, so every device has them. Agents can list them over MCP (`list_templates`).
