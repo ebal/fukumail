@@ -93,9 +93,19 @@ a.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; 
 .filter:hover { background: var(--surface-2); }
 .filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
 
-.bulk { display: flex; align-items: center; gap: .2rem; padding: .3rem .6rem; margin: 0 .6rem .3rem; background: var(--accent-soft); border-radius: 12px; animation: rise 160ms var(--ease) both; }
-.bulk .count { flex: 1; font-size: .85rem; font-weight: 600; color: var(--accent-strong); padding-left: .4rem; }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; padding: .3rem .6rem; margin: 0 .6rem .3rem; background: var(--accent-soft); border-radius: 12px; animation: rise 160ms var(--ease) both; }
+.bulk .count { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; font-weight: 600; color: var(--accent-strong); padding-left: .2rem; }
 .bulk .icon-btn { color: var(--accent-strong); }
+.bulk-all { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; cursor: pointer; }
+.bulk-all input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.bulk-more { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; padding: .15rem .4rem .3rem; font-size: .82rem; color: var(--accent-strong); }
+.bulk-more .linkish { font-weight: 600; }
+.bulk-more .i.spin { animation: spin 1s linear infinite; }
+@media (max-width: 420px) {
+  .bulk { gap: 0; padding: .3rem .35rem; }
+  .bulk .icon-btn, .bulk-all { width: 2.15rem; height: 2.15rem; }
+  .bulk .count-word { display: none; }
+}
 
 /* The list scrolls with its extras (Load more, search notes, the empty state) under it: the
    listbox itself holds only messages, so screen readers see a clean list of options. */

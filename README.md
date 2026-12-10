@@ -32,7 +32,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Your folders, your rules**: choose which folder Archive and Junk use, and whether Delete moves to Trash or deletes for good. Settings are per account. Junk also teaches the server's spam filter.
 - **Formatted or plain text**: bold, lists, links and quotes from a small toolbar or the keyboard (`- ` starts a list). Pasted text keeps its formatting but not its fonts and colours. Replies quote the original cleanly; replies to plain-text mail stay plain text.
 - **Several From addresses and signatures**: pick the sender while writing. Replies come from the address the mail was sent to.
-- **Drag and drop**: drag messages onto folders, tags, Junk or Trash, or files onto a message you're writing. Shift- or Ctrl-click to select several.
+- **Drag and drop**: drag messages onto folders, tags, Junk or Trash, or files onto a message you're writing. Shift- or Ctrl-click to select several, or select all the results of a search at once.
 - **Tags** with pastel colours, kept by Message-ID so they follow a message between folders.
 - **Search** with expressions like `(from:ada OR from:grace) -is:read has:attachment newer_than:30d`. A search builder and saved searches come with it, and with the local index it finds words inside message bodies and attachment names across every folder.
 - **Conversations**: replies grouped together, with earlier messages shown above the one you're reading.

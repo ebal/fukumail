@@ -10,6 +10,15 @@ from halcyon import db
 from halcyon.mail import cache, imap
 
 
+
+def uid_set(spec):
+    """'1:3,7' -> {1, 2, 3, 7}, as an IMAP server reads a UID set."""
+    out = set()
+    for part in spec.split(","):
+        a, _, b = part.partition(":")
+        out.update(range(int(a), int(b or a) + 1))
+    return out
+
 class FakeServer:
     """One folder on a pretend IMAP server. `condstore` toggles HIGHESTMODSEQ."""
 
@@ -56,7 +65,7 @@ class FakeConn:
     def _uids(self, spec):
         if spec == "1:*":
             return sorted(self.s.msgs)
-        return [int(u) for u in spec.split(",") if int(u) in self.s.msgs]
+        return [u for u in sorted(uid_set(spec)) if u in self.s.msgs]
 
     def uid(self, cmd, *args):
         s = self.s
@@ -271,7 +280,7 @@ class TextConn(FakeConn):
         if crit == ["ALL"]:
             return "OK", [" ".join(str(u) for u in sorted(self.s.msgs)).encode()]
         if crit[:1] == ["UID"]:
-            within = {int(u) for u in crit[1].split(",")}
+            within = uid_set(crit[1])
             return "OK", [" ".join(str(u) for u in sorted(within & self.body_hits)).encode()]
         return "OK", [" ".join(str(u) for u in sorted(self.body_hits)).encode()]
 
@@ -322,7 +331,7 @@ def test_unindexed_new_mail_is_searched_on_the_server_by_uid(backend):
     srv, be = _cached(backend, body_hits={6})
     res = be.list("INBOX", 0, 50, "zanzibar", fulltext=_index([6, 5]))
     assert [i["uid"] for i in res["items"]] == [6]
-    assert be.slot.conn.criteria == [["UID", "6,5", "TEXT", '"zanzibar"']]
+    assert be.slot.conn.criteria == [["UID", "5:6", "TEXT", '"zanzibar"']]
 
 
 def test_word_search_without_an_index_uses_the_server(backend):

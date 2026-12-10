@@ -235,7 +235,28 @@ SEARCH_FRESH_SECONDS = 30      # a folder synced this recently isn't checked aga
 
 
 def _uidset(uids):
-    return ",".join(str(int(u)) for u in uids)
+    """'1,3:7,9': exactly consecutive UIDs as a range, so a long selection stays a short
+    command. A range never covers a UID that wasn't asked for."""
+    nums = sorted({int(u) for u in uids})
+    parts = []
+    i = 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        parts.append(str(nums[i]) if i == j else f"{nums[i]}:{nums[j]}")
+        i = j + 1
+    return ",".join(parts)
+
+
+UID_CHUNK = 500      # UIDs per STORE/MOVE/EXPUNGE: keeps each command line well under 8 KB
+
+
+def _uid_chunks(uids, size=UID_CHUNK):
+    """Sorted, distinct UIDs in groups for one command each."""
+    nums = sorted({int(u) for u in uids})
+    for i in range(0, len(nums), size):
+        yield nums[i:i + size]
 
 
 # --- connection pool -----------------------------------------------------------
@@ -764,10 +785,11 @@ class ImapBackend:
     def set_flags(self, folder, uids, add=(), remove=()):
         def work(conn):
             self._select(conn, folder)
-            if add:
-                conn.uid("STORE", _uidset(uids), "+FLAGS.SILENT", "(" + " ".join(add) + ")")
-            if remove:
-                conn.uid("STORE", _uidset(uids), "-FLAGS.SILENT", "(" + " ".join(remove) + ")")
+            for chunk in _uid_chunks(uids):
+                if add:
+                    conn.uid("STORE", _uidset(chunk), "+FLAGS.SILENT", "(" + " ".join(add) + ")")
+                if remove:
+                    conn.uid("STORE", _uidset(chunk), "-FLAGS.SILENT", "(" + " ".join(remove) + ")")
             rows = cache.get(self.account.id, folder, uids)
             for uid, row in rows.items():
                 flags = (set((row["flags"] or "").split()) | set(add)) - set(remove)
@@ -781,19 +803,23 @@ class ImapBackend:
 
         def work(conn):
             self._select(conn, folder)
-            uidset = _uidset(uids)
-            if "MOVE" in self.slot.caps:
-                typ, data = conn.uid("MOVE", uidset, quote(dest))
-            else:
-                typ, data = conn.uid("COPY", uidset, quote(dest))
-                if typ == "OK":
-                    conn.uid("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)")
-                    if "UIDPLUS" in self.slot.caps:
-                        conn.uid("EXPUNGE", uidset)
-                    else:
-                        conn.expunge()
-            if typ != "OK":
-                raise MailError(f"Move failed: {data}")
+            done = []
+            for chunk in _uid_chunks(uids):
+                uidset = _uidset(chunk)
+                if "MOVE" in self.slot.caps:
+                    typ, data = conn.uid("MOVE", uidset, quote(dest))
+                else:
+                    typ, data = conn.uid("COPY", uidset, quote(dest))
+                    if typ == "OK":
+                        conn.uid("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)")
+                        if "UIDPLUS" in self.slot.caps:
+                            conn.uid("EXPUNGE", uidset)
+                        else:
+                            conn.expunge()
+                if typ != "OK":
+                    cache.forget(self.account.id, folder, done)    # the chunks before this one did move
+                    raise MailError(f"Move failed: {data}")
+                done += chunk
             cache.forget(self.account.id, folder, uids)
 
         self.run(work)
@@ -805,10 +831,11 @@ class ImapBackend:
 
         def work(conn):
             self._select(conn, folder)
-            conn.uid("STORE", _uidset(uids), "+FLAGS.SILENT", "(\\Deleted)")
-            if "UIDPLUS" in self.slot.caps:
-                conn.uid("EXPUNGE", _uidset(uids))
-            else:
+            for chunk in _uid_chunks(uids):
+                conn.uid("STORE", _uidset(chunk), "+FLAGS.SILENT", "(\\Deleted)")
+                if "UIDPLUS" in self.slot.caps:
+                    conn.uid("EXPUNGE", _uidset(chunk))
+            if "UIDPLUS" not in self.slot.caps:
                 conn.expunge()
             cache.forget(self.account.id, folder, uids)
 

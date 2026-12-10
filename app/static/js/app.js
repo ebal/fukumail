@@ -396,16 +396,20 @@ function buildQuery() {
   return parts.filter(Boolean).join(' ');
 }
 
-async function loadList({ append = false, silent = false } = {}) {
-  if (S.cur.view) return;
-  const token = ++S.list.token;
-  const offset = append ? S.list.raw.length : 0;
+function listUrl(offset, limit = 50) {
   const q = buildQuery();
   const everywhere = S.filters.has('everywhere') && q;
   const folder = everywhere ? '__all__' : S.cur.folder;
   // "Search the mail server too" holds for this folder and query only.
   const deep = !!q && S.list.deepFor === `${S.cur.account}|${folder}|${q}`;
-  const url = '/api/messages?' + qs({ account: S.cur.account, folder, offset, limit: 50, q, deep: deep ? 1 : undefined });
+  return { q, url: '/api/messages?' + qs({ account: S.cur.account, folder, offset, limit, q, deep: deep ? 1 : undefined }), deep };
+}
+
+async function loadList({ append = false, silent = false } = {}) {
+  if (S.cur.view) return;
+  const token = ++S.list.token;
+  const offset = append ? S.list.raw.length : 0;
+  const { q, url, deep } = listUrl(offset);
   const use = (res) => {
     S.list.searched = !q ? '' : deep ? 'server' : res.local ? 'index' : '';
     const gone = pendingKeys();
@@ -563,19 +567,33 @@ function selection() {
   return S.open ? [S.open.item] : [];
 }
 
+// "Select all N" loads at most this many messages: enough for a search, not a whole mailbox.
+const SELECT_MAX = 2000;
+
 function renderBulk() {
   const n = S.checked.size;
   el.bulk.hidden = !n;
   if (!n) return;
-  el.bulk.innerHTML = `<button class="icon-btn" data-act="clear-check" aria-label="Clear selection">${icon('x')}</button>
-    <span class="count">${n} selected</span>
+  const all = S.list.items.length > 0 && S.list.items.every((i) => S.checked.has(keyOf(i)));
+  const left = S.list.total - S.list.raw.length;
+  const upTo = Math.min(S.list.total, SELECT_MAX);
+  const more = S.selectingAll ? `<span class="bulk-more">${icon('refresh', 'spin')}Selecting ${upTo.toLocaleString()}…</span>`
+    : all && left > 0 && S.list.raw.length < SELECT_MAX
+      ? `<span class="bulk-more">All ${S.list.raw.length.toLocaleString()} shown are selected. <button class="linkish" data-act="select-everything">${S.list.total > SELECT_MAX
+        ? `Select the first ${SELECT_MAX.toLocaleString()}` : `Select all ${S.list.total.toLocaleString()}`}${buildQuery() ? ' in this search' : ''}</button></span>`
+      : '';
+  el.bulk.innerHTML = `<button class="icon-btn" data-act="clear-check" aria-label="Clear selection" data-tip="Clear selection">${icon('x')}</button>
+    <label class="bulk-all" data-tip="${all ? 'Select none' : 'Select all shown'}"><input type="checkbox" data-act="check-all" aria-label="${all ? 'Select none' : 'Select all shown'}"${all ? ' checked' : ''}></label>
+    <span class="count">${n.toLocaleString()}<span class="count-word"> selected</span></span>
     <button class="icon-btn" data-act="archive" aria-label="Archive" data-tip="Archive">${icon('archive')}</button>
     ${junkButton()}
     <button class="icon-btn danger" data-act="trash" aria-label="Delete" data-tip="${deleteLabel()}">${icon('trash')}</button>
     <button class="icon-btn" data-act="move" aria-label="Move to" data-tip="Move">${icon('folder')}</button>
     <button class="icon-btn" data-act="tag" aria-label="Tag" data-tip="Tag">${icon('tag')}</button>
     <button class="icon-btn" data-act="read" aria-label="Mark read" data-tip="Read / unread">${icon('mailopen')}</button>
-    <button class="icon-btn" data-act="flag" aria-label="Flag" data-tip="Flag">${icon('star')}</button>`;
+    <button class="icon-btn" data-act="flag" aria-label="Flag" data-tip="Flag">${icon('star')}</button>${more}`;
+  const box = $('[data-act="check-all"]', el.bulk);
+  if (box) box.indeterminate = !all;
 }
 
 function toggleCheck(key, range = false) {
@@ -590,11 +608,40 @@ function toggleCheck(key, range = false) {
   renderBulk();
 }
 
+// Everything shown, or nothing when everything shown is selected already.
 function selectAll() {
   const all = S.list.items.map(keyOf);
-  const every = all.every((k) => S.checked.has(k));
+  const every = all.length > 0 && all.every((k) => S.checked.has(k));
   S.checked = every ? new Set() : new Set(all);
   renderList();
+}
+
+/* Every message in this folder or search (up to SELECT_MAX): load the rest in pages, then
+   select them all. Stops if the list changes meanwhile (another folder, a new search). */
+async function selectEverything() {
+  if (S.selectingAll) return;
+  const token = S.list.token;
+  const want = Math.min(S.list.total, SELECT_MAX);
+  S.selectingAll = true;
+  renderBulk();
+  try {
+    while (S.list.raw.length < want) {
+      const res = await api(listUrl(S.list.raw.length, 200).url);
+      if (token !== S.list.token) return;
+      if (!res.items?.length) break;
+      const have = new Set(S.list.raw.map(keyOf));
+      const gone = pendingKeys();
+      S.list.raw = S.list.raw.concat(res.items.filter((i) => !have.has(keyOf(i)) && !gone.has(keyOf(i))));
+    }
+    if (S.list.raw.length > SELECT_MAX) S.list.raw = S.list.raw.slice(0, SELECT_MAX);
+    S.list.items = transform(S.list.raw);
+    S.checked = new Set(S.list.items.map(keyOf));
+  } catch (e) {
+    toast(e.message, { error: true });
+  } finally {
+    S.selectingAll = false;
+  }
+  if (token === S.list.token) renderList();
 }
 
 /* group items by account+folder for the API */
@@ -790,12 +837,15 @@ function archive(items = selection()) {
     () => runOps(groups(items).map((g) => op('/api/messages/archive', g))));
 }
 
+const BIG = 50;      // deleting or junking this many at once asks first
+
 function trash(items = selection(), { permanent = false } = {}) {
   if (!items.length) return;
   const n = items.length;
   const forever = isPermanent(items, permanent);
   if (forever && prefs().confirm_delete !== false
       && !confirm(n > 1 ? `Delete ${n} messages for good? This can't be undone on the server.` : 'Delete this message for good?')) return;
+  if (!forever && n >= BIG && !confirm(`Move ${n.toLocaleString()} messages to ${actionFolderName(items[0].account, 'trash')}?`)) return;
   const label = forever ? (n > 1 ? `${n} messages deleted forever` : 'Deleted forever')
     : (n > 1 ? `${n} messages moved to ${actionFolderName(items[0].account, 'trash')}` : `Moved to ${actionFolderName(items[0].account, 'trash')}`);
   deferred(items, label,
@@ -805,6 +855,7 @@ function trash(items = selection(), { permanent = false } = {}) {
 function junk(items = selection(), isJunk = true) {
   if (!items.length) return;
   const n = items.length;
+  if (isJunk && n >= BIG && !confirm(`Move ${n.toLocaleString()} messages to ${actionFolderName(items[0].account, 'junk')}? It also teaches the junk filter.`)) return;
   const label = isJunk ? `${n > 1 ? `${n} messages` : 'Moved'} to ${actionFolderName(items[0].account, 'junk')}` : (n > 1 ? `${n} messages back in Inbox` : 'Not junk: back in Inbox');
   deferred(items, label, () => runOps(groups(items).map((g) => op(isJunk ? '/api/messages/junk' : '/api/messages/notjunk', g))));
 }
@@ -1225,6 +1276,7 @@ function rowMenu(anchor, item, at) {
   const withOpen = (fn) => async () => { if (!S.open || S.open.key !== keyOf(one)) await openMessage(one); fn(); };
   menu(at || anchor, [
     { title: one ? (one.subject || '(no subject)').slice(0, 48) : `${items.length} messages` },
+    ...(S.checked.has(keyOf(item)) ? [] : [{ label: 'Select', icon: 'checkcircle', key: 'x', onClick: () => toggleCheck(keyOf(item)) }]),
     ...(one ? [
       { label: 'Reply', icon: 'reply', key: 'r', onClick: withOpen(() => reply('reply')) },
       { label: 'Reply all', icon: 'replyall', key: 'a', onClick: withOpen(() => reply('all')) },
@@ -1732,6 +1784,7 @@ function bind() {
   bindLongPress();
   $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
+  $('#select-btn').onclick = () => selectAll();
   el.emptyBtn.onclick = emptyFolder;
   // The name at the top is a link to the Inbox. The app reads the address only when it
   // starts, so a plain click opens the folder here; other clicks (new tab) are left alone.
@@ -1905,6 +1958,7 @@ function bind() {
       source: () => showSource(), print: () => window.print(),
       read: () => setFlag('\\Seen'), flag: () => setFlag('\\Flagged'),
       'clear-check': () => { S.checked.clear(); renderList(); },
+      'check-all': () => selectAll(), 'select-everything': () => selectEverything(),
       'view-html': () => setViewMode('html'), 'view-text': () => setViewMode('text'),
       'font-up': () => fontStep(0.05), 'font-down': () => fontStep(-0.05), focus: () => toggleFocus(),
       reply: () => reply('reply'), replyall: () => reply('all'), forward: () => reply('forward'),
