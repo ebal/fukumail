@@ -78,3 +78,18 @@ def test_without_uidplus_one_expunge_at_the_end():
     b.delete("Trash", list(range(1, 1200, 2)), trash="Trash")
     assert [c[0] for c in conn.calls] == ["STORE", "STORE", "EXPUNGE-ALL"]
 
+
+def test_unsolicited_fetch_replies_never_blank_a_cached_message(monkeypatch):
+    """A header FETCH can come back with other FETCH replies mixed in (flag changes from
+    another connection). Only the messages asked for, with their headers, are stored."""
+    stored = []
+    monkeypatch.setattr(imap.cache, "upsert", lambda aid, folder, uid, summary, flags, size: stored.append((uid, summary["subject"])))
+    b, conn = backend({"UIDPLUS"})
+    header = b"Subject: Hello\r\nFrom: Ada <ada@example.com>\r\n\r\n"
+    conn.uid = lambda *a: ("OK", [
+        b"3 (UID 23 FLAGS (\\Seen))",                                       # unsolicited
+        (b"7 (UID 40 FLAGS () RFC822.SIZE 10 BODY[HEADER.FIELDS (SUBJECT FROM)] {%d}" % len(header), header),
+        b")",
+    ])
+    b._refresh(conn, "INBOX", [40])
+    assert stored == [(40, "Hello")]

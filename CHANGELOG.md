@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moving or deleting more than 50 messages at once (to Trash or Junk) asks first.
 - Large selections go to the mail server as short commands: runs of messages are sent as ranges, in groups of 500.
 
+### Fixed
+
+- The message list: a message's subject and sender could turn blank ("(no sender)", "(no subject)") when another connection changed flags while headers were being fetched.
+
 ## [0.25.0] - 2026-12-10
 
 ### Added

@@ -685,8 +685,13 @@ class ImapBackend:
                 "FETCH", _uidset(missing),
                 f"(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])",
             )
+            asked = set(missing)
             for rec in parse_fetch(data):
-                summary = summary_from_headers(rec["lits"][0] if rec["lits"] else b"")
+                # imaplib also hands back unsolicited FETCH replies (flag changes made by another
+                # connection): they carry no headers and must not blank a cached message.
+                if rec["uid"] not in asked or not rec["lits"]:
+                    continue
+                summary = summary_from_headers(rec["lits"][0])
                 if not summary["date"]:
                     summary["date"] = _internaldate_epoch(rec["internaldate"])
                 cache.upsert(self.account.id, folder, rec["uid"], summary, rec["flags"], rec["size"])
