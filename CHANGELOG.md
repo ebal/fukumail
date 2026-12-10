@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-10
+
 ### Added
 
 - Formatted messages: bold, italic, underline, strikethrough, lists, links and quotes, from a toolbar or the keyboard (Ctrl/⌘+B, I, U, K; typing `- `, `1. ` or `> ` starts a list or a quote). Formatting is on for new messages; turn it off for one message with the Aa button, or for good in Settings → Writing.
