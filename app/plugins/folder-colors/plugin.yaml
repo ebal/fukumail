@@ -2,10 +2,10 @@ id: folder-colors
 name: Folder colours
 description: >-
   Lets people give their folders a colour from the theme's palette, from a folder's
-  right-click menu or in Settings → Folder colours. Only the folder's icon is coloured,
-  so folders stay easy to tell apart from tags. Each person's choices follow them to
+  right-click menu or in Settings → Folder colours. The folder's icon and name take the
+  colour (each person can keep the name plain). Each person's choices follow them to
   every device.
-version: 1.0.0
+version: 1.1.0
 author: FukuMail
 category: productivity
 enabled_by_default: false

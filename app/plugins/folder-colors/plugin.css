@@ -1,4 +1,5 @@
-/* Folder colours: only the folder's icon takes the colour, so folders don't look like tags. */
+/* Folder colours: the icon takes the colour, and the name too unless the person turned that off.
+   The open folder keeps its usual look, so you can always see where you are. */
 .fc-0 { --fc: var(--p0-fg); }
 .fc-1 { --fc: var(--p1-fg); }
 .fc-2 { --fc: var(--p2-fg); }
@@ -9,6 +10,7 @@
 .fc-7 { --fc: var(--p7-fg); }
 
 .nav-item.fc > .i { color: var(--fc); }
+.nav-item.fc-names:not(.active) > .label { color: var(--fc); }
 .fc-dot { --c-fg: var(--fc); }
 
 /* Settings tab: one row per folder, with a row of swatches */
@@ -18,6 +20,7 @@
 .fc-row .fc-name { display: flex; align-items: center; gap: .45rem; flex: 1 1 10rem; min-width: 0; }
 .fc-row .fc-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-row .fc-name .i { color: var(--fc, var(--text-3)); flex: none; }
+.fc-names .fc-row .fc-name span { color: var(--fc, inherit); }
 .fc-swatches { display: flex; gap: .3rem; flex-wrap: wrap; }
 .fc-swatch {
   width: 1.5rem; height: 1.5rem; border-radius: 50%; padding: 0; cursor: pointer;

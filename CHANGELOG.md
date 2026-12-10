@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Classic light and Classic dark themes: neutral white and grey, or neutral dark grey, with a blue accent and clear colours instead of pastels.
 - Match system can follow any light and dark theme. Pick the pair in Settings → Appearance; the moon/sun button switches between the same two. Admins set the pair for everyone else in General.
+- Folder colours: the folder's name takes the colour too, not only its icon. Turn it off in Settings → Folder colours to keep names plain. The open folder keeps its usual look.
 
 ### Changed
 

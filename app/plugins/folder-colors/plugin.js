@@ -1,7 +1,7 @@
 // Folder colours: each person picks a colour for their folders from the theme's palette,
-// from a folder's right-click menu or in Settings → Folder colours. Only the folder's icon
-// is coloured, so folders don't look like tags (coloured dots). Choices are saved in
-// plugin_prefs['folder-colors'] as {show, colors: {"<account>:<folder path>": 0-7}}.
+// from a folder's right-click menu or in Settings → Folder colours. The icon and the name
+// take the colour (the name can be left plain); tags keep their coloured dots. Choices are
+// saved in plugin_prefs['folder-colors'] as {show, names, colors: {"<account>:<folder path>": 0-7}}.
 Halcyon.plugin('folder-colors', (app, settings) => {
   const ID = 'folder-colors';
   const NAMES = ['Lavender', 'Mint', 'Peach', 'Sky', 'Butter', 'Rose', 'Sage', 'Lilac'];
@@ -10,6 +10,7 @@ Halcyon.plugin('folder-colors', (app, settings) => {
   const mine = () => app.prefs.plugin_prefs?.[ID] || {};
   const colors = () => mine().colors || {};
   const shown = () => mine().show !== false;
+  const names = () => mine().names !== false;         // colour the name too (on unless turned off)
   const allowed = (f) => !f.role || settings.special_folders === true;
   const valid = (c) => Number.isInteger(c) && c >= 0 && c < NAMES.length;
 
@@ -48,7 +49,7 @@ Halcyon.plugin('folder-colors', (app, settings) => {
     for (const b of root.querySelectorAll('.nav-item[data-fkey]')) {
       const c = cs[b.dataset.fkey];
       const f = byKey.get(b.dataset.fkey);
-      if (valid(c) && f && allowed(f)) b.classList.add('fc', `fc-${c}`);
+      if (valid(c) && f && allowed(f)) b.classList.add('fc', `fc-${c}`, ...(names() ? ['fc-names'] : []));
     }
   }
 
@@ -123,11 +124,18 @@ Halcyon.plugin('folder-colors', (app, settings) => {
     id: ID, label: 'Folder colours', icon: 'drop',
     render(el) {
       el.insertAdjacentHTML('beforeend', `<h3>Folder colours</h3>
-        <p class="muted">Give your folders a colour from your theme’s palette. Only the folder’s icon is coloured, so folders don’t look like tags. You can also right-click a folder in the sidebar.</p>
+        <p class="muted">Give your folders a colour from your theme’s palette. You can also right-click a folder in the sidebar.</p>
         <div class="setting"><div class="text"><div>Show folder colours</div><div class="hint">Turn off to hide them without losing your choices</div></div>
         <label class="switch"><input type="checkbox" id="fc-show" ${shown() ? 'checked' : ''}><span class="track"></span></label></div>
-        <div class="fc-list"></div>`);
+        <div class="setting"><div class="text"><div>Colour the name too</div><div class="hint">Off: only the folder’s icon is coloured</div></div>
+        <label class="switch"><input type="checkbox" id="fc-names" ${names() ? 'checked' : ''}><span class="track"></span></label></div>
+        <div class="fc-list${names() ? ' fc-names' : ''}"></div>`);
       const box = el.querySelector('.fc-list');
+      el.querySelector('#fc-names').onchange = (e) => {
+        save({ names: e.target.checked });
+        box.classList.toggle('fc-names', e.target.checked);
+        app.renderSidebar();
+      };
       drawList(box);
       el.querySelector('#fc-show').onchange = (e) => {
         save({ show: e.target.checked });
