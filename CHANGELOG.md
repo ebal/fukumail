@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Two-step sign-in can be required for everyone. Admin → Overview asks once: Required for everyone, Optional, or Not now. When it's required, people who haven't set it up are taken to a setup page after signing in, and on their next click if they're already signed in. FukuMail opens only after their app's code works and they've saved their recovery codes.
+- Two-step setup shows a QR code on a computer. On a phone it shows the key with Copy and "Open in the app" instead.
+- Admin → Users: reset someone's two-step sign-in when they lost their phone and recovery codes. It signs them out everywhere.
+- Plugins: `access_check`, `admin_user_actions` and `admin_user_action` hooks, and a `/step` page for a step people must finish before FukuMail opens.
+
+### Changed
+
+- Two-step sign-in doesn't ask for your mail password again in the first 10 minutes after signing in.
+
 ## [0.22.0] - 2026-12-10
 
 ### Added

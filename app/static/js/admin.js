@@ -85,7 +85,8 @@ async function pageOverview() {
     </div>
     <div class="card section"><h2>${icon('check')}Setup checklist</h2><p class="desc">Work down the list; each step links to where you do it.</p>
       ${o.checklist.map((c) => `<div class="check"><span class="mark ${c.done ? 'done' : 'todo'}">${icon(c.done ? 'check' : 'minus')}</span><span style="flex:1">${esc(c.label)}</span>
-        ${c.done ? '' : `<button class="btn btn-sm" data-go="${{ server: 'mail', smtp: 'mail', tls: 'mail', https: 'general', user: 'overview' }[c.id]}">${c.id === 'user' ? 'Open the app' : 'Set up'}</button>`}</div>`).join('')}
+        ${c.done ? '' : c.choices ? `<span class="check-choices">${c.choices.map(([v, l]) => `<button class="btn btn-sm${v === 'required' ? ' btn-primary' : ''}" data-two-step="${esc(v)}">${esc(l)}</button>`).join('')}</span>`
+    : `<button class="btn btn-sm" data-go="${{ server: 'mail', smtp: 'mail', tls: 'mail', https: 'general', user: 'overview' }[c.id]}">${c.id === 'user' ? 'Open the app' : 'Set up'}</button>`}</div>`).join('')}
     </div>
     <div class="card section"><h2>${icon('book')}Quick guide</h2>
       <ol class="muted" style="padding-left:1.2rem;line-height:1.9;margin:0">
@@ -201,7 +202,7 @@ async function pageUsers() {
   const { users } = await api('/api/admin/users');
   return `<h1>Users</h1><p class="lead">Anyone with a mailbox on your server can sign in. Removing someone here deletes their saved password, tags and settings from FukuMail; their mail on the server is untouched.</p>
     <div class="card section">${users.length ? `<table class="users"><thead><tr><th>Address</th><th>Protocol</th><th>Last sign-in</th><th>Tokens</th><th></th></tr></thead><tbody>
-      ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.protocols || '')}</td><td>${u.last_login ? shortDate(u.last_login) : '—'}</td><td>${u.tokens}</td><td style="text-align:right"><button class="btn btn-sm btn-danger" data-del-user="${u.id}" data-email="${esc(u.email)}">Remove</button></td></tr>`).join('')}
+      ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.protocols || '')}</td><td>${u.last_login ? shortDate(u.last_login) : '—'}</td><td>${u.tokens}</td><td style="text-align:right"><span class="user-acts">${(u.actions || []).map((a) => `<button class="btn btn-sm" data-user-action="${esc(a.action || a.id)}" data-plugin="${esc(a.plugin)}" data-user="${u.id}" data-confirm="${esc(a.confirm || '')}">${esc(a.label)}</button>`).join('')}<button class="btn btn-sm btn-danger" data-del-user="${u.id}" data-email="${esc(u.email)}">Remove</button></span></td></tr>`).join('')}
       </tbody></table>` : '<p class="muted" style="margin:0">Nobody has signed in yet.</p>'}</div>`;
 }
 
@@ -326,7 +327,7 @@ function shell() {
     </nav><main class="admin-main"></main></div>`;
 
   root.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-logout], [data-cfg-fold], [data-cfg-copy]');
+    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy]');
     if (!t) return;
     if (t.dataset.cfgFold) {
       e.preventDefault();
@@ -362,6 +363,17 @@ function shell() {
       if (!confirm('Clear every change made in the admin area and go back to config.yaml?')) return;
       await api('/api/admin/config/overrides', { method: 'DELETE' });
       await loadConfig(); show(current); toast('All overrides cleared');
+    } else if (t.dataset.twoStep) {
+      const v = t.dataset.twoStep;
+      if (v === 'required' && !confirm('Everyone sets up two-step sign-in before FukuMail opens: right after their next sign-in, or at their next click if they are signed in now. Continue?')) return;
+      await api('/api/admin/plugins/totp', { method: 'PUT', body: v === 'off' ? { enabled: false } : { enabled: true, settings: { require: v } } });
+      await loadConfig(); show('overview');
+      toast(v === 'off' ? 'Two-step sign-in stays off. Turn it on any time in Plugins.' : v === 'required' ? 'Two-step sign-in is required' : 'Two-step sign-in is optional');
+    } else if (t.dataset.userAction) {
+      if (t.dataset.confirm && !confirm(t.dataset.confirm)) return;
+      const r = await api(`/api/admin/users/${t.dataset.user}/action`, { method: 'POST', body: { plugin: t.dataset.plugin, action: t.dataset.userAction } });
+      toast(r.message || 'Done');
+      show('users');
     } else if (t.dataset.delUser) {
       if (!confirm(`Remove ${t.dataset.email} from FukuMail? Their mail on the server is not touched.`)) return;
       await api(`/api/admin/users/${t.dataset.delUser}`, { method: 'DELETE' });

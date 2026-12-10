@@ -242,10 +242,12 @@ class PluginManager:
         ahead, else the message to show (a code is needed, or that one was wrong). Unlike
         call(), a hook that fails stops the sign-in: a broken check must not let anyone in.
         So does a plugin marked `sign_in_step` that failed to load, for anyone it holds data
-        for (switching it off in Admin is the deliberate way to turn the step off)."""
+        for, and for everyone when its `require` setting is "required" (switching it off in
+        Admin is the deliberate way to turn the step off)."""
         for pid in self.errors:
-            if self.manifests.get(pid, {}).get("sign_in_step") and self.config_enabled(pid) and db.one(
-                    "SELECT 1 FROM plugin_data WHERE plugin=? AND user_id=? LIMIT 1", (pid, user_id)):
+            if self.manifests.get(pid, {}).get("sign_in_step") and self.config_enabled(pid) and (
+                    self.settings(pid).get("require") == "required" or db.one(
+                    "SELECT 1 FROM plugin_data WHERE plugin=? AND user_id=? LIMIT 1", (pid, user_id))):
                 log.error("Plugin %s failed to load; refusing sign-in for user %s", pid, user_id)
                 raise HTTPException(503, "Two-step sign-in isn't working right now. Ask your administrator.")
         for pid, fn in self.hooks.get("login_check", []):
@@ -261,6 +263,33 @@ class PluginManager:
             if msg:
                 return str(msg)
         return ""
+
+    def access_gate(self, user):
+        """(plugin id, message) when a plugin needs the signed-in person to finish something
+        before FukuMail opens (the totp plugin: set up two-step sign-in), else None. Until then
+        a browser session reaches only that plugin's routes and the /step page. Like
+        login_check, a hook that fails closes FukuMail rather than skipping the step."""
+        for pid, fn in self.hooks.get("access_check", []):
+            if not self.is_enabled(pid):
+                continue
+            try:
+                msg = fn(user)
+            except HTTPException:
+                raise
+            except Exception:
+                log.exception("Plugin %s hook access_check failed; refusing access", pid)
+                raise HTTPException(503, "Sign-in checks aren't working right now. Ask your administrator.") from None
+            if msg:
+                return pid, str(msg)
+        return None
+
+    def gate_script(self, pid):
+        """The script and style a plugin shows on the /step page (`frontend.gate` in plugin.yaml)."""
+        m, d = self.manifests.get(pid, {}), self.dirs.get(pid)
+        fe = m.get("frontend", {}) or {}
+        if not d or not fe.get("gate"):
+            return None, None
+        return self._asset_url(pid, d, fe["gate"]), self._asset_url(pid, d, fe.get("gate_style", "gate.css"))
 
     def pipe(self, name, value, *args, **kwargs):
         """Pass a value through every enabled plugin's hook in turn; a hook returns the

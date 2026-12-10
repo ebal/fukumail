@@ -24,6 +24,12 @@ export async function api(path, { method = 'GET', body, form, raw = false, keepa
     location.href = '/login';
     throw new ApiError('Signed out', { status: 401 });
   }
+  // A step to finish first (setting up two-step sign-in): go to its page.
+  const gate = res.status === 403 && res.headers.get('X-Halcyon-Gate');
+  if (gate && gate.startsWith('/') && !gate.startsWith('//') && location.pathname !== gate) {
+    location.href = gate;
+    throw new ApiError('One more step', { status: 403 });
+  }
   if (!res.ok) {
     let msg = res.statusText || `Error ${res.status}`;
     try {

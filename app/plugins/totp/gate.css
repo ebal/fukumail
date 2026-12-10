@@ -1,0 +1,29 @@
+/* The two-step setup on the /step page. Theme tokens only, except the QR code: always black
+   on white, because scanners read dark on light. */
+#step { display: grid; gap: .9rem; }
+#step p { margin: 0; }
+.tg-title { display: flex; align-items: center; gap: .5rem; font-size: 1.35rem; margin: 0; }
+.tg-title .i { color: var(--success); }
+.tg-steps { display: grid; gap: 1.2rem; margin: .2rem 0 0; padding-left: 1.3rem; }
+.tg-steps li { display: grid; gap: .6rem; justify-items: start; min-width: 0; }
+.tg-qr { display: block; width: 220px; height: 220px; padding: 8px; background: #ffffff; border-radius: 12px; box-shadow: 0 0 0 1px var(--border); }
+.tg-alt { justify-self: stretch; }
+.tg-alt summary { cursor: pointer; color: var(--text-2); font-size: .88rem; }
+.tg-alt[open] { display: grid; gap: .6rem; }
+.tg-alt[open] summary { margin-bottom: .2rem; }
+.tg-key { justify-self: stretch; box-sizing: border-box; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 1.05rem; letter-spacing: .08em; user-select: all; }
+.tg-row { display: flex; gap: .5rem; flex-wrap: wrap; }
+.tg-form { display: flex; align-items: flex-end; gap: .5rem; flex-wrap: wrap; }
+.tg-field { display: grid; gap: .3rem; font-size: .82rem; font-weight: 500; color: var(--text-2); }
+.tg-field .input { width: 12rem; height: 2.6rem; box-sizing: border-box; font-size: 1rem; letter-spacing: .08em; }
+.tg-form .btn { height: 2.6rem; }
+.tg-msg { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-s, 8px); padding: .6rem .8rem; font-size: .88rem; }
+.tg-codes { display: grid; gap: .6rem; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius, 12px); background: var(--surface-2); }
+.tg-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem 1.2rem; margin: 0; padding-left: 1.4rem; }
+.tg-list code { font-size: .95rem; letter-spacing: .06em; }
+.tg-saved { display: flex; align-items: center; gap: .55rem; font-size: .92rem; cursor: pointer; min-height: 2.75rem; }
+.tg-saved input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+@media (max-width: 760px) {
+  .tg-field, .tg-field .input { width: 100%; }
+  .tg-form .btn, .tg-row .btn { flex: 1; justify-content: center; min-height: 2.75rem; }
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One more step · __APP_NAME__</title>
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
+  <script src="/static/js/theme-boot.js?v=__VERSION__"></script>
+  <link rel="stylesheet" href="/static/css/base.css?v=__VERSION__">
+  __GATE_STYLE__
+  <style>
+    /* A step to finish before FukuMail opens: the page is the core's, the content a plugin's. */
+    body { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
+    .step { width: min(34rem, 100%); padding: 2rem 2rem 1.6rem; border-radius: 24px;
+            background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(18px); }
+    .step .brand { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.2rem; font-weight: 650; }
+    .step .brand img { width: 2rem; height: 2rem; }
+    .foot { text-align: center; font-size: .82rem; color: var(--text-3); margin-top: 1.4rem; }
+    .foot button { background: none; border: 0; color: var(--text-2); text-decoration: underline; cursor: pointer; font: inherit; padding: .6rem .3rem; }
+    @media (max-width: 760px) { body { padding: .8rem; place-items: start center; } .step { padding: 1.4rem 1.1rem 1.2rem; } }
+  </style>
+</head>
+<body>
+  <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+  <main class="step card">
+    <div class="brand"><img src="/static/icon.svg" alt=""><span>__APP_NAME__</span></div>
+    <div id="step" data-message="__GATE_MESSAGE__"><div class="spinner"></div></div>
+    <div class="foot"><button type="button" id="sign-out">Sign out</button></div>
+  </main>
+  <script type="module" src="/static/js/step.js?v=__VERSION__"></script>
+  <script type="module" src="__GATE_SCRIPT__"></script>
+</body>
+</html>

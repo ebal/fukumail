@@ -41,6 +41,10 @@ settings:                  # rendered as a form in the admin area
     type: string
     label: API key
     secret: true           # never sent to browsers
+    help: Shown under the field.
+frontend:                  # optional: other file names than plugin.js and plugin.css
+  gate: gate.js            # the ES module the /step page loads (see access_check)
+  gate_style: gate.css
 ```
 
 ## Server side: plugin.py
@@ -85,7 +89,10 @@ def register(api):
 | `fulltext_missing` | `ctx, account_id, folder, limit` | UIDs of that folder your index hasn't read yet (at most `limit`), or `None` if you can't tell. With an answer, word searches in a fully cached folder run locally and ask the mail server only about these |
 | `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you've had mail from |
 | `new_mail` | `account, folder, count` | Nothing. Called after a sync fetched `count` new messages into a folder (from the IDLE watcher, background sync or a page). `account` has `id` and `user_id`; the new rows are already in the `messages` table. Runs in the sync thread: start a thread for slow work (`push` does) |
-| `login_check` | `user_id, code` | A second sign-in step, after the password was right: `None` lets the person in, a string is the message to show (the browser then asks for a code and sends it as `code`). It is also called with `code` `''` to ask whether a step is on, so answer that without side effects. The step belongs to the mailbox: a new address that reaches the same mailbox (same server and username) is asked for the code of the user who turned it on. Unlike every other hook, one that raises stops the sign-in. Set `sign_in_step: true` in `plugin.yaml` too: then, if the plugin fails to load, people it stored data for can't sign in either. Used by `totp` |
+| `login_check` | `user_id, code` | A second sign-in step, after the password was right: `None` lets the person in, a string is the message to show (the browser then asks for a code and sends it as `code`). It is also called with `code` `''` to ask whether a step is on, so answer that without side effects. The step belongs to the mailbox: a new address that reaches the same mailbox (same server and username) is asked for the code of the user who turned it on. Unlike every other hook, one that raises stops the sign-in. Set `sign_in_step: true` in `plugin.yaml` too: then, if the plugin fails to load, people it stored data for can't sign in either (and nobody can, while its `require` setting is `required`). Used by `totp` |
+| `access_check` | `user` | A step to finish before a browser session may use FukuMail (setting up two-step sign-in, say): `None` lets it through, a string is the message. Called on every signed-in browser request, so keep it fast. While it answers a string, that session reaches only `/api/plugins/<id>/…`; other requests get 403 with an `X-Halcyon-Gate: /step` header and the app goes to `/step`, which loads the module named `frontend.gate` in `plugin.yaml` into `#step`. API tokens aren't held back. A hook that raises refuses the request (503). Used by `totp` |
+| `admin_user_actions` | `user_id` | A list of `{id, label, confirm, danger}` buttons for that person in Admin → Users |
+| `admin_user_action` | `user_id, action` | Run the button `action` an admin pressed: return `{ok, message}`, or `None` for an action you don't know (answered as 400) |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks

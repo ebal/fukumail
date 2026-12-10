@@ -129,6 +129,15 @@ def bearer_user(request: Request):
     return user
 
 
+GATE_PAGE = "/step"
+
+
+def gate(user):
+    """(plugin id, message) when a plugin needs this browser session to finish a step first."""
+    from .plugins import plugins       # plugins import this module
+    return plugins.access_gate(user) if user and user.via == "cookie" else None
+
+
 def current_user(request: Request) -> User:
     """FastAPI dependency: the signed-in user, by session cookie or API token."""
     user = None
@@ -139,6 +148,10 @@ def current_user(request: Request) -> User:
         # must also carry a header that a cross-site form can't set.
         if user and request.method not in SAFE_METHODS and request.headers.get("x-halcyon") != "1":
             raise HTTPException(403, "Missing X-Halcyon header")
+        # A step to finish first (setting up two-step sign-in): only that plugin's routes.
+        g = gate(user)
+        if g and not request.url.path.startswith(f"/api/plugins/{g[0]}/"):
+            raise HTTPException(403, g[1], headers={"X-Halcyon-Gate": GATE_PAGE})
     if not user:
         if not config.get("api.enabled", True) and request.headers.get("authorization"):
             raise HTTPException(403, "The API is disabled by the administrator")

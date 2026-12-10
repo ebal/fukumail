@@ -66,7 +66,7 @@ def test_a_broken_check_refuses_the_sign_in(monkeypatch):
 
 class FakeApi:
     def __init__(self):
-        self.settings, self.enabled, self.log, self.router, self.hooks = {}, True, logging.getLogger("t"), APIRouter(), {}
+        self.settings, self.enabled, self.log, self.router, self.hooks = {"require": "optional"}, True, logging.getLogger("t"), APIRouter(), {}
 
     def storage(self, user_id):
         from halcyon.plugins import Storage
@@ -149,27 +149,33 @@ def test_wrong_codes_are_rate_limited(env):
 
 def test_turning_off_and_new_recovery_codes_need_a_code(env):
     secret, res = turn_on(env)
+    signed_in_a_while_ago(env)
     with pytest.raises(HTTPException):
-        env.api.route("/disable")({"code": "nope", "password": "pw"}, env.me)
+        env.api.route("/disable")(env.request, {"code": "nope", "password": "pw"}, env.me)
     fresh = env.api.route("/recovery-codes")({"code": res["recovery_codes"][1]}, env.me)["recovery_codes"]
     assert set(fresh).isdisjoint(res["recovery_codes"])
     with pytest.raises(HTTPException):
-        env.api.route("/disable")({"code": res["recovery_codes"][2], "password": "pw"}, env.me)   # old codes stopped working
+        env.api.route("/disable")(env.request, {"code": res["recovery_codes"][2], "password": "pw"}, env.me)   # old codes stopped working
     with pytest.raises(HTTPException):
-        env.api.route("/disable")({"code": fresh[0], "password": "wrong"}, env.me)   # a stolen session alone can't
-    env.api.route("/disable")({"code": fresh[0], "password": "pw"}, env.me)
+        env.api.route("/disable")(env.request, {"code": fresh[0], "password": "wrong"}, env.me)   # a stolen session alone can't
+    env.api.route("/disable")(env.request, {"code": fresh[0], "password": "pw"}, env.me)
     assert env.api.hooks["login_check"](1, "") is None
 
 
 def test_api_tokens_cant_change_it(env):
     agent = SimpleNamespace(id=1, email="me@example.com", via="token")
-    for call in (lambda: env.api.route("/setup")(agent), lambda: env.api.route("/disable")({"code": "x"}, agent)):
+    for call in (lambda: env.api.route("/setup")(agent), lambda: env.api.route("/disable")(env.request, {"code": "x"}, agent)):
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 403
 
 
+def signed_in_a_while_ago(env):
+    db.run("UPDATE sessions SET created_at=0")
+
+
 def test_turning_on_needs_the_mail_password(env):
+    signed_in_a_while_ago(env)
     setup = env.api.route("/setup")(env.me)
     for pw in (None, "", "guess"):
         with pytest.raises(HTTPException) as e:
@@ -232,3 +238,101 @@ def test_the_step_belongs_to_the_mailbox_not_the_address(env, monkeypatch):
     assert "isn't right" in service.second_step(2, "imap", {}, "me", rc[2])            # user 1's code: no
     assert service.second_step(2, "imap", {}, "me", res2["recovery_codes"][0]) == ""
     assert service.second_step(1, "imap", {}, "me", rc[3]) == ""
+
+
+def test_right_after_signing_in_the_password_isnt_asked_again(env):
+    assert env.api.route("/status")(env.request, env.me)["password_needed"] is False
+    setup = env.api.route("/setup")(env.me)
+    res = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"])}, env.me)
+    assert len(res["recovery_codes"]) == 10
+    signed_in_a_while_ago(env)
+    assert env.api.route("/status")(env.request, env.me)["password_needed"] is True
+
+
+def test_setup_shows_a_qr_code_and_keeps_its_key_across_reloads(env, monkeypatch):
+    one = env.api.route("/setup")(env.me)
+    assert one["qr"].startswith("data:image/svg+xml") and "svg" in one["qr"]
+    assert "issuer=FukuMail" in one["uri"]
+    assert env.api.route("/setup")(env.me)["secret"] == one["secret"]           # a reload: same key
+    db.run("UPDATE plugin_data SET value='0' WHERE plugin='totp' AND key='pending_at'")
+    assert env.api.route("/setup")(env.me)["secret"] != one["secret"]           # a quarter of an hour later: new
+
+
+def test_required_holds_people_until_they_set_it_up(env):
+    env.api.settings["require"] = "required"
+    check = env.api.hooks["access_check"]
+    assert "Set up two-step sign-in" in check(env.me)
+    assert env.api.route("/status")(env.request, env.me)["required"] is True
+    secret, res = turn_on(env)
+    assert check(env.me) is None
+    with pytest.raises(HTTPException) as e:                                     # required: can't be turned off
+        env.api.route("/disable")(env.request, {"code": res["recovery_codes"][0], "password": "pw"}, env.me)
+    assert "requires" in e.value.detail
+    env.api.settings["require"] = "optional"
+    assert check(env.me) is None
+
+
+def test_the_admin_can_reset_it(env):
+    assert env.api.hooks["admin_user_actions"](1) == []                        # nothing to reset
+    turn_on(env)
+    acts = env.api.hooks["admin_user_actions"](1)
+    assert [a["id"] for a in acts] == ["reset"] and acts[0]["confirm"]
+    assert env.api.hooks["admin_user_action"](1, "other") is None
+    out = env.api.hooks["admin_user_action"](1, "reset")
+    assert out["ok"] and "signed out" in out["message"]
+    assert env.api.hooks["login_check"](1, "") is None                          # off again
+    assert db.one("SELECT COUNT(*) n FROM sessions WHERE user_id=1")["n"] == 0  # every device signed out
+
+
+def test_a_gated_browser_session_reaches_only_the_plugin(env, monkeypatch):
+    from starlette.requests import Request
+
+    env.api.settings["require"] = "required"
+    monkeypatch.setattr(plugins, "hooks", {"access_check": [("totp", env.api.hooks["access_check"])]})
+    monkeypatch.setattr(plugins, "is_enabled", lambda pid: True)
+
+    def req(path, token=None, bearer=None):
+        headers = [(b"cookie", f"{security.SESSION_COOKIE}={token}".encode())] if token else []
+        if bearer:
+            headers.append((b"authorization", f"Bearer {bearer}".encode()))
+        return Request({"type": "http", "method": "GET", "path": path, "headers": headers, "query_string": b""})
+
+    with pytest.raises(HTTPException) as e:
+        security.current_user(req("/api/folders", env.here))
+    assert e.value.status_code == 403 and e.value.headers["X-Halcyon-Gate"] == "/step"
+    assert security.current_user(req("/api/plugins/totp/status", env.here)).id == 1
+    with pytest.raises(HTTPException):
+        security.current_user(req("/api/plugins/other/x", env.here))           # only its own plugin
+    # API tokens don't sign in: they aren't held back (two-step sign-in is for browsers).
+    token = "t" * 40
+    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1, 'x', ?, 'ttt', 0)", (security.token_hash(token),))
+    assert security.current_user(req("/api/folders", bearer=token)).via == "token"
+    turn_on(env)
+    assert security.current_user(req("/api/folders", env.here)).id == 1        # set up: everything again
+
+
+def test_required_and_broken_refuses_everyone(env, monkeypatch):
+    monkeypatch.setattr(plugins, "hooks", {})
+    monkeypatch.setattr(plugins, "errors", {"totp": "ImportError: boom"})
+    monkeypatch.setattr(plugins, "manifests", {"totp": {"sign_in_step": True, "enabled_by_default": True,
+                                                        "settings": [{"key": "require", "default": "required"}]}})
+    monkeypatch.setattr(plugins, "config_enabled", lambda pid: True)
+    db.run("INSERT INTO users(id, email, created_at) VALUES(2, 'other@example.com', 0)")
+    with pytest.raises(HTTPException) as e:
+        plugins.login_check(2, "")                                             # never used it, still refused
+    assert e.value.status_code == 503
+
+
+def test_the_admin_checklist_asks_once(monkeypatch):
+    from halcyon import admin
+    monkeypatch.setattr(plugins, "manifests", {"totp": {"settings": [{"key": "require", "default": "required"}]}})
+    conf = {"plugins": {}}
+    monkeypatch.setattr(admin.config, "get", lambda key, default=None: conf.get(key, default))
+    monkeypatch.setattr(plugins, "settings", lambda pid: {"require": conf["plugins"].get("totp", {}).get("settings", {}).get("require", "required")})
+    item = admin._two_step_item()[0]
+    assert not item["done"] and [c[0] for c in item["choices"]] == ["required", "optional", "off"]
+    for chosen, label in (({"enabled": False}, "off"), ({"enabled": True}, "required"),
+                          ({"enabled": True, "settings": {"require": "optional"}}, "optional")):
+        conf["plugins"]["totp"] = chosen
+        item = admin._two_step_item()[0]
+        assert item["done"] and label in item["label"] and "choices" not in item

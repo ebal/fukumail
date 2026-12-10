@@ -77,8 +77,23 @@ def overview():
             {"id": "https", "label": "Served over HTTPS (needed for offline mode)",
              "done": str(config.get("app.base_url") or "").startswith("https://")},
             {"id": "user", "label": "Someone has signed in", "done": db.one("SELECT 1 FROM users LIMIT 1") is not None},
+            *_two_step_item(),
         ],
     }
+
+
+def _two_step_item():
+    """A decision to make once: two-step sign-in required, optional or not now. Any choice is
+    stored as plugins.totp.enabled, so the step is done once it is set either way."""
+    if "totp" not in plugins.manifests:
+        return []
+    chosen = ((config.get("plugins", {}) or {}).get("totp", {}) or {}).get("enabled")
+    if chosen is None:
+        return [{"id": "totp", "label": "Decide on two-step sign-in (a code from an app after the password)", "done": False,
+                 "choices": [["required", "Required for everyone"], ["optional", "Optional"], ["off", "Not now"]]}]
+    mode = plugins.settings("totp").get("require") if chosen else "off"
+    label = {"required": "Two-step sign-in: required for everyone", "optional": "Two-step sign-in: optional"}.get(mode, "Two-step sign-in: off")
+    return [{"id": "totp", "label": label, "done": True}]
 
 
 @router.get("/config", dependencies=[Depends(current_admin)])
@@ -160,7 +175,30 @@ def users():
                           (SELECT COUNT(*) FROM api_tokens t WHERE t.user_id=u.id) AS tokens,
                           (SELECT GROUP_CONCAT(protocol) FROM accounts a WHERE a.user_id=u.id) AS protocols
                    FROM users u ORDER BY u.last_login DESC""")
-    return {"users": [dict(r) for r in rows]}
+    out = [dict(r) for r in rows]
+    for u in out:
+        # What plugins let the admin do for this person (reset two-step sign-in).
+        u["actions"] = [{**a, "plugin": pid} for pid, acts in plugins.call("admin_user_actions", u["id"]) for a in acts or []]
+    return {"users": out}
+
+
+class UserAction(BaseModel):
+    plugin: str
+    action: str
+
+
+@router.post("/users/{user_id}/action", dependencies=[Depends(current_admin)])
+def user_action(user_id: int, body: UserAction):
+    """Runs one of the actions a plugin offers for a person (admin_user_action hook)."""
+    if not db.one("SELECT 1 FROM users WHERE id=?", (user_id,)):
+        raise HTTPException(404, "No such user")
+    for pid, fn in plugins.hooks.get("admin_user_action", []):
+        if pid == body.plugin and plugins.is_enabled(pid):
+            out = fn(user_id, body.action)
+            if out is None:
+                break
+            return out
+    raise HTTPException(400, "That action isn't available")
 
 
 @router.delete("/users/{user_id}", dependencies=[Depends(current_admin)])

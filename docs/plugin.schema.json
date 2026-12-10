@@ -12,7 +12,18 @@
     "author": { "type": "string" },
     "category": { "enum": ["privacy", "security", "productivity", "reading", "search", "writing", "fun", "general"] },
     "enabled_by_default": { "type": "boolean", "default": false },
-    "sign_in_step": { "type": "boolean", "default": false, "description": "Adds a sign-in step (login_check). If the plugin is on but fails to load, people it holds data for can't sign in, rather than skipping the step" },
+    "sign_in_step": { "type": "boolean", "default": false, "description": "Adds a sign-in step (login_check, access_check). If the plugin is on but fails to load, people it holds data for can't sign in, and nobody can when its `require` setting is \"required\", rather than skipping the step" },
+    "frontend": {
+      "type": "object",
+      "description": "The plugin's browser files, relative to its folder",
+      "properties": {
+        "script": { "type": "string", "default": "plugin.js" },
+        "style": { "type": "string", "default": "plugin.css" },
+        "gate": { "type": "string", "description": "A module shown on the /step page while access_check holds a person back" },
+        "gate_style": { "type": "string", "default": "gate.css" }
+      },
+      "additionalProperties": false
+    },
     "settings": {
       "type": "array",
       "description": "Server-wide settings, shown as a form in Admin → Plugins and stored under plugins.<id>.settings",
@@ -23,6 +34,7 @@
           "key": { "type": "string", "pattern": "^[a-z0-9_]+$" },
           "type": { "enum": ["boolean", "string", "number", "select", "list"] },
           "label": { "type": "string" },
+          "help": { "type": "string", "description": "A sentence under the field in Admin → Plugins" },
           "default": {},
           "secret": { "type": "boolean", "description": "Never sent to browsers; shown as a password field" },
           "options": {

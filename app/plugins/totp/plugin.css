@@ -22,3 +22,7 @@
   .tp-form .btn { width: 100%; justify-content: center; }
 }
 .tp-tokens { margin: 0; }
+/* The QR code stays black on white whatever the theme: scanners read dark on light. */
+.tp-qr { display: block; width: 200px; height: 200px; padding: 8px; background: #ffffff; border-radius: 12px; box-shadow: 0 0 0 1px var(--border); }
+.tp-alt { justify-self: stretch; display: grid; gap: .5rem; }
+.tp-alt summary { cursor: pointer; color: var(--text-2); font-size: .88rem; }

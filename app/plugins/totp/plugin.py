@@ -10,22 +10,32 @@ once (checks are serialised). Wrong codes count towards the sign-in rate limit, 
 and per person.
 
 Only a browser session can change any of this, and turning it on or off also needs the mail
-password: a stolen session can't take the account over or lock its owner out.
+password (except right after signing in, when it was just typed): a stolen session can't take
+the account over or lock its owner out.
+
+With `require: required` (the default), everyone sets it up before FukuMail opens: the
+access_check hook holds a browser session to this plugin's routes and the /step page, where
+gate.js shows the QR code (on a computer) or the key to copy (on a phone), checks a code and
+shows the recovery codes. It can't be turned off then; an admin can reset it (Admin → Users).
 """
 import base64
 import hashlib
 import hmac
 import secrets
 import threading
+import time
 
 from fastapi import Body, Depends, HTTPException, Request
 
 from halcyon import db, service
+from halcyon.config import config
 from halcyon.mail import accounts
-from halcyon.security import (SESSION_COOKIE, RateLimiter, app_secret, current_user, decrypt, encrypt, totp_match,
-                              totp_secret, totp_uri)
+from halcyon.security import (SESSION_COOKIE, RateLimiter, app_secret, current_user, decrypt, encrypt, token_hash,
+                              totp_match, totp_secret, totp_uri)
 
 RECOVERY_CODES = 10
+FRESH = 600                 # seconds after signing in when the password needn't be typed again
+PENDING = 900               # seconds a key shown for setup stays the same across reloads
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"          # no 0/o, 1/l/i
 codes_limiter = RateLimiter(max_failures=5, window=900)
 
@@ -70,6 +80,20 @@ def mail_password_ok(user, password):
         return False
 
 
+def fresh_session(request):
+    """True right after signing in: the password was just typed on this browser."""
+    token = request.cookies.get(SESSION_COOKIE)
+    row = db.one("SELECT created_at FROM sessions WHERE token_hash=? AND kind='user'", (token_hash(token),)) if token else None
+    return bool(row) and time.time() - row["created_at"] < FRESH
+
+
+def qr_svg(uri):
+    """The otpauth link as a QR code: a data: URL of an SVG, black on white with its quiet zone,
+    whatever the theme (scanners read dark on light)."""
+    import segno
+    return segno.make(uri, error="m").svg_data_uri(scale=5, border=4, dark="#000000", light="#ffffff")
+
+
 def _check_code(store, code):
     state = store.get("state") or {}
     if not state.get("secret"):
@@ -97,7 +121,12 @@ def register(api):
     def limited(user):
         codes_limiter.check(f"totp:{user.id}")
 
-    def password(user, body):
+    def required():
+        return api.settings.get("require", "required") == "required"
+
+    def password(user, body, request=None):
+        if request is not None and fresh_session(request):
+            return                              # just signed in with it
         if not mail_password_ok(user, body.get("password")):
             codes_limiter.fail(f"totp:{user.id}")
             raise HTTPException(400, "That isn't your mail password")
@@ -120,15 +149,46 @@ def register(api):
         codes_limiter.fail(f"totp:{user_id}")
         return "That code isn't right. Use the newest one from your app, or a recovery code."
 
-    def status(user):
+    @api.hook("access_check")
+    def access_check(user):
+        """Required and not set up yet: FukuMail waits on the /step page."""
+        if required() and not (store(user.id).get("state") or {}).get("secret"):
+            return "Set up two-step sign-in to continue."
+        return None
+
+    @api.hook("admin_user_actions")
+    def admin_user_actions(user_id):
+        s = store(user_id)
+        if not ((s.get("state") or {}).get("secret") or s.get("pending")):
+            return []
+        return [{"id": "reset", "label": "Reset two-step sign-in",
+                 "confirm": "Reset two-step sign-in for this person? Their devices are signed out"
+                            + (", and they set it up again at their next sign-in." if required() else ".")}]
+
+    @api.hook("admin_user_action")
+    def admin_user_action(user_id, action):
+        """For a lost phone without recovery codes, or a setup someone else made first."""
+        if action != "reset":
+            return None
+        s = store(user_id)
+        s.delete("state")
+        s.delete("pending")
+        s.delete("pending_at")
+        codes_limiter.ok(f"totp:{user_id}")
+        ended = service.end_sessions(user_id)
+        api.log.info("Two-step sign-in reset by the admin for user %s", user_id)
+        return {"ok": True, "message": f"Two-step sign-in was reset. {ended} {'device was' if ended == 1 else 'devices were'} signed out."}
+
+    def status(user, request=None):
         state = store(user.id).get("state") or {}
-        return {"enabled": bool(state.get("secret")), "recovery_left": len(state.get("recovery", []))}
+        return {"enabled": bool(state.get("secret")), "recovery_left": len(state.get("recovery", [])),
+                "required": required(), "password_needed": not (request is not None and fresh_session(request))}
 
     r = api.router
 
     @r.get("/status")
-    def r_status(user=Depends(current_user)):
-        return status(user)
+    def r_status(request: Request, user=Depends(current_user)):
+        return status(user, request)
 
     @r.post("/setup")
     def r_setup(user=Depends(current_user)):
@@ -136,15 +196,23 @@ def register(api):
         browser_only(user)
         if status(user)["enabled"]:
             raise HTTPException(409, "Two-step sign-in is already on")
-        secret = totp_secret()
-        store(user.id).set("pending", _seal(secret))
-        return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": totp_uri(secret, user.email)}
+        s = store(user.id)
+        # A reload keeps the key the app may have scanned already (for a quarter of an hour).
+        if s.get("pending") and time.time() - (s.get("pending_at") or 0) < PENDING:
+            secret = _open(s.get("pending"))
+        else:
+            secret = totp_secret()
+            s.set("pending", _seal(secret))
+            s.set("pending_at", int(time.time()))
+        # The app lists it under this install's name, so several FukuMails are told apart.
+        uri = totp_uri(secret, user.email, str(config.get("app.name") or "FukuMail"))
+        return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr_svg(uri)}
 
     @r.post("/enable")
     def r_enable(request: Request, body: dict = Body(...), user=Depends(current_user)):
         browser_only(user)
         limited(user)
-        password(user, body)
+        password(user, body, request)
         s = store(user.id)
         pending = s.get("pending")
         if not pending:
@@ -156,6 +224,7 @@ def register(api):
         codes, hashes = new_recovery_codes()
         s.set("state", {"secret": _seal(secret), "last_step": step, "recovery": hashes})
         s.delete("pending")
+        s.delete("pending_at")
         codes_limiter.ok(f"totp:{user.id}")
         # Anyone already signed in elsewhere got in without the code: they're signed out.
         ended = service.end_sessions(user.id, keep_token=request.cookies.get(SESSION_COOKIE))
@@ -164,10 +233,13 @@ def register(api):
         return {"ok": True, "recovery_codes": codes, "sessions_ended": ended, "api_tokens": tokens}
 
     @r.post("/disable")
-    def r_disable(body: dict = Body(...), user=Depends(current_user)):
+    def r_disable(request: Request, body: dict = Body(...), user=Depends(current_user)):
         browser_only(user)
+        if required():
+            raise HTTPException(400, "Your administrator requires two-step sign-in, so it can't be turned off. "
+                                     "Ask them to reset it if you lost your phone.")
         limited(user)
-        password(user, body)
+        password(user, body, request)
         s = store(user.id)
         if not check_code(s, body.get("code")):
             wrong(user)

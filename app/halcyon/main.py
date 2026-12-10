@@ -16,7 +16,7 @@ from .config import config
 from .errors import BadInput
 from .mail import sync
 from .plugins import ASSET_TYPES, asset_version, plugins
-from .security import SESSION_COOKIE, _session_user_id, app_secret
+from .security import GATE_PAGE, SESSION_COOKIE, _load_user, _session_user_id, app_secret, gate
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("halcyon")
@@ -159,9 +159,28 @@ def _page(name):
 
 @app.get("/", include_in_schema=False)
 def index(request: Request):
-    if not _session_user_id(request.cookies.get(SESSION_COOKIE), "user"):
+    uid = _session_user_id(request.cookies.get(SESSION_COOKIE), "user")
+    if not uid:
         return RedirectResponse("/login", status_code=303)
+    if gate(_load_user(uid, "cookie")):
+        return RedirectResponse(GATE_PAGE, status_code=303)
     return _page("index.html")
+
+
+@app.get(GATE_PAGE, include_in_schema=False)
+def step_page(request: Request):
+    """A plugin's step to finish before FukuMail opens (setting up two-step sign-in)."""
+    uid = _session_user_id(request.cookies.get(SESSION_COOKIE), "user")
+    if not uid:
+        return RedirectResponse("/login", status_code=303)
+    g = gate(_load_user(uid, "cookie"))
+    script, style = plugins.gate_script(g[0]) if g else (None, None)
+    if not script:
+        return RedirectResponse("/", status_code=303)
+    page = _page("step.html")
+    body = page.body.decode().replace("__GATE_SCRIPT__", htmllib.escape(script)).replace("__GATE_MESSAGE__", htmllib.escape(g[1]))
+    body = body.replace("__GATE_STYLE__", f'<link rel="stylesheet" href="{htmllib.escape(style)}">' if style else "")
+    return HTMLResponse(body, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/app", include_in_schema=False)

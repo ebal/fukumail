@@ -1,12 +1,24 @@
 id: totp
 name: Two-step sign-in
 description: >-
-  People can add a second step to signing in: a 6-digit code from an authenticator app
-  (Aegis, 2FAS, Google Authenticator, 1Password…), with recovery codes for a lost phone.
-  Each person turns it on in Settings → Two-step sign-in. Turning this plugin off turns
-  the second step off for everyone. The admin sign-in has its own: ADMIN_TOTP_SECRET in .env.
-version: 0.1.0
+  A second step after the password: a 6-digit code from an authenticator app (Bitwarden,
+  Aegis, 2FAS, 1Password…), with recovery codes for a lost phone. Required: everyone sets it
+  up at their next sign-in, with a QR code on a computer or a key to copy on a phone, before
+  FukuMail opens. Optional: each person turns it on in Settings → Two-step sign-in. Turning
+  this plugin off turns the second step off for everyone. Reset a person's setup in Admin →
+  Users. The admin sign-in has its own: ADMIN_TOTP_SECRET in .env.
+version: 0.2.0
 author: FukuMail
 category: security
 enabled_by_default: false
 sign_in_step: true
+frontend:
+  gate: gate.js
+  gate_style: gate.css
+settings:
+  - key: require
+    type: select
+    label: Who uses it
+    options: [[required, "Required: everyone sets it up at sign-in"], [optional, "Optional: each person decides in Settings"]]
+    default: required
+    help: Required takes effect at once. People who are signed in are asked to set it up on their next click.

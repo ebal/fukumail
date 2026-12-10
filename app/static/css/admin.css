@@ -27,6 +27,9 @@ body { min-height: 100dvh; }
 .check .mark { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .check .mark.done { background: var(--success-soft); color: var(--success); }
 .check .mark.todo { background: var(--surface-2); color: var(--text-3); }
+.check:has(.check-choices) { flex-wrap: wrap; }
+.check-choices { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.user-acts { display: inline-flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
 .plugin { display: grid; grid-template-columns: auto 1fr auto; gap: .2rem 1rem; align-items: start; }
 .plugin .ic { width: 2.6rem; height: 2.6rem; border-radius: 12px; display: grid; place-items: center; background: var(--c-bg); color: var(--c-fg); grid-row: span 2; }
 .plugin .ic .i { width: 1.3rem; height: 1.3rem; }
