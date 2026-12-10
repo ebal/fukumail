@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-10
+
 ### Added
 
 - Two-step sign-in can be required for everyone. Admin → Overview asks once: Required for everyone, Optional, or Not now. When it's required, people who haven't set it up are taken to a setup page after signing in, and on their next click if they're already signed in. FukuMail opens only after their app's code works and they've saved their recovery codes.
