@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Two-step sign-in now belongs to the mailbox, not the address. Another address that reaches the same mailbox (just the local part, or a second domain, with the same server and username) asks for the code too. Before, it signed in with the password alone. A mail server's own aliases used as usernames still look like other mailboxes to FukuMail.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added

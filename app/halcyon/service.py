@@ -973,6 +973,27 @@ def sessions(user, current_token=None):
              "current": r["token_hash"] == mine} for r in rows]
 
 
+def second_step(user_id, protocol, incoming, username, code):
+    """'' when the sign-in may go ahead, else what to ask for (a code is needed, or that one
+    was wrong). The second step belongs to the mailbox, not to the address: an address of its
+    own that reaches the same mailbox (see accounts.same_mailbox_users) needs a code too. One
+    with its own step takes only its own code; one without takes the code of any user who
+    turned the step on for that mailbox. Plugins answer code '' without side effects."""
+    others = [u for u in accounts.same_mailbox_users(protocol, incoming, username) if u != user_id]
+    own = plugins.login_check(user_id, "") if user_id else ""
+    guarded = [user_id] if own else [u for u in others if plugins.login_check(u, "")]
+    if not guarded:
+        return ""
+    if not code:
+        return own or plugins.login_check(guarded[0], "")
+    need = ""
+    for uid in guarded:
+        need = plugins.login_check(uid, code)
+        if not need:
+            return ""
+    return need
+
+
 def end_sessions(user_id, keep_token=None):
     """Signs the person out everywhere, except the session `keep_token` (if given).
     Returns how many sessions ended."""

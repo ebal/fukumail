@@ -142,6 +142,25 @@ def signs_in_elsewhere(email, protocol, incoming) -> bool:
     return _server_key(row["protocol"], stored) != _server_key(protocol, incoming)
 
 
+def same_mailbox_users(protocol, incoming, username):
+    """Ids of the FukuMail users whose own account signs in to the same mailbox: the same
+    server and the same username. Another address can reach one mailbox (just the local part
+    with username_format localpart, a second domain), and each address is its own user.
+    A mail server's aliases used as usernames look like different mailboxes: FukuMail can't
+    tell them apart."""
+    want = _server_key(protocol, incoming if (incoming or {}).get("host") else dict(config.get(f"mail.{protocol}", {})))
+    rows = db.q("SELECT u.id, a.protocol, a.incoming FROM accounts a JOIN users u ON u.id = a.user_id "
+                  "WHERE a.email = u.email AND lower(a.username) = ?", ((username or "").strip().lower(),))
+    out = []
+    for r in rows:
+        stored = json.loads(r["incoming"] or "{}")
+        if not stored.get("host"):
+            stored = dict(config.get(f"mail.{r['protocol']}", {}))
+        if _server_key(r["protocol"], stored) == want and r["id"] not in out:
+            out.append(r["id"])
+    return out
+
+
 def normalise_login(login: str):
     """Returns (email, username) for the login form value."""
     login = login.strip()

@@ -88,13 +88,13 @@ def login(body: LoginBody, request: Request, response: Response):
                 login_limiter.fail(ip)
                 raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
     existing = db.one("SELECT id FROM users WHERE email=?", (email,))
-    if existing:
-        # 428: the password is right, and a second step is needed (or that code was wrong).
-        need = plugins.login_check(existing["id"], body.code)
-        if need:
-            if body.code:
-                login_limiter.fail(ip)
-            raise HTTPException(428, need)
+    # 428: the password is right, and a second step is needed (or that code was wrong). The
+    # step belongs to the mailbox: a new address for it is asked too.
+    need = service.second_step(existing["id"] if existing else None, protocol, incoming, username, body.code)
+    if need:
+        if body.code:
+            login_limiter.fail(ip)
+        raise HTTPException(428, need)
     login_limiter.ok(ip)
 
     now = int(time.time())

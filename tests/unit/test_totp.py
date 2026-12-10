@@ -203,3 +203,32 @@ def test_a_plugin_that_failed_to_load_refuses_its_people(env, monkeypatch):
     assert e.value.status_code == 503
     db.run("INSERT INTO users(id, email, created_at) VALUES(2, 'other@example.com', 0)")
     assert plugins.login_check(2, "") == ""                       # people who never used it still get in
+
+
+def test_the_step_belongs_to_the_mailbox_not_the_address(env, monkeypatch):
+    from halcyon import service
+    from halcyon.mail import accounts
+    monkeypatch.setattr(plugins, "hooks", {"login_check": [("totp", env.api.hooks["login_check"])]})
+    monkeypatch.setattr(plugins, "is_enabled", lambda pid: True)
+    accounts.save(1, "me@example.com", "me", "imap", "pw")      # username_format localpart
+    _, res = turn_on(env)
+    rc = res["recovery_codes"]
+    # A second domain, a new FukuMail user, the same mailbox: asked for the code.
+    assert "Enter the 6-digit code" in service.second_step(None, "imap", {}, "ME", "")
+    assert "isn't right" in service.second_step(None, "imap", {}, "me", "000000" if rc[0] != "000000" else "111111")
+    assert service.second_step(None, "imap", {}, "me", rc[0]) == ""
+    # Other mailboxes aren't: another username, or the same one on a server someone typed.
+    assert service.second_step(None, "imap", {}, "you", "") == ""
+    assert service.second_step(None, "imap", {"host": "mail.other.example", "port": 993}, "me", "") == ""
+    # Once that address is a user, it still needs the code; with a step of its own, only its own code.
+    db.run("INSERT INTO users(id, email, created_at) VALUES(2, 'me@example.org', 0)")
+    accounts.save(2, "me@example.org", "me", "imap", "pw")
+    assert "Enter the 6-digit code" in service.second_step(2, "imap", {}, "me", "")
+    assert service.second_step(2, "imap", {}, "me", rc[1]) == ""
+    two = SimpleNamespace(id=2, email="me@example.org", via="cookie")
+    monkeypatch.setattr(tp.accounts, "for_user", lambda uid: [SimpleNamespace(email="me@example.org", password="pw")])
+    setup = env.api.route("/setup")(two)
+    res2 = env.api.route("/enable")(env.request, {"code": now_code(setup["secret"]), "password": "pw"}, two)
+    assert "isn't right" in service.second_step(2, "imap", {}, "me", rc[2])            # user 1's code: no
+    assert service.second_step(2, "imap", {}, "me", res2["recovery_codes"][0]) == ""
+    assert service.second_step(1, "imap", {}, "me", rc[3]) == ""
