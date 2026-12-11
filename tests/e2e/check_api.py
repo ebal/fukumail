@@ -777,6 +777,67 @@ with opener.open(urllib.request.Request(BASE + "/api/events", headers={"Accept-E
           r.headers.get("Content-Encoding") is None and first_line.startswith(("retry:", "event:", "data:", ":")),
           (r.headers.get("Content-Encoding"), first_line[:40]))
 
+# --- screener: first-time senders wait under New senders --------------------------
+SC = "/api/plugins/screener"
+
+
+def deliver(sender, subject):
+    with smtplib.SMTP("greenmail", 3025) as s:
+        s.sendmail(sender, ["me@example.com"], f"From: {sender}\r\nTo: me@example.com\r\nSubject: {subject}\r\n\r\nHi\r\n".encode())
+
+
+def until(fn, secs=40):
+    end = time.time() + secs
+    while time.time() < end:
+        call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=5")      # a page sync, as a browser would
+        got = fn()
+        if got:
+            return got
+        time.sleep(2)
+    return fn()
+
+
+def inbox_has(subject):
+    return any(i["subject"] == subject for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=30")["items"])
+
+
+def waiting_for(email):
+    return next((s for s in call("GET", f"{SC}/state")["waiting"] if s["email"] == email), None)
+
+
+check("screener: off until turned on", call("GET", f"{SC}/state").get("on") is False)
+check("screener: turns on", call("PUT", f"{SC}/me", {"on": True}).get("on") is True)
+deliver("stranger@unknown.example", "Screen me")
+held = until(lambda: waiting_for("stranger@unknown.example"))
+check("screener: a first-time sender waits", held and held["messages"][0]["subject"] == "Screen me", held)
+check("screener: ...and is not in the Inbox", not inbox_has("Screen me"))
+if held:
+    m = held["messages"][0]
+    c = call("GET", f"{SC}/check?account={m['account']}&folder={quote(m['folder'])}&uid={m['uid']}")
+    check("screener: sender checks for the decision", "auth_level" in c and "phishing" in c, c)
+deliver("ada@example.org", "From a known sender")
+check("screener: a known sender goes to the Inbox", until(lambda: inbox_has("From a known sender")))
+r = call("POST", f"{SC}/decide", {"email": "stranger@unknown.example", "decision": "in"})
+check("screener: let in moves their mail to the Inbox", r.get("moved") == 1 and inbox_has("Screen me"), r)
+deliver("stranger@unknown.example", "Second one")
+check("screener: once let in, they stay in the Inbox", until(lambda: inbox_has("Second one")))
+deliver("pest@unknown.example", "Buy now")
+check("screener: another stranger waits", until(lambda: waiting_for("pest@unknown.example")))
+r = call("POST", f"{SC}/decide", {"email": "pest@unknown.example", "decision": "out"})
+rules = [x["name"] for x in call("GET", "/api/plugins/sieve/state")["model"]["rules"]]
+check("screener: screen out adds a server filter", r.get("filter") is True and "Screened out: pest@unknown.example" in rules, (r, rules))
+check("screener: ...and nobody waits", not waiting_for("pest@unknown.example"))
+r = call("POST", f"{SC}/forget", {"email": "pest@unknown.example", "undo": True})
+rules = [x["name"] for x in call("GET", "/api/plugins/sieve/state")["model"]["rules"]]
+check("screener: undo removes the filter and brings the mail back", r.get("back") == 1 and not any(n.startswith("Screened out") for n in rules)
+      and waiting_for("pest@unknown.example"), (r, rules))
+check("screener: refuses a bad address", call("POST", f"{SC}/decide", {"email": "nope", "decision": "in"}, expect=400) is not None)
+check("screener: refuses an unknown decision", call("POST", f"{SC}/decide", {"email": "a@b.org", "decision": "maybe"}, expect=400) is not None)
+tools = [t["name"] for t in mcp("tools/list")["result"]["tools"]]
+check("screener: MCP tools", {"list_new_senders", "screen_sender"} <= set(tools))
+call("POST", f"{SC}/forget", {"email": "stranger@unknown.example"})
+check("screener: turns off", call("PUT", f"{SC}/me", {"on": False}).get("on") is False)
+
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
 with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:

@@ -1,0 +1,12 @@
+id: screener
+name: Screener
+description: >-
+  Mail from people you have never exchanged mail with waits under "New senders" instead
+  of your Inbox. Let them in, or screen them out: their mail then goes to Junk, with a
+  server filter when the Filters plugin can save one. Each person turns it on in
+  Settings → Screener. IMAP accounts only.
+version: 1.0.0
+author: FukuMail
+category: productivity
+enabled_by_default: true
+settings: []

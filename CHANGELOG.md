@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Screener plugin: mail from people you have never exchanged mail with waits in a **New senders** folder instead of the Inbox. On the Screener page (Apps), **Let in** moves their mail to the Inbox and keeps it there; **Screen out** sends their mail to Junk, through a Sieve filter when the mail server has one. Each sender shows the sender-trust and phishing-check results, and both choices have Undo. Off until each person turns it on in Settings → Screener. MCP tools `list_new_senders` and `screen_sender`.
 - Plugins can offer functions to each other: `api.export(...)` and `plugins.exported(id)`. The Sieve plugin exports `read` and `write`.
 - `ADMIN_ENABLED=false` in `.env` switches the admin area off: the page and its API answer 404, and admin sessions already signed in stop working. It wins over `config.yaml` and the admin area's own settings; a value that isn't true or false also counts as off.
 

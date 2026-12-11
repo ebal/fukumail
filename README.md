@@ -40,6 +40,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Calendars and contacts**: connect any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud…), several accounts and as many calendars as you have, each with its own colour. Month, week, work week (Monday to Friday) and agenda views; add, edit and move events between calendars; repeating events. Invitations in mail get an "Add to calendar" button, and your contacts appear first in address suggestions.
 - **Tasks**: a board with To do, In progress, On hold, Done and Cancelled, over the task lists on your CalDAV server, so your phone and other task apps see the same tasks. Drag cards between columns (or use "Move to…" on a phone), and turn any email into a card with **Make a task**; the card opens its email again.
 - **Attachment preview**: click a PDF, picture, text or Office file (Word, Excel, PowerPoint, OpenDocument) to see it in a large preview. PDFs use your browser's own viewer (zoom, search, print); on phones without one, FukuMail draws the pages. Office files show their text, tables, sheets and slides. Arrows move between the attachments of a message.
+- **Screener**: mail from people you have never exchanged mail with waits in a **New senders** folder instead of your Inbox. Let them in, or screen them out: their mail goes to Junk from then on, through a filter on your mail server when it has one. Each sender shows whether they passed the sender checks and any phishing warnings before you decide. Off until you turn it on in Settings → Screener.
 - **Send later and snooze**: pick a time next to Send, or snooze a message until tomorrow morning: it leaves the Inbox on every device and comes back unread. The Later page lists both.
 - **Undo send**: after Send, the message waits a few seconds with an **Undo** button. The server holds it, so it still goes out if you close the page or lock your phone. Pick the delay, or turn it off, in Settings → Undo send.
 - **Push notifications**: new mail shows a notification on your phone or computer even with FukuMail closed (needs HTTPS).
@@ -155,6 +156,7 @@ Never set it to `*`: anyone could then fake their address and get past the rate 
 | Undo send | Press **Undo** on the "Sending in 10 s" note at the bottom: the message comes back to edit. Change the wait in Settings → **Undo send** (Off, 5, 10, 20 or 30 seconds) |
 | Send later | The clock next to **Send**: later today, tomorrow morning or afternoon, next week, or pick a time. **Later** under Apps lists them: send now, or Edit (back to Drafts) |
 | Snooze | The clock above a message: it moves to a **Snoozed** folder and comes back to where it was, unread, at that time |
+| Screener | Settings → **Screener** → turn it on. New first-time senders then wait on the **Screener** page under Apps: **Let in** or **Screen out**, with Undo. Settings → Screener lists past decisions; **Forget** removes one |
 | Notifications | Settings → **Notifications** → Turn on, on each device (needs HTTPS). **Send a test** checks it |
 | Attachments | Click a PDF, picture, text or Office file to preview it; `←`/`→` move between attachments, `Esc` closes. Ctrl-click opens it in a new tab. Click a picture for its actual size |
 | Time format | Settings → Appearance → **Time format**: Automatic, 24-hour or AM/PM, for the message list, messages, the calendar and everything else (also under your calendars on the Calendar page) |
@@ -242,6 +244,7 @@ Built-in plugins:
 | `attachment-preview` | Previews PDFs (the browser's viewer, or pages drawn on the server for phones), pictures, text files and Office files (Word, Excel, PowerPoint, OpenDocument) |
 | `phishing-check` | Warns about look-alike sender domains, fake addresses in the sender's name, free-mail Reply-To and links that open a different site than they show |
 | `later` | Send later and snooze, with a Later page under Apps |
+| `screener` | Holds mail from first-time senders in a New senders folder until you let them in or screen them out (a server filter sends their mail to Junk); each person turns it on in Settings. Agents get `list_new_senders` and `screen_sender` over MCP |
 | `templates` | Saved replies and snippets, inserted from the composer with their formatting; `{first_name}`, `{my_name}` and `{date}` are filled in. Agents can list them over MCP |
 | `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |

@@ -1,0 +1,36 @@
+/* Screener: the New senders page and its settings tab. Theme tokens only. */
+.screener-page .scr-intro { margin: -.2rem 0 1.2rem; }
+.scr-card { display: grid; gap: .55rem; padding: .85rem 1rem; margin-bottom: .6rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.scr-who { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.scr-who .avatar { flex: none; }
+.scr-name { display: grid; min-width: 0; flex: 1; }
+.scr-name b, .scr-name .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-name .faint, .scr-date { font-size: .8rem; }
+.scr-date { flex: none; }
+.scr-msg { display: grid; gap: .15rem; text-align: left; width: 100%; padding: .5rem .65rem; cursor: pointer;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); font: inherit; }
+.scr-msg:hover { border-color: var(--accent); }
+.scr-msg b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-msg .faint { font-size: .84rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.scr-chips { display: flex; flex-wrap: wrap; gap: .35rem; min-height: 1.5rem; }
+.scr-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .55rem; border-radius: 999px;
+  font-size: .78rem; border: 1px solid var(--border); background: var(--bg); color: var(--text-2); max-width: 100%; }
+.scr-chip .i { width: .9rem; height: .9rem; flex: none; }
+.scr-chip.ok { color: var(--success); border-color: var(--success); background: var(--success-soft); }
+.scr-chip.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.scr-chip.bad { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+.scr-acts { display: flex; gap: .45rem; flex-wrap: wrap; }
+.scr-off { display: grid; justify-items: center; gap: .6rem; padding: 2.5rem 1rem; text-align: center; color: var(--text-2); }
+.scr-off > .i { width: 2rem; height: 2rem; color: var(--accent); }
+.scr-row { display: flex; gap: 1rem; align-items: center; justify-content: space-between; cursor: pointer; }
+.scr-row > span:first-child { display: grid; gap: .2rem; }
+.scr-row .muted { font-size: .85rem; }
+.scr-set p.faint { font-size: .88rem; }
+.scr-set h4 { margin: 1.3rem 0 .4rem; font-size: .92rem; }
+.scr-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+.scr-list li { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.scr-addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; }
+@media (max-width: 760px) {
+  .scr-acts .btn { flex: 1; justify-content: center; }
+}
