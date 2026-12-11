@@ -106,6 +106,15 @@ the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions
 `auth_results`, `received_spf`, `dkim_signatures`, `list_unsubscribe` and more. See
 `halcyon/mail/parse.py`.
 
+### Using another plugin's functions
+
+A plugin offers functions to others with `api.export(name=fn, ...)` inside `register`. Another
+plugin gets them with `plugins.exported(id)` (`from halcyon.plugins import plugins`): a dict of
+the functions, or `{}` while that plugin is off or failed to load, so check for it every time
+instead of keeping the dict. `sieve` exports `read(user, account)` (its state, with
+`available` and the filter `model`) and `write(user, model, account)`, which `screener` uses to
+add and remove its rules; `write` still refuses API tokens that may not send.
+
 Routes are only reachable while the plugin is enabled. MCP tools only appear while it is
 enabled.
 

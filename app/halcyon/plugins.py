@@ -66,6 +66,7 @@ class PluginAPI:
         self.manifest = manifest
         self.router = APIRouter()
         self.log = logging.getLogger(f"halcyon.plugin.{self.id}")
+        self.exports = {}
 
     @property
     def settings(self):
@@ -77,6 +78,10 @@ class PluginAPI:
 
     def storage(self, user_id) -> Storage:
         return Storage(self.id, user_id)
+
+    def export(self, **functions):
+        """Offer functions to other plugins (see PluginManager.exported)."""
+        self.exports.update(functions)
 
     def hook(self, name):
         def deco(fn):
@@ -156,6 +161,11 @@ class PluginManager:
             if not self.is_enabled(pid):
                 raise HTTPException(404, f"Plugin {pid} is disabled")
         return guard
+
+    def exported(self, pid):
+        """The functions plugin `pid` offers with api.export(), or {} while it is off or failed."""
+        api = self.apis.get(pid)
+        return dict(api.exports) if api and self.is_enabled(pid) else {}
 
     # -- state --
     def is_enabled(self, pid):

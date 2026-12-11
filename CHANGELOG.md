@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Plugins can offer functions to each other: `api.export(...)` and `plugins.exported(id)`. The Sieve plugin exports `read` and `write`.
 - `ADMIN_ENABLED=false` in `.env` switches the admin area off: the page and its API answer 404, and admin sessions already signed in stop working. It wins over `config.yaml` and the admin area's own settings; a value that isn't true or false also counts as off.
 
 ### Fixed

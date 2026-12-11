@@ -26,7 +26,10 @@ BROWSER = SimpleNamespace(id=1, prefs={}, via="cookie")          # no can_send a
 class FakeApi:
     def __init__(self):
         self.settings, self.enabled, self.log = {}, True, logging.getLogger("test")
-        self.router, self.tools = APIRouter(), {}
+        self.router, self.tools, self.exports = APIRouter(), {}, {}
+
+    def export(self, **functions):
+        self.exports.update(functions)
 
     def hook(self, name):
         return lambda fn: fn
@@ -97,6 +100,7 @@ def test_filters_and_vacation_refused(monkeypatch):
     put_state = api.route("PUT", "/state")
     refused(lambda: put_state({"rules": [], "vacation": {}}, NO_SEND))
     refused(lambda: api.tools["set_vacation_reply"](NO_SEND, {"enabled": True, "body": "Away"}))
+    refused(lambda: api.exports["write"](NO_SEND, {"rules": [], "vacation": {}}))     # what the screener calls
 
 
 def test_agents_only_see_sending_tools_when_allowed(monkeypatch):

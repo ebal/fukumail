@@ -446,6 +446,9 @@ def register(api):
         finally:
             ms.close()
 
+    # The screener adds and removes its "screened out" rules through these.
+    api.export(read=read, write=write)
+
     @api.hook("message_view")
     def view(ctx, parsed, msg):
         # The List-Id lets "Filter messages like this" match a mailing list, not one sender.
