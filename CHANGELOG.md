@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The local search index keeps only the words, not a second copy of every message's text, so the database is about a third of its size (on a mailbox of 100,000 messages, 422 MB became 162 MB). An existing index is converted in place in the background on the first start, without fetching mail again, and the database is compacted once when that's done.
+- The local search index keeps only the words, not a second copy of every message's text, so the database is about a third of its size (on a mailbox of 100,000 messages, 422 MB became 162 MB). An existing index is converted in place in the background on the first start, without fetching mail again. The database file keeps its size until you compact it (see "Data and backups" in the README); backups are small at once.
 - Backups leave the search index out, so each copy is much smaller (147 MB became 21 MB on that mailbox). After a restore, the index rebuilds itself from the mail server in the background.
 
 ## [0.29.0] - 2026-12-11

@@ -199,6 +199,20 @@ class Indexer:
         for a moment at a time; a batch is one transaction, so a restart just carries on."""
         if not has_text_column():
             return 0
+        # SQLite here is built with SECURE_DELETE: every freed page is overwritten with zeros,
+        # which doubled the writes and held the lock for minutes on a disk (DROP TABLE alone:
+        # 150 s). Off for this connection while converting. The freed pages may still hold
+        # old text until they are reused or the file is compacted; it is the same text the
+        # mail server and the backups hold.
+        c = db.conn()
+        secure = c.execute("PRAGMA secure_delete").fetchone()[0]
+        c.execute("PRAGMA secure_delete=OFF")
+        try:
+            return self._convert(chunk, pause)
+        finally:
+            c.execute(f"PRAGMA secure_delete={int(secure)}")
+
+    def _convert(self, chunk, pause):
         start, moved = time.monotonic(), 0
         for sql in OLD:                          # the old index would go wrong once the text is gone
             db.run(sql)
@@ -218,14 +232,12 @@ class Indexer:
             time.sleep(pause)
         db.run("ALTER TABLE plugin_bodies DROP COLUMN body")
         log.info("Search index: moved %d messages to the word-only index in %.0fs", moved, time.monotonic() - start)
-        # Once: give the freed space back to the disk (the text was most of the file).
-        # It took seconds on a 400 MB database; until then, the file keeps its size.
-        start = time.monotonic()
-        try:
-            db._write(lambda: db.conn().execute("VACUUM"), "VACUUM")
-            log.info("Database compacted in %.0fs", time.monotonic() - start)
-        except Exception as exc:  # noqa: BLE001 - busy: the space is reused anyway
-            log.warning("Could not compact the database: %s", exc)
+        # The file keeps its size: SQLite reuses the freed pages, and backups (VACUUM INTO)
+        # are small at once. Compacting the live database here held the lock for 8 minutes
+        # on a hard disk and made mail sync fail, so that is left to the admin (README).
+        free = db.one("PRAGMA freelist_count")[0] * db.one("PRAGMA page_size")[0]
+        log.info("%d MB of the database file is now free space; see 'Data and backups' in the README to give it back",
+                 free >> 20)
         return moved
 
     def cleanup(self, chunk=CLEANUP_CHUNK, pause=0.05):

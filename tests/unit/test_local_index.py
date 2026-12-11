@@ -133,6 +133,7 @@ def old(tmp_path, monkeypatch):
 
 def test_old_index_converted_in_place(old):
     ix = _indexer()
+    secure = db.one("PRAGMA secure_delete")[0]
     db.run("DELETE FROM plugin_bodies WHERE uid=7")    # before the conversion: both triggers run, nothing breaks
     assert ix.convert(chunk=500, pause=0) == 1199
     assert "body" not in {r["name"] for r in db.q("PRAGMA table_info(plugin_bodies)")}
@@ -140,6 +141,7 @@ def test_old_index_converted_in_place(old):
     assert _hits("invoice") == 1199 and _hits("paid") == 599 and _hits("number42") == 1 and _hits("number7") == 0
     assert ix.state["converted"] == 1199
     assert ix.convert(pause=0) == 0                    # done once
+    assert db.one("PRAGMA secure_delete")[0] == secure  # put back as it was
     assert _indexer().cleanup(pause=0) == 0            # every row still matches a cached message
     db.run("DELETE FROM plugin_bodies WHERE uid=42")   # deleting forgets the words too
     assert _hits("number42") == 0
