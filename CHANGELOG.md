@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Reading mail: text that mentions an inline image reference ("cid:...") is shown as written, instead of turning into a link address.
+- Moving or deleting on mail servers without MOVE and UIDPLUS no longer removes other messages that another mail app had marked as deleted, and expunges once instead of once per 500 messages.
 
 ## [0.26.1] - 2026-12-11
 

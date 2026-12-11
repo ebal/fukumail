@@ -31,22 +31,44 @@ def test_a_range_never_covers_a_uid_not_asked_for():
 
 
 class FakeConn:
-    def __init__(self):
+    """Records commands. `deleted` is what UID SEARCH DELETED finds; `fail_copy_at` makes
+    the nth COPY answer NO."""
+    def __init__(self, deleted=(), fail_copy_at=None):
         self.calls = []
+        self.deleted = set(deleted)
+        self.fail_copy_at = fail_copy_at
+        self.flagged_at_expunge = None
 
     def uid(self, cmd, uidset, *args):
         self.calls.append((cmd, uidset))
+        if cmd == "SEARCH":
+            return "OK", [" ".join(str(u) for u in sorted(self.deleted)).encode()]
+        if cmd == "COPY" and self.fail_copy_at is not None:
+            if sum(c[0] == "COPY" for c in self.calls) == self.fail_copy_at:
+                return "NO", [b"over quota"]
+        if cmd == "STORE":
+            nums = {n for part in uidset.split(",") for n in _expand(part)}
+            if args[0].startswith("+"):
+                self.deleted |= nums
+            else:
+                self.deleted -= nums
         return "OK", [b""]
 
     def expunge(self):
         self.calls.append(("EXPUNGE-ALL", ""))
+        self.flagged_at_expunge = set(self.deleted)
 
 
-def backend(caps):
+def _expand(part):
+    a, _, b = part.partition(":")
+    return range(int(a), int(b or a) + 1)
+
+
+def backend(caps, **fake):
     b = imap.ImapBackend.__new__(imap.ImapBackend)
     b.account = SimpleNamespace(id=1)
     b.slot = SimpleNamespace(caps=set(caps))
-    conn = FakeConn()
+    conn = FakeConn(**fake)
     b.run = lambda work: work(conn)
     b._select = lambda conn, folder, **k: None
     return b, conn
@@ -76,7 +98,26 @@ def test_many_uids_go_in_short_commands():
 def test_without_uidplus_one_expunge_at_the_end():
     b, conn = backend(set())
     b.delete("Trash", list(range(1, 1200, 2)), trash="Trash")
-    assert [c[0] for c in conn.calls] == ["STORE", "STORE", "EXPUNGE-ALL"]
+    assert [c[0] for c in conn.calls] == ["STORE", "STORE", "SEARCH", "EXPUNGE-ALL"]
+
+
+def test_without_uidplus_other_deleted_messages_survive():
+    """Another mail app marked 50 and 60 \\Deleted: the expunge must not take them."""
+    b, conn = backend(set(), deleted={50, 60})
+    b.delete("Trash", [1, 2, 3], trash="Trash")
+    assert conn.flagged_at_expunge == {1, 2, 3}
+    assert conn.deleted >= {50, 60}                     # marked again afterwards
+
+
+def test_copy_move_expunges_once_even_when_a_chunk_fails():
+    b, conn = backend(set(), deleted={9999}, fail_copy_at=2)
+    uids = list(range(1, 2400, 2))
+    with pytest.raises(imap.MailError):
+        b.move("INBOX", uids, "Archive")
+    kinds = [c[0] for c in conn.calls]
+    assert kinds.count("EXPUNGE-ALL") == 1
+    assert conn.flagged_at_expunge == set(uids[:imap.UID_CHUNK])   # only the chunk that was copied
+    assert 9999 in conn.deleted
 
 
 def test_unsolicited_fetch_replies_never_blank_a_cached_message(monkeypatch):

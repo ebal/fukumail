@@ -259,6 +259,23 @@ def _uid_chunks(uids, size=UID_CHUNK):
         yield nums[i:i + size]
 
 
+def _expunge_only(conn, uids):
+    """EXPUNGE on a server without UIDPLUS, removing only `uids`. A plain EXPUNGE removes
+    every message marked \\Deleted in the folder, also ones another mail app marked and
+    meant to keep for now, so those lose the flag for the moment and get it back after.
+    If that fails half way they stay unmarked: nothing is lost."""
+    typ, data = conn.uid("SEARCH", "DELETED")
+    marked = {int(x) for x in (data[0] or b"").split()} if typ == "OK" and data else set()
+    others = sorted(marked - {int(u) for u in uids})
+    for chunk in _uid_chunks(others):
+        conn.uid("STORE", _uidset(chunk), "-FLAGS.SILENT", "(\\Deleted)")
+    try:
+        conn.expunge()
+    finally:
+        for chunk in _uid_chunks(others):
+            conn.uid("STORE", _uidset(chunk), "+FLAGS.SILENT", "(\\Deleted)")
+
+
 # --- connection pool -----------------------------------------------------------
 
 class _Pooled:
@@ -808,24 +825,27 @@ class ImapBackend:
 
         def work(conn):
             self._select(conn, folder)
+            # Neither MOVE nor UIDPLUS: COPY and mark \Deleted, then expunge once at the end.
+            plain = "MOVE" not in self.slot.caps and "UIDPLUS" not in self.slot.caps
             done = []
-            for chunk in _uid_chunks(uids):
-                uidset = _uidset(chunk)
-                if "MOVE" in self.slot.caps:
-                    typ, data = conn.uid("MOVE", uidset, quote(dest))
-                else:
-                    typ, data = conn.uid("COPY", uidset, quote(dest))
-                    if typ == "OK":
-                        conn.uid("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)")
-                        if "UIDPLUS" in self.slot.caps:
-                            conn.uid("EXPUNGE", uidset)
-                        else:
-                            conn.expunge()
-                if typ != "OK":
-                    cache.forget(self.account.id, folder, done)    # the chunks before this one did move
-                    raise MailError(f"Move failed: {data}")
-                done += chunk
-            cache.forget(self.account.id, folder, uids)
+            try:
+                for chunk in _uid_chunks(uids):
+                    uidset = _uidset(chunk)
+                    if "MOVE" in self.slot.caps:
+                        typ, data = conn.uid("MOVE", uidset, quote(dest))
+                    else:
+                        typ, data = conn.uid("COPY", uidset, quote(dest))
+                        if typ == "OK":
+                            conn.uid("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)")
+                            if not plain:
+                                conn.uid("EXPUNGE", uidset)
+                    if typ != "OK":
+                        raise MailError(f"Move failed: {data}")
+                    done += chunk
+            finally:
+                if plain and done:
+                    _expunge_only(conn, done)      # the chunks that were copied, even if a later one failed
+                cache.forget(self.account.id, folder, done)
 
         self.run(work)
 
@@ -841,7 +861,7 @@ class ImapBackend:
                 if "UIDPLUS" in self.slot.caps:
                     conn.uid("EXPUNGE", _uidset(chunk))
             if "UIDPLUS" not in self.slot.caps:
-                conn.expunge()
+                _expunge_only(conn, uids)
             cache.forget(self.account.id, folder, uids)
 
         self.run(work)
