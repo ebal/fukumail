@@ -552,6 +552,48 @@ def move(user, account_id, folder, uids, dest):
     return {"ok": True}
 
 
+# --- preferences ----------------------------------------------------------------
+
+# The shape of preferences the server reads or that hold structure. A wrong shape would
+# break sending or the folder buttons later (a 500), so it is refused when saved.
+_PREF_LISTS_OF_OBJECTS = {"identities", "signatures"}
+_PREF_LISTS_OF_TEXT = {"row_actions", "nav_collapsed", "folders_hidden"}
+_PREF_OBJECTS_OF_OBJECTS = {"folder_actions"}
+_PREF_OBJECTS = {"plugin_prefs"}        # {plugin_id: anything}: each plugin keeps its own shape
+_PREF_TEXT = {"display_name"}
+
+
+def check_pref(key, value):
+    """Raise HTTPException(400) when a preference has the wrong shape. None clears it."""
+    if value is None:
+        return
+    if key in _PREF_LISTS_OF_OBJECTS:
+        ok = isinstance(value, list) and all(isinstance(i, dict) for i in value)
+        what = "a list of objects"
+    elif key in _PREF_LISTS_OF_TEXT:
+        ok = isinstance(value, list) and all(isinstance(i, str) for i in value)
+        what = "a list of text"
+    elif key in _PREF_OBJECTS_OF_OBJECTS:
+        ok = isinstance(value, dict) and all(isinstance(v, dict) for v in value.values())
+        what = "an object of objects"
+    elif key in _PREF_OBJECTS:
+        ok = isinstance(value, dict)
+        what = "an object"
+    elif key in _PREF_TEXT:
+        ok = isinstance(value, str)
+        what = "text"
+    else:
+        ok = isinstance(value, (str, int, float, bool))
+        what = "text, a number or true/false"
+    if not ok:
+        raise HTTPException(400, f"The preference {key} must be {what}.")
+    if key == "identities":
+        for i in value:
+            for field in ("name", "email", "reply_to"):
+                if i.get(field) is not None and not isinstance(i[field], str):
+                    raise HTTPException(400, f"An identity's {field} must be text.")
+
+
 ACTION_ROLES = {"archive": "Archive", "junk": "Junk", "trash": "Trash"}
 
 

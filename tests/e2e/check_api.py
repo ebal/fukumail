@@ -162,6 +162,9 @@ def send_one(subject, **extra):
 
 
 call("PUT", "/api/me/prefs", {"identities": []})
+# A preference of the wrong shape is refused (400), not saved to break sending later (500).
+call("PUT", "/api/me/prefs", {"identities": ["x"]}, expect=400)
+call("PUT", "/api/me/prefs", {"folder_actions": [1]}, expect=400)
 call("POST", "/api/login", {"email": "me@example.com", "password": "pw", "smtp_password": "sendpw"})
 s = call("GET", f"/api/accounts/{acc}/sending")
 check("sign-in with a separate sending password", s["own"]["same_password"] is False and s["default"] == 0, s["own"])

@@ -273,6 +273,7 @@ def update_prefs(body: dict, user: User = Depends(current_user)):
     prefs = dict(user.prefs)
     for key, value in body.items():
         if key in PREF_KEYS:
+            service.check_pref(key, value)
             prefs[key] = value
     blob = json.dumps(prefs)
     if len(blob) > 64_000:
