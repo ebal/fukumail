@@ -272,7 +272,7 @@ server works, such as Ollama.
 
 - Mail passwords are stored encrypted (Fernet, key derived from `APP_SECRET`) because the API, MCP and long sessions need them. Changing `APP_SECRET` signs everyone out.
 - HTML mail is sanitised server-side and shown in a sandboxed frame that can't run scripts. A strict CSP blocks remote loads unless allowed.
-- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection; the header keeps FukuMail's old name, so scripts keep working). Sign-in is rate-limited per IP.
+- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection; the header keeps FukuMail's old name, so scripts keep working). Sign-in is rate-limited: 5 failed tries for one address from one IP, and 30 from one IP for any addresses, then a wait of up to 15 minutes. People behind a shared address (an office) don't lock each other out.
 - Don't expose port 8780 to the internet without HTTPS in front of it.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

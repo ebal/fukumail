@@ -14,7 +14,7 @@ from halcyon import api, db, net
 from halcyon.config import DEFAULTS, config, deep_merge
 from halcyon.mail import accounts, imap, pop3
 from halcyon.mail.imap import MailError
-from halcyon.security import login_limiter
+from halcyon.security import user_limiter, visitor_limiter
 
 DEFAULT = {"host": "mail.example.com", "port": 993, "security": "ssl"}
 
@@ -35,9 +35,11 @@ def env(tmp_path, monkeypatch):
         tried.append(dict(server))
         return SimpleNamespace(logout=lambda: None)
     monkeypatch.setattr(imap, "connect", connect)
-    login_limiter._fails.clear()
+    user_limiter._fails.clear()
+    visitor_limiter._fails.clear()
     yield SimpleNamespace(tried=tried, settings=settings)
-    login_limiter._fails.clear()
+    user_limiter._fails.clear()
+    visitor_limiter._fails.clear()
     db._local.conn.close()
     db._local.conn = None
 
@@ -72,7 +74,8 @@ def test_someone_elses_server_cant_open_an_existing_user(env):
     assert "attacker.example" not in e.value.detail and "mail.example.com" not in e.value.detail
     stored = db.one("SELECT incoming FROM accounts WHERE user_id=?", (uid,))["incoming"]
     assert json.loads(stored) == {}                     # her account is untouched
-    assert login_limiter._fails["198.51.100.7"]         # and it counts as a failed try
+    assert user_limiter._fails["198.51.100.7|alice@example.com"]   # and it counts as a failed try
+    assert visitor_limiter._fails["198.51.100.7"]
 
 
 def test_same_server_typed_again_is_fine(env):

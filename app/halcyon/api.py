@@ -24,7 +24,7 @@ from .mail import sync
 from .mail.imap import MailError
 from .plugins import plugins
 from .security import (SESSION_COOKIE, User, client_ip, create_session, current_user, drop_session,
-                       login_limiter, set_cookie, token_hash)
+                       login_check, login_failed, login_ok, set_cookie, token_hash)
 
 router = APIRouter(prefix="/api")
 
@@ -52,10 +52,10 @@ class LoginBody(BaseModel):
 @router.post("/login")
 def login(body: LoginBody, request: Request, response: Response):
     ip = client_ip(request)
-    login_limiter.check(ip)
     email, username = accounts.normalise_login(body.email)
     if not email or not body.password:
         raise HTTPException(400, "Enter your email address and password")
+    login_check(ip, email)
     protocol = accounts.default_protocol()
     incoming, smtp_cfg = {}, {}
     if config.get("mail.allow_custom_servers") and body.incoming and body.incoming.host:
@@ -65,7 +65,7 @@ def login(body: LoginBody, request: Request, response: Response):
         # FukuMail knows people by address: a server the visitor chose must not sign them in
         # as someone who reads mail elsewhere (it would accept any password).
         if accounts.signs_in_elsewhere(email, protocol, incoming):
-            login_limiter.fail(ip)
+            login_failed(ip, email)
             raise HTTPException(401, "This address already uses FukuMail with a different mail server. "
                                      "Sign in with that server, or ask your administrator.")
     # "_custom": connections to a server the visitor typed get the private-address check.
@@ -77,7 +77,7 @@ def login(body: LoginBody, request: Request, response: Response):
         else:
             pop3mod.connect(server, username, body.password, verify).quit()
     except MailError as exc:
-        login_limiter.fail(ip)
+        login_failed(ip, email)
         raise HTTPException(401, str(exc)) from exc
     if body.smtp_password:
         out = {**smtp_cfg, "_custom": True} if smtp_cfg else dict(config.get("mail.smtp", {}))
@@ -85,7 +85,7 @@ def login(body: LoginBody, request: Request, response: Response):
             try:
                 smtpmod.check(out, out.get("username") or username, body.smtp_password, verify, extra=False)
             except MailError as exc:
-                login_limiter.fail(ip)
+                login_failed(ip, email)
                 raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
     existing = db.one("SELECT id FROM users WHERE email=?", (email,))
     # 428: the password is right, and a second step is needed (or that code was wrong). The
@@ -93,9 +93,9 @@ def login(body: LoginBody, request: Request, response: Response):
     need = service.second_step(existing["id"] if existing else None, protocol, incoming, username, body.code)
     if need:
         if body.code:
-            login_limiter.fail(ip)
+            login_failed(ip, email)
         raise HTTPException(428, need)
-    login_limiter.ok(ip)
+    login_ok(ip, email)
 
     now = int(time.time())
     # A different password than the one stored: the old one may have leaked, so whoever

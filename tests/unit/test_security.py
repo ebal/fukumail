@@ -111,3 +111,29 @@ def test_token_last_used_is_written_once_a_minute(tmp_path, monkeypatch):
     finally:
         db._local.conn.close()
         db._local.conn = None
+
+
+@pytest.fixture
+def limiters(monkeypatch):
+    monkeypatch.setattr(security, "user_limiter", security.RateLimiter())
+    monkeypatch.setattr(security, "visitor_limiter", security.RateLimiter(max_failures=30))
+
+
+def test_one_persons_typos_dont_lock_out_their_neighbours(limiters):
+    """Behind one shared address (an office), each person has their own 5 tries."""
+    for _ in range(5):
+        security.login_check("192.0.2.1", "ann@example.com")
+        security.login_failed("192.0.2.1", "ann@example.com")
+    with pytest.raises(HTTPException) as e:
+        security.login_check("192.0.2.1", "ann@example.com")
+    assert e.value.status_code == 429
+    security.login_check("192.0.2.1", "bob@example.com")         # Bob can still sign in
+
+
+def test_guessing_many_addresses_from_one_place_is_still_stopped(limiters):
+    for i in range(30):
+        security.login_failed("192.0.2.9", f"user{i}@example.com")
+    security.login_ok("192.0.2.9", "real@example.com")           # one working account doesn't reset it
+    with pytest.raises(HTTPException):
+        security.login_check("192.0.2.9", "someone-new@example.com")
+    security.login_check("198.51.100.1", "someone-new@example.com")  # other visitors are fine

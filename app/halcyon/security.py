@@ -283,7 +283,33 @@ class RateLimiter:
             self._fails.pop(key, None)
 
 
-login_limiter = RateLimiter()
+login_limiter = RateLimiter()                  # the admin sign-in: one password, so per visitor
+# People sign in per address and visitor, so one person's typos behind a shared address
+# (an office, carrier NAT) don't lock out everyone else there. The wider per-visitor limit
+# still stops someone trying many addresses from one place.
+user_limiter = RateLimiter()                   # 5 failures for one address from one visitor
+visitor_limiter = RateLimiter(max_failures=30)  # 30 failures from one visitor, any address
+
+
+def _user_key(ip, email):
+    return f"{ip}|{email}"
+
+
+def login_check(ip, email):
+    """Raise HTTPException(429) when this visitor must wait before trying this address."""
+    visitor_limiter.check(ip)
+    user_limiter.check(_user_key(ip, email))
+
+
+def login_failed(ip, email):
+    visitor_limiter.fail(ip)
+    user_limiter.fail(_user_key(ip, email))
+
+
+def login_ok(ip, email):
+    """A sign-in worked: forget this address's failures. The visitor's count stays, so one
+    working account can't be used to reset it while guessing others."""
+    user_limiter.ok(_user_key(ip, email))
 
 
 def client_ip(request: Request):

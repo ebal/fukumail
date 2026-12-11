@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Sign-in rate limit: 5 failed tries now count per address and IP, so people behind a shared address (an office, a mobile network) no longer lock each other out. Trying many addresses from one IP is still stopped after 30 failures.
+
 ### Fixed
 
 - Reading mail: text that mentions an inline image reference ("cid:...") is shown as written, instead of turning into a link address.
