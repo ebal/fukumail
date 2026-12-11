@@ -2059,7 +2059,11 @@ const appApi = {
   focusSearch: () => { el.search.focus(); el.search.select(); },
   openSettings: (tab) => openSettings(appApi, tab),
   addReaderAction(a) { readerActions.push(a); renderReaderBar(); },
-  addView(v) { views.push(v); if (S.me) renderSidebar(); },
+  addView(v) {
+    const at = v.after ? views.findIndex((x) => x.id === v.after) : -1;   // `after`: place it below that view
+    if (at >= 0) views.splice(at + 1, 0, v); else views.push(v);
+    if (S.me) renderSidebar();
+  },
   openView: (id) => showView(id),
   // Searches all folders, like typing in the search box; leaves a plugin page first.
   search(q) { if (S.cur.view) goRole('inbox'); setSearch(String(q || ''), { everywhere: true }); },

@@ -1,0 +1,13 @@
+id: tracker-stats
+name: Tracker stats
+description: >-
+  How much of your mail tracks you, and who does it: a Trackers page under Apps with the
+  share of your Inbox that tracks you, the tracking companies and servers, the senders
+  that track you most and links with tracking tags, month by month. Each person starts
+  it with "Scan my Inbox"; new Inbox mail is checked as it arrives. Uses the Tracker
+  blocker's rules, so that plugin must be on. Nothing leaves your server.
+version: 0.1.0
+author: FukuMail
+category: privacy
+enabled_by_default: true
+settings: []

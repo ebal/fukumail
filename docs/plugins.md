@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in FukuMail is a plugin. The 27 built-in ones (in
+Everything beyond the basics in FukuMail is a plugin. The 28 built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
@@ -114,7 +114,8 @@ plugin gets them with `plugins.exported(id)` (`from halcyon.plugins import plugi
 the functions, or `{}` while that plugin is off or failed to load, so check for it every time
 instead of keeping the dict. `sieve` exports `read(user, account)` (its state, with
 `available` and the filter `model`) and `write(user, model, account)`, which `screener` uses to
-add and remove its rules; `write` still refuses API tokens that may not send.
+add and remove its rules; `write` still refuses API tokens that may not send. `tracker-blocker` exports
+`report(html)` (`{pixels: [{host, company}], links}`), which `tracker-stats` counts with.
 
 Routes are only reachable while the plugin is enabled. MCP tools only appear while it is
 enabled.
@@ -141,6 +142,7 @@ Halcyon.plugin('hello', (app, settings) => {
   // A full page in the sidebar under “Apps” (calendar, contacts, stats…)
   app.addView({ id: 'hello', label: 'Hello', icon: 'grid',
     badge: () => 0,          // optional: a count shown next to it in the sidebar; call app.renderSidebar() when it changes
+    after: 'mail-wrapped',   // optional: place it right below that view (else at the end)
     render: async (el) => { el.innerHTML = `<div class="reader-inner"><h1>${(await app.api('/api/plugins/hello/count')).n}</h1></div>`; } });
 
   // A tab in the user's Settings

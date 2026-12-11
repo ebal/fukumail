@@ -838,6 +838,33 @@ check("screener: MCP tools", {"list_new_senders", "screen_sender"} <= set(tools)
 call("POST", f"{SC}/forget", {"email": "stranger@unknown.example"})
 check("screener: turns off", call("PUT", f"{SC}/me", {"on": False}).get("on") is False)
 
+# --- tracker stats: scan the Inbox, count pixels and tagged links ------------------
+TS = "/api/plugins/tracker-stats"
+with smtplib.SMTP("greenmail", 3025) as s:
+    s.sendmail("news@shop.example", ["me@example.com"], (
+        "From: Shop <news@shop.example>\r\nTo: me@example.com\r\nSubject: Tracked offer\r\nMessage-ID: <tracked-1@shop.example>\r\n"
+        "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+        '<p>Hi <a href="https://shop.example/?utm_source=mail&id=1">deal</a></p>'
+        '<img src="https://open.list-manage.com/track/open.php?u=1" width="1" height="1">\r\n').encode())
+st = call("GET", f"{TS}/state")
+check("tracker stats: waits for a scan", st.get("blocker") is True and st.get("started") is False, st)
+check("tracker stats: scan starts", call("POST", f"{TS}/scan").get("started") is True)
+end = time.time() + 90
+while time.time() < end:
+    call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=5")
+    s_ = call("GET", f"{TS}/stats?period=all")
+    if not s_["scanning"] and s_["progress"]["total"] and any(c["name"] == "Mailchimp" for c in s_["companies"]):
+        break
+    time.sleep(3)
+check("tracker stats: the whole Inbox is checked", s_["progress"]["done"] == s_["progress"]["total"] > 0, s_["progress"])
+check("tracker stats: pixel, company, server and sender found",
+      s_["pixels"] >= 1 and any(c["name"] == "Mailchimp" for c in s_["companies"])
+      and any(h["host"] == "open.list-manage.com" for h in s_["hosts"]) and any(x["email"] == "news@shop.example" for x in s_["senders"]), s_)
+check("tracker stats: tagged links counted", s_["links"] >= 1, s_["links"])
+check("tracker stats: opening it didn't mark it read",
+      any(i["subject"] == "Tracked offer" and not i.get("seen") for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]))
+check("tracker stats: refuses an unknown period", call("GET", f"{TS}/stats?period=forever", expect=400) is not None)
+
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
 with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:

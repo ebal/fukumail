@@ -104,9 +104,29 @@ def clean_url(url):
     return urlunsplit(parts._replace(query=urlencode(kept)))
 
 
+def report(html, extra=()):
+    """What a message's HTML tracks: {"pixels": [{"host", "company"}], "links": n}, where
+    `company` is a known tracking service (or None) and `links` counts links carrying
+    tracking parameters (utm_*, fbclid, ...). Used by tracker-stats."""
+    pixels = []
+    for tag, _who in find_trackers(html, extra):
+        src = _attrs(tag).get("src") or ""
+        host = _host(src if not src.startswith("//") else "https:" + src) or "unknown"
+        pixels.append({"host": host, "company": _owner(host, extra)})
+    links = 0
+    for m in HREF.finditer(html or ""):
+        url = htmllib.unescape(m.group(2)[1:-1])
+        if clean_url(url) != url:
+            links += 1
+    return {"pixels": pixels, "links": links}
+
+
 def register(api):
     def extra():
         return [d.lower().lstrip("@.") for d in api.settings.get("extra_domains") or []]
+
+    # tracker-stats counts trackers with the same rules this plugin blocks them by.
+    api.export(report=lambda html: report(html, extra()))
 
     @api.hook("transform_html")
     def transform(body, ctx, parsed, msg):

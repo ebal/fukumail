@@ -1,0 +1,43 @@
+/* Tracker stats page. Theme tokens only. */
+.ts-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .8rem 1.5rem; margin-bottom: 1.2rem; }
+.ts-head h1 { margin: .2rem 0 0; }
+.ts-kicker { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.ts-periods { display: flex; gap: .3rem; flex-wrap: wrap; }
+.ts-empty { display: grid; justify-items: center; gap: .7rem; text-align: center; padding: 2.5rem 1rem; max-width: 36rem; margin: 0 auto; }
+.ts-empty > .i { width: 2.2rem; height: 2.2rem; color: var(--accent); }
+.ts-empty p { margin: 0; }
+.ts-progress { display: grid; gap: .4rem; margin-bottom: 1.2rem; padding: .7rem .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ts-progress-text { display: flex; align-items: center; gap: .45rem; font-size: .88rem; color: var(--text-2); }
+.ts-meter { height: .45rem; background: var(--surface-3); border-radius: 999px; overflow: hidden; }
+.ts-meter span { display: block; height: 100%; background: var(--accent); transition: width 400ms ease; }
+.ts-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .7rem; margin-bottom: 1.4rem; }
+.ts-card { padding: .9rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ts-card-label { font-size: .8rem; color: var(--text-2); }
+.ts-card-big { font-size: 1.9rem; font-weight: 650; color: var(--accent); line-height: 1.2; margin: .2rem 0; }
+.ts-card-sub { font-size: .8rem; color: var(--text-3); }
+.ts-months { display: flex; align-items: flex-end; gap: .3rem; height: 9rem; padding: .6rem .6rem 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+.ts-month { flex: 1 0 2.2rem; display: grid; grid-template-rows: 1fr auto; height: 100%; gap: .25rem; }
+.ts-col { display: flex; align-items: flex-end; }
+.ts-all { position: relative; display: flex; align-items: flex-end; width: 100%; min-height: 2px; background: var(--accent-soft); border-radius: 4px 4px 0 0; }
+.ts-tracked { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
+.ts-mlabel { font-size: .68rem; color: var(--text-3); text-align: center; white-space: nowrap; padding-bottom: .3rem; }
+.ts-legend { display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--text-2); margin: .4rem 0 1.4rem; }
+.ts-key { display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-left: .5rem; }
+.ts-key.all { background: var(--accent-soft); margin-left: 0; }
+.ts-key.tracked { background: var(--accent); }
+.ts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.2rem 1.6rem; }
+.ts-grid h2 { font-size: 1rem; margin: 0 0 .6rem; }
+.ts-wide { grid-column: 1 / -1; }
+.ts-bars { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
+.ts-bars li { display: grid; grid-template-columns: minmax(0, 11rem) 1fr auto; align-items: center; gap: .6rem; font-size: .86rem; }
+.ts-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-bar { height: .55rem; background: var(--surface-3); border-radius: 999px; overflow: hidden; }
+.ts-bar span { display: block; height: 100%; background: var(--accent); }
+.ts-bar-n { font-variant-numeric: tabular-nums; color: var(--text-2); min-width: 2.5rem; text-align: right; }
+.ts-senders { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .45rem; }
+.ts-senders li { display: flex; align-items: center; gap: .6rem; min-width: 0; padding: .45rem .6rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ts-senders .avatar { flex: none; }
+.ts-who { display: grid; min-width: 0; flex: 1; }
+.ts-who b, .ts-who .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-who .faint { font-size: .78rem; }
+.ts-rate { flex: none; font-size: .8rem; color: var(--text-2); font-variant-numeric: tabular-nums; }

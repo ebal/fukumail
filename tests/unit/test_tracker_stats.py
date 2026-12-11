@@ -1,0 +1,110 @@
+"""Tracker stats: the tracker blocker's report, the Inbox scan and the numbers."""
+import json
+import time
+import types
+
+import pytest
+from conftest import load_plugin
+from fastapi import HTTPException
+
+from halcyon import db
+
+blocker = load_plugin("tracker-blocker")
+ts = load_plugin("tracker-stats")
+NOW = int(time.time())
+ACC = types.SimpleNamespace(id=5, user_id=1, protocol="imap")
+
+PIXEL = '<img src="https://open.list-manage.com/track/open.php?u=1" width="1" height="1">'
+OTHER = '<img src="//px.example.net/o/abc" style="display:none">'
+TAGGED = '<a href="https://shop.example/?utm_source=news&id=3">Buy</a>'
+PLAIN = '<a href="https://shop.example/?id=3">Buy</a><img src="https://cdn.example/logo.png" width="200">'
+
+
+def test_report_names_hosts_companies_and_tagged_links():
+    r = blocker.report(PIXEL + OTHER + TAGGED + PLAIN)
+    assert r["pixels"] == [{"host": "open.list-manage.com", "company": "Mailchimp"},
+                           {"host": "px.example.net", "company": None}]
+    assert r["links"] == 1
+    assert blocker.report(PLAIN) == {"pixels": [], "links": 0}
+    assert blocker.report("") == {"pixels": [], "links": 0}
+
+
+@pytest.fixture
+def fresh(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    db.conn().executescript(ts.SCHEMA)
+    db.run("INSERT INTO users(id, email, display_name, prefs) VALUES (1, 'me@example.com', 'Me', '{}')")
+    monkeypatch.setattr(ts.accounts, "for_user", lambda uid: [ACC])
+    yield
+    db._local.conn.close()
+    db._local.conn = None
+
+
+def put(uid, sender, html, size=5000, date=NOW, folder="INBOX"):
+    db.run("""INSERT INTO messages(account_id, folder, uid, msgid, subject, from_name, from_addr, date, size)
+              VALUES (5, ?, ?, ?, 'Hi', ?, ?, ?, ?)""", (folder, uid, f"<{uid}@x>", sender.split("@")[0].title(), sender, date, size))
+    return html
+
+
+class FakeBackend:
+    def __init__(self, bodies):
+        self.bodies, self.fetched = bodies, []
+
+    def fetch_raw(self, folder, uid):
+        self.fetched.append(uid)
+        if self.bodies[uid] is None:
+            raise RuntimeError("gone")
+        raw = f"From: x@y\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{self.bodies[uid]}\r\n"
+        return raw.encode(), ()
+
+
+def test_scan_records_each_message_once_and_skips_big_ones(fresh):
+    bodies = {1: put(1, "news@shop.example", PIXEL + TAGGED), 2: put(2, "friend@ok.org", PLAIN),
+              3: put(3, "big@files.example", PIXEL, size=ts.MAX_SIZE + 1), 4: put(4, "gone@x.org", None),
+              9: put(9, "elsewhere@x.org", PIXEL, folder="Archive")}
+    be = FakeBackend(bodies)
+    assert ts.scan_batch(1, ACC, be, blocker.report, limit=2, pause=0) == 2      # newest first, in batches
+    assert ts.scan_batch(1, ACC, be, blocker.report, pause=0) == 2
+    assert ts.scan_batch(1, ACC, be, blocker.report, pause=0) == 0               # nothing left: never twice
+    assert sorted(be.fetched) == [1, 2, 4]                                        # the big one isn't downloaded, Archive isn't read
+    rows = {r["sender"]: r for r in db.q("SELECT * FROM plugin_tracker_stats")}
+    assert (rows["news@shop.example"]["pixels"], rows["news@shop.example"]["links"]) == (1, 1)
+    assert json.loads(rows["news@shop.example"]["companies"]) == ["Mailchimp"]
+    assert rows["friend@ok.org"]["pixels"] == 0 and not rows["friend@ok.org"]["skipped"]
+    assert rows["big@files.example"]["skipped"] and rows["gone@x.org"]["skipped"]
+    assert ts.progress(1) == {"done": 4, "total": 4}
+
+
+def rec(msgid, sender, date, pixels=0, links=0, companies=(), hosts=(), skipped=0):
+    db.run("""INSERT INTO plugin_tracker_stats(user_id, account_id, folder, msgid, date, sender, sender_name, pixels, links,
+              companies, hosts, skipped, checked) VALUES (1, 5, 'INBOX', ?, ?, ?, '', ?, ?, ?, ?, ?, 0)""",
+           (msgid, date, sender, pixels, links, json.dumps(list(companies)), json.dumps(list(hosts)), skipped))
+
+
+def test_stats_add_up(fresh):
+    rec("a", "news@shop.example", NOW, pixels=2, links=3, companies=["Mailchimp", "Mailchimp"], hosts=["h1", "h1"])
+    rec("b", "news@shop.example", NOW, pixels=1, companies=["HubSpot"], hosts=["h2"])
+    rec("c", "news@shop.example", NOW)
+    rec("d", "friend@ok.org", NOW, links=1)
+    rec("e", "big@x.org", NOW, skipped=1)                       # not counted
+    rec("f", "old@x.org", NOW - 400 * 86400, pixels=1, hosts=["h3"])
+    s = ts.stats(1, "12m")
+    assert (s["checked"], s["tracked"], s["share"], s["pixels"], s["links"], s["linked"]) == (4, 2, 50, 3, 4, 2)
+    assert sorted((c["name"], c["messages"], c["share"]) for c in s["companies"]) == [("HubSpot", 1, 50), ("Mailchimp", 1, 50)]
+    assert sorted((h["host"], h["messages"]) for h in s["hosts"]) == [("h1", 1), ("h2", 1)]     # per message, not per pixel
+    assert s["senders"] == [{"email": "news@shop.example", "name": "", "messages": 3, "tracked": 2}]
+    assert sum(m["checked"] for m in s["months"]) == 4
+    assert ts.stats(1, "all")["checked"] == 5
+    with pytest.raises(HTTPException) as e:
+        ts.stats(1, "forever")
+    assert e.value.status_code == 400
+
+
+def test_periods():
+    jan_first = time.mktime((time.localtime().tm_year, 1, 1, 0, 0, 0, 0, 0, -1))
+    assert ts.since("year") == int(jan_first)
+    assert ts.since("all") == 0
+    assert abs(ts.since("12m") - (time.time() - 365 * 86400)) < 5

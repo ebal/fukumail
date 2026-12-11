@@ -252,6 +252,7 @@ Built-in plugins:
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 | `totp` | Two-step sign-in: a code from an authenticator app after the password, with recovery codes. Required (everyone sets it up after their next sign-in: a QR code on a computer, the key to copy on a phone) or optional (each person turns it on in Settings). Admins reset it in Users. Off until you choose in the Admin setup checklist |
+| `tracker-stats` | A Trackers page under Apps: how much of your Inbox tracks you, the tracking companies and servers, the senders that track you most and links with tracking tags, month by month. Each person starts it with "Scan my Inbox"; uses the Tracker blocker's rules |
 | `triage` | Tags new inbox mail: Action needed, Personal, Newsletter, Promotion, Notification, Scam, Spam. Rules from the headers, plus an optional small language model on your own server. Off by default |
 
 Every plugin can be switched off in Admin → Plugins, and most have settings there.
