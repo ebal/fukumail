@@ -263,12 +263,17 @@ def sanitize_html(html: str, cid_url=None) -> str:
         strip_comments=True,
     )
     if cid_url:
-        clean = re.sub(
-            r"""cid:([^"'\s)>]+)""",
-            lambda m: cid_url(htmllib.unescape(m.group(1))),
-            clean,
-        )
+        # Only inside tags (src, background, style="url(cid:...)"): the cleaned text has
+        # every "<" escaped, so a tag match never reaches into text, and words like
+        # "cid:abc" that someone wrote stay as they are.
+        def in_tag(tag):
+            return _CID.sub(lambda m: cid_url(htmllib.unescape(m.group(1))), tag.group(0))
+        clean = _TAG.sub(in_tag, clean)
     return clean
+
+
+_TAG = re.compile(r"<[^>]*>")
+_CID = re.compile(r"""cid:([^"'\s)>]+)""")
 
 
 # HTML people write in the composer (and quoted mail in it): structure and simple formatting

@@ -23,3 +23,14 @@ def test_parse_message_headers_and_text():
 def test_sanitize_strips_scripts():
     out = parse.sanitize_html('<p onclick="x()">hi</p><script>alert(1)</script>')
     assert "script" not in out and "onclick" not in out and "hi" in out
+
+
+def test_cid_rewritten_in_tags_only():
+    url = lambda cid: f"/att/{cid}"   # noqa: E731
+    html = ('<p>Ref cid:abc and <img src="cid:abc" alt="x"></p>'
+            '<table background="cid:bg"><tr><td style="background:url(cid:bg)">x</td></tr></table>')
+    out = parse.sanitize_html(html, url)
+    assert "Ref cid:abc and" in out
+    assert 'src="/att/abc"' in out
+    assert 'background="/att/bg"' in out
+    assert "url(/att/bg)" in out

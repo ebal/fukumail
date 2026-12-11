@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Reading mail: text that mentions an inline image reference ("cid:...") is shown as written, instead of turning into a link address.
+
 ## [0.26.1] - 2026-12-11
 
 ### Fixed
