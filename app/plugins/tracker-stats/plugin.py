@@ -63,6 +63,17 @@ def detector():
     return plugins.exported("tracker-blocker").get("report")
 
 
+def rules():
+    """The tracker blocker's rules fingerprint ('' when it has none)."""
+    fn = plugins.exported("tracker-blocker").get("rules")
+    return fn() if fn else ""
+
+
+def again_from(user_id):
+    """Records checked before this time are checked again (the person asked to)."""
+    return int(store(user_id).get("again") or 0)
+
+
 _api = None             # set by register(): the plugin's settings
 MONTH = 30.44 * 86400
 PRUNE_CHUNK = 500
@@ -113,12 +124,14 @@ def _in(folders):
 
 
 def pending(user_id, acc, limit, folders=(FOLDER,), cutoff=0):
-    """Messages of this account in `folders` not checked yet (none older than `cutoff`), newest first."""
+    """Messages of this account in `folders` not checked yet, or checked before the person
+    asked to check again (none older than `cutoff`), newest first."""
     folders = list(folders) or [FOLDER]
     return db.q(f"""SELECT m.folder, m.uid, m.msgid, m.date, m.from_addr, m.from_name, m.size FROM messages m
                     LEFT JOIN plugin_tracker_stats t ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                    WHERE m.account_id=? AND m.folder IN ({_in(folders)}) AND t.msgid IS NULL AND m.date >= ?
-                    ORDER BY m.date DESC LIMIT ?""", (user_id, acc.id, *folders, cutoff, limit))
+                    WHERE m.account_id=? AND m.folder IN ({_in(folders)}) AND (t.msgid IS NULL OR t.checked < ?)
+                    AND m.date >= ? ORDER BY m.date DESC LIMIT ?""",
+                (user_id, acc.id, *folders, again_from(user_id), cutoff, limit))
 
 
 def _folder(row):
@@ -169,7 +182,8 @@ def progress(user_id):
                         (acc.id, *fs, cutoff))["n"]
         done += db.one(f"""SELECT COUNT(*) n FROM messages m JOIN plugin_tracker_stats t
                            ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                           WHERE m.account_id=? AND m.folder IN ({_in(fs)}) AND m.date >= ?""", (user_id, acc.id, *fs, cutoff))["n"]
+                           WHERE m.account_id=? AND m.folder IN ({_in(fs)}) AND m.date >= ? AND t.checked >= ?""",
+                       (user_id, acc.id, *fs, cutoff, again_from(user_id)))["n"]
     return {"done": done, "total": total}
 
 
@@ -177,7 +191,8 @@ def indexed(acc, folder, uid, msgid, parsed, report):
     """A message the local index just read: record it too, so the scan needn't download it again."""
     if not store(acc.user_id).get("started") or folder not in folders_of(acc.user_id, acc):
         return False
-    if db.one("SELECT 1 FROM plugin_tracker_stats WHERE user_id=? AND account_id=? AND msgid=?", (acc.user_id, acc.id, msgid)):
+    if db.one("SELECT 1 FROM plugin_tracker_stats WHERE user_id=? AND account_id=? AND msgid=? AND checked >= ?",
+              (acc.user_id, acc.id, msgid, again_from(acc.user_id))):
         return False
     row = db.one("SELECT folder, uid, msgid, date, from_addr, from_name, size FROM messages WHERE account_id=? AND folder=? AND uid=?",
                  (acc.id, folder, uid))
@@ -310,10 +325,15 @@ def register(api):
     scanner = Scanner(api)
 
     def state(user):
-        started = bool(store(user.id).get("started"))
+        st = store(user.id)
+        started = bool(st.get("started"))
         p = progress(user.id) if started else {"done": 0, "total": 0}
+        now_rules = rules()
+        if started and not st.get("rules") and now_rules:
+            st.set("rules", now_rules)          # scanned before rules were remembered: assume these
         return {"blocker": bool(detector()), "started": started, "progress": p,
-                "scanning": started and p["done"] < p["total"], "scope": scope(user.id), "scopes": SCOPES}
+                "scanning": started and p["done"] < p["total"], "scope": scope(user.id), "scopes": SCOPES,
+                "new_rules": bool(started and now_rules and st.get("rules") != now_rules)}
 
     @api.hook("startup")
     def startup():
@@ -337,6 +357,21 @@ def register(api):
         st = store(user.id)
         if not st.get("started"):
             st.set("started", int(time.time()))
+            st.set("rules", rules())
+        scanner.start()
+        scanner.wake.set()
+        return state(user)
+
+    @api.router.post("/again")
+    def check_again(user=Depends(current_user)):
+        """Check every message again with today's rules. The numbers stay until each is redone."""
+        st = store(user.id)
+        if not st.get("started"):
+            raise HTTPException(400, "Start a scan first")
+        if not detector():
+            raise HTTPException(400, "Turn on the Tracker blocker plugin first: tracker stats use its rules")
+        st.set("again", int(time.time()) + 1)
+        st.set("rules", rules())
         scanner.start()
         scanner.wake.set()
         return state(user)

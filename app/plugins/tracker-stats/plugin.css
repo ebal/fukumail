@@ -53,3 +53,9 @@
   .ts-month { flex-basis: 2rem; }
 }
 .wr-card.c7 { --pc-bg: var(--p7-bg); --pc-fg: var(--p7-fg); }
+
+.ts-again { display: flex; align-items: center; gap: .6rem; margin: .8rem 0; padding: .7rem .9rem; border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--text); font-size: .88rem; }
+.ts-again .grow { flex: 1; min-width: 0; }
+.ts-foot { margin-top: 2rem; }
+@media (max-width: 640px) { .ts-again { flex-wrap: wrap; } }

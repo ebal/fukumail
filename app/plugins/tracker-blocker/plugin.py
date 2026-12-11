@@ -4,7 +4,9 @@ Works on the sanitised HTML just before it is shown (the `transform_html` hook),
 applies even when the person allowed remote images. A pixel is an <img> that is tiny or
 hidden, or that comes from a known open-tracking service.
 """
+import hashlib
 import html as htmllib
+import json
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -121,12 +123,19 @@ def report(html, extra=()):
     return {"pixels": pixels, "links": links}
 
 
+def rules_id(extra=()):
+    """A short fingerprint of the rules: it changes when FukuMail learns new trackers or the
+    admin adds domains, so tracker-stats can offer to check old mail again."""
+    text = json.dumps([sorted(KNOWN.items()), PATH_HINTS.pattern, TRACK_PARAMS.pattern, sorted(extra)])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def register(api):
     def extra():
         return [d.lower().lstrip("@.") for d in api.settings.get("extra_domains") or []]
 
     # tracker-stats counts trackers with the same rules this plugin blocks them by.
-    api.export(report=lambda html: report(html, extra()))
+    api.export(report=lambda html: report(html, extra()), rules=lambda: rules_id(extra()))
 
     @api.hook("transform_html")
     def transform(body, ctx, parsed, msg):

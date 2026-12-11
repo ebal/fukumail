@@ -44,8 +44,10 @@ Halcyon.plugin('tracker-stats', (app) => {
     const scope = `<div class="ts-scope" role="group" aria-label="Folders checked">${Object.entries(s.scopes).map(([v, l]) => `<button class="filter" data-scope="${v}" aria-pressed="${v === s.scope}">${esc(l)}</button>`).join('')}</div>`;
     const p = s.progress;
     const pct = p.total ? Math.floor((100 * p.done) / p.total) : 100;
-    const scanning = s.scanning ? `<div class="ts-progress"><div class="ts-progress-text">${icon('refresh')}Checking your Inbox: ${n(p.done)} of ${n(p.total)} messages</div>
+    const scanning = s.scanning ? `<div class="ts-progress"><div class="ts-progress-text">${icon('refresh')}Checking your mail: ${n(p.done)} of ${n(p.total)} messages</div>
       <div class="ts-meter"><span style="width:${pct}%"></span></div></div>` : '';
+    const again = s.new_rules && !s.scanning ? `<div class="ts-again">${icon('shield')}<span class="grow">The Tracker blocker knows more trackers now than when your mail was checked.</span>
+      <button class="btn btn-sm" data-ts="again">Check again</button></div>` : '';
     const body = !s.checked ? `<p class="faint">${s.scanning ? 'Numbers appear as messages are checked.' : 'No messages in this period.'}</p>` : `
       <div class="ts-cards">
         <div class="ts-card"><div class="ts-card-label">Tracked you</div><div class="ts-card-big">${s.share}%</div><div class="ts-card-sub">${n(s.tracked)} of ${n(s.checked)} messages checked</div></div>
@@ -62,7 +64,8 @@ Halcyon.plugin('tracker-stats', (app) => {
           <span class="ts-rate">${n(x.tracked)} of ${n(x.messages)}</span>
           <button class="icon-btn" data-ts-sender="${esc(x.email)}" aria-label="Actions for ${esc(x.email)}" data-tip="Unsubscribe, screen out…">${icon('more')}</button></li>`).join('')}</ul>` : '<p class="faint">Nobody yet.</p>'}</section>
       </div>`;
-    el.innerHTML = `<div class="reader-inner ts-page">${head}${scope}${scanning}${body}</div>`;
+    const foot = !s.scanning ? `<p class="ts-foot"><button class="btn btn-sm btn-ghost" data-ts="again">${icon('refresh')}Check all my mail again</button></p>` : '';
+    el.innerHTML = `<div class="reader-inner ts-page">${head}${scope}${again}${scanning}${body}${foot}</div>`;
   }
 
   async function load(el) {
@@ -115,6 +118,15 @@ Halcyon.plugin('tracker-stats', (app) => {
       const sc = e.target.closest('[data-scope]');
       if (sc) {
         try { await api(`${P}/scope`, { method: 'PUT', body: { scope: sc.dataset.scope } }); } catch (err) { toast(err.message, { error: true }); }
+        load(el);
+        return;
+      }
+      if (e.target.closest('[data-ts="again"]')) {
+        if (!window.confirm('Check all your mail again with the latest rules? It runs in the background, and the numbers stay until each message is redone.')) return;
+        try {
+          await api(`${P}/again`, { method: 'POST' });
+          toast('Checking your mail again in the background.');
+        } catch (err) { toast(err.message, { error: true }); }
         load(el);
         return;
       }

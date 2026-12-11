@@ -872,6 +872,16 @@ check("tracker stats: a year as the period", call("GET", f"{TS}/stats?period={ti
 tools = [t["name"] for t in mcp("tools/list")["result"]["tools"]]
 check("tracker stats: MCP tool", "tracker_stats" in tools, tools)
 call("PUT", f"{TS}/scope", {"scope": "inbox"})
+check("tracker stats: rules are current", call("GET", f"{TS}/state").get("new_rules") is False)
+again = call("POST", f"{TS}/again")
+check("tracker stats: check again starts over", again["progress"]["done"] < again["progress"]["total"], again["progress"])
+end = time.time() + 90
+while time.time() < end:
+    s_ = call("GET", f"{TS}/stats?period=all")
+    if not s_["scanning"]:
+        break
+    time.sleep(3)
+check("tracker stats: checked again, same findings", not s_["scanning"] and any(c["name"] == "Mailchimp" for c in s_["companies"]), s_)
 
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tracker stats: companies and servers show their share of the mail that tracked you ("Mailchimp 38%").
+- Tracker stats: admins can keep its records for a set number of months (Admin → Plugins → Tracker stats); older mail is then not checked at all.
+- Tracker stats: **Check again** checks your mail again with the latest rules, in the background, keeping the numbers until each message is redone. When the Tracker blocker learns new trackers (or the admin adds domains), the page offers it. The Tracker blocker exports `rules()`, a fingerprint of its rules.
+
 ### Removed
 
 - POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/halcyon.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.
@@ -16,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Tracker stats plugin (first version): a **Trackers** page under Apps, below Mail Wrapped. **Scan my Inbox** checks your Inbox in the background without marking anything read, with the Tracker blocker's rules, then shows how much of it tracks you, the tracking companies and the servers the pixels load from, the senders that track you most, links with tracking tags, and a bar per month, for this year, the last 12 months or all time. New Inbox mail is checked as it arrives; messages over 2 MB are skipped.
-- Tracker stats can check every folder except Sent, Drafts and Trash, not just the Inbox. Each sender that tracks you has Unsubscribe, Screen out and "Open their latest message"; a "Tracked you" card appears in Mail Wrapped; agents get the `tracker_stats` MCP tool. With fast local search on, messages the local index reads are counted without downloading them again. Companies and servers show their share of the mail that tracked you ("Mailchimp 38%"). Admins can keep its records for a set number of months (Admin → Plugins → Tracker stats); older mail is then not checked at all.
+- Tracker stats can check every folder except Sent, Drafts and Trash, not just the Inbox. Each sender that tracks you has Unsubscribe, Screen out and "Open their latest message"; a "Tracked you" card appears in Mail Wrapped; agents get the `tracker_stats` MCP tool. With fast local search on, messages the local index reads are counted without downloading them again.
 - `app.addView({after: 'id'})` places a page right below another one under Apps. The Tracker blocker exports `report(html)`. A `backup_copy` plugin hook: plugins drop data they can rebuild from a backup copy before it is saved. A `message_indexed` plugin hook (from the local index) and a `wrapped` browser event (Mail Wrapped's cards).
 
 ### Changed

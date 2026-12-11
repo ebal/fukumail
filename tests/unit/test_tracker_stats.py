@@ -169,3 +169,29 @@ def test_records_kept_for_a_set_time(fresh, monkeypatch):
     assert be.fetched == []
     ts._api.settings["keep_months"] = "nonsense"
     assert ts.oldest() == 0
+
+
+def test_rules_fingerprint_changes_with_the_rules(monkeypatch):
+    first = blocker.rules_id()
+    assert first == blocker.rules_id() and len(first) == 16
+    assert blocker.rules_id(["news.example"]) != first                # the admin added a domain
+    monkeypatch.setitem(blocker.KNOWN, "newtracker.example", "New Tracker")
+    assert blocker.rules_id() != first                                # FukuMail learned a tracker
+
+
+def test_check_again_redoes_every_message_in_place(fresh):
+    bodies = {1: put(1, "a@shop.example", PIXEL), 2: put(2, "b@shop.example", PLAIN)}
+    be = FakeBackend(bodies)
+    ts.scan_batch(1, ACC, be, blocker.report, pause=0)
+    assert ts.progress(1) == {"done": 2, "total": 2}
+    db.run("UPDATE plugin_tracker_stats SET checked = checked - 10")
+    ts.store(1).set("again", int(time.time()))
+    assert ts.progress(1) == {"done": 0, "total": 2}
+    assert ts.stats(1, "all")["tracked"] == 1                         # the old numbers stay meanwhile
+    be.fetched.clear()
+    bodies[2] = PIXEL                                                 # new rules: now it counts
+    assert ts.scan_batch(1, ACC, be, blocker.report, pause=0) == 2
+    assert sorted(be.fetched) == [1, 2]
+    assert ts.progress(1) == {"done": 2, "total": 2}
+    assert ts.stats(1, "all")["tracked"] == 2
+    assert db.one("SELECT COUNT(*) n FROM plugin_tracker_stats")["n"] == 2
