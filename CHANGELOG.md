@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-11
+
 ### Added
 
 - Screener plugin: mail from people you have never exchanged mail with waits in a **New senders** folder instead of the Inbox. On the Screener page (Apps), **Let in** moves their mail to the Inbox and keeps it there; **Screen out** sends their mail to Junk, through a Sieve filter when the mail server has one. Each sender shows the sender-trust and phishing-check results, and both choices have Undo. Off until each person turns it on in Settings → Screener. MCP tools `list_new_senders` and `screen_sender`.
