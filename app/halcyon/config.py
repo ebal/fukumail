@@ -6,6 +6,7 @@ rewritten and its comments survive. The admin interface can reset any section
 back to what the file says.
 """
 import copy
+import logging
 import os
 import threading
 
@@ -73,6 +74,28 @@ def deep_merge(base, patch):
     return out
 
 
+log = logging.getLogger("halcyon")
+
+_ON = {"1", "true", "yes", "on"}
+_OFF = {"0", "false", "no", "off"}
+
+
+def admin_enabled_from_env():
+    """ADMIN_ENABLED in the environment (.env): True, False, or None when it isn't set.
+    It wins over config.yaml and the admin area's own changes, so the admin area can be
+    switched off from outside it. A value it doesn't understand switches it off: a typo
+    must not leave it open."""
+    raw = os.environ.get("ADMIN_ENABLED")
+    if raw is None or raw.strip() == "":
+        return None
+    value = raw.strip().lower()
+    if value in _ON:
+        return True
+    if value not in _OFF:
+        log.warning("ADMIN_ENABLED=%r is not true or false: the admin area is off", raw)
+    return False
+
+
 class Config:
     def __init__(self):
         self._lock = threading.Lock()
@@ -95,6 +118,9 @@ class Config:
                 self.file_error = f"{CONFIG_PATH} is not valid YAML: {exc}"
             self.overrides = db.kv_get("config_overrides", {}) or {}
             self.data = deep_merge(deep_merge(DEFAULTS, self.file), self.overrides)
+            admin_on = admin_enabled_from_env()
+            if admin_on is not None:
+                self.data["admin"] = {**(self.data.get("admin") or {}), "enabled": admin_on}
 
     def get(self, dotted, default=None):
         node = self.data

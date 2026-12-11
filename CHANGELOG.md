@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ADMIN_ENABLED=false` in `.env` switches the admin area off: the page and its API answer 404, and admin sessions already signed in stop working. It wins over `config.yaml` and the admin area's own settings; a value that isn't true or false also counts as off.
+
 ## [0.28.0] - 2026-12-11
 
 ### Added
