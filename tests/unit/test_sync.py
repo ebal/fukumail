@@ -175,6 +175,22 @@ def test_list_served_from_cache_when_complete(backend):
     assert "SEARCH" in srv.calls and srv.calls.count("FETCH-HEADERS") == 1
 
 
+def test_mail_a_page_finds_first_is_announced(backend, monkeypatch):
+    """Plugins (push, screener) hear about new mail whichever sync fetched it first."""
+    from halcyon.mail import sync
+
+    heard = []
+    monkeypatch.setattr(sync, "_new_mail", lambda acc, folder, count: heard.append((folder, count)))
+    monkeypatch.setattr(sync.bus, "publish", lambda user_id, event: heard.append(event["type"]))
+    srv = FakeServer()
+    srv.add()
+    be = backend(srv)
+    be.sync_folder("INBOX")
+    srv.add()
+    be.list("INBOX", 0, 10)
+    assert heard == ["mail", ("INBOX", 1)]
+
+
 def test_without_condstore_checks_recent_flags(backend):
     srv = FakeServer(condstore=False)
     srv.add()

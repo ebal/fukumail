@@ -610,7 +610,11 @@ class ImapBackend:
             try:
                 fresh = tree is not None and time.time() - (state(self.account.id, folder).get("synced_at") or 0) < SEARCH_FRESH_SECONDS
                 if not fresh:
-                    self.sync_folder(folder)
+                    # Through sync_and_notify, so plugins (push, screener) and other open pages
+                    # hear about mail this page found first.
+                    from .sync import sync_and_notify
+
+                    sync_and_notify(self.account, folder, self)
                 if tree is None:
                     return cache.page(self.account.id, folder, offset, limit)
                 found = self._local_search(folder, tree, fulltext, offset, limit)

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ADMIN_ENABLED=false` in `.env` switches the admin area off: the page and its API answer 404, and admin sessions already signed in stop working. It wins over `config.yaml` and the admin area's own settings; a value that isn't true or false also counts as off.
 
+### Fixed
+
+- New mail that the open page fetched first (before the IDLE watcher or background sync) now reaches plugins through `new_mail` and other open pages, as documented. Push notifications could miss such mail.
+
 ## [0.28.0] - 2026-12-11
 
 ### Added
