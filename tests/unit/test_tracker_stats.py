@@ -147,3 +147,25 @@ def test_messages_from_the_local_index_are_counted_once(fresh):
     assert not ts.indexed(ACC, "Archive", 8, "<8@x>", parsed, blocker.report)   # outside the scope
     assert db.one("SELECT pixels FROM plugin_tracker_stats WHERE msgid='<7@x>'")["pixels"] == 1
     assert ts.pending(1, ACC, 10) == []                                          # the scan won't download it
+
+
+def test_records_kept_for_a_set_time(fresh, monkeypatch):
+    """keep_months: older mail is neither checked nor kept, and older records are forgotten."""
+    old, new = NOW - 400 * 86400, NOW - 10 * 86400
+    bodies = {1: put(1, "a@shop.example", PIXEL, date=old), 2: put(2, "b@shop.example", PIXEL, date=new)}
+    be = FakeBackend(bodies)
+    monkeypatch.setattr(ts, "_api", types.SimpleNamespace(settings={"keep_months": 0}))
+    assert ts.oldest() == 0 and ts.progress(1)["total"] == 2
+    ts.scan_batch(1, ACC, be, blocker.report, pause=0)
+    assert sorted(be.fetched) == [1, 2]
+    assert ts.stats(1, "all")["checked"] == 2
+    ts._api.settings["keep_months"] = 12
+    assert ts.progress(1) == {"done": 1, "total": 1}               # the old one no longer counts
+    assert ts.stats(1, "all")["checked"] == 1                       # nor shows, even before it is forgotten
+    assert ts.prune(ts.oldest(), chunk=1) == 1
+    assert db.one("SELECT COUNT(*) n FROM plugin_tracker_stats")["n"] == 1
+    be.fetched.clear()
+    assert ts.scan_batch(1, ACC, be, blocker.report, pause=0) == 0  # and it isn't checked again
+    assert be.fetched == []
+    ts._api.settings["keep_months"] = "nonsense"
+    assert ts.oldest() == 0

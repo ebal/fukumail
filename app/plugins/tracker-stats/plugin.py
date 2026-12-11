@@ -63,6 +63,34 @@ def detector():
     return plugins.exported("tracker-blocker").get("report")
 
 
+_api = None             # set by register(): the plugin's settings
+MONTH = 30.44 * 86400
+PRUNE_CHUNK = 500
+
+
+def oldest(now=None):
+    """Mail dated before this is neither checked nor kept (0: keep everything). Admin
+    setting keep_months."""
+    try:
+        months = float((_api.settings.get("keep_months") if _api else 0) or 0)
+    except (TypeError, ValueError):
+        months = 0
+    return int((now or time.time()) - months * MONTH) if months > 0 else 0
+
+
+def prune(cutoff, chunk=PRUNE_CHUNK):
+    """Forget records of mail older than `cutoff`, a few hundred at a time."""
+    if not cutoff:
+        return 0
+    gone = 0
+    while True:
+        cur = db.run(f"""DELETE FROM plugin_tracker_stats WHERE rowid IN (
+                            SELECT rowid FROM plugin_tracker_stats WHERE date < ? LIMIT {int(chunk)})""", (cutoff,))
+        gone += cur.rowcount or 0
+        if (cur.rowcount or 0) < chunk:
+            return gone
+
+
 def scope(user_id):
     return store(user_id).get("scope") or "inbox"
 
@@ -84,13 +112,13 @@ def _in(folders):
     return ",".join("?" * len(folders))
 
 
-def pending(user_id, acc, limit, folders=(FOLDER,)):
-    """Messages of this account in `folders` not checked yet, newest first."""
+def pending(user_id, acc, limit, folders=(FOLDER,), cutoff=0):
+    """Messages of this account in `folders` not checked yet (none older than `cutoff`), newest first."""
     folders = list(folders) or [FOLDER]
     return db.q(f"""SELECT m.folder, m.uid, m.msgid, m.date, m.from_addr, m.from_name, m.size FROM messages m
                     LEFT JOIN plugin_tracker_stats t ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                    WHERE m.account_id=? AND m.folder IN ({_in(folders)}) AND t.msgid IS NULL
-                    ORDER BY m.date DESC LIMIT ?""", (user_id, acc.id, *folders, limit))
+                    WHERE m.account_id=? AND m.folder IN ({_in(folders)}) AND t.msgid IS NULL AND m.date >= ?
+                    ORDER BY m.date DESC LIMIT ?""", (user_id, acc.id, *folders, cutoff, limit))
 
 
 def _folder(row):
@@ -110,7 +138,7 @@ def record(user_id, acc, row, found=None, skipped=False):
 def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=None, folders=(FOLDER,)):
     """Check up to `limit` unchecked messages in `folders`. Returns how many were recorded."""
     done = 0
-    for row in pending(user_id, acc, limit, folders):
+    for row in pending(user_id, acc, limit, folders, oldest()):
         if should_stop and should_stop():
             break
         if (row["size"] or 0) > MAX_SIZE:
@@ -132,14 +160,16 @@ def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=N
 
 def progress(user_id):
     total = done = 0
+    cutoff = oldest()
     for acc in accounts.for_user(user_id):
         if acc.protocol != "imap":
             continue
         fs = folders_of(user_id, acc)
-        total += db.one(f"SELECT COUNT(*) n FROM messages WHERE account_id=? AND folder IN ({_in(fs)})", (acc.id, *fs))["n"]
+        total += db.one(f"SELECT COUNT(*) n FROM messages WHERE account_id=? AND folder IN ({_in(fs)}) AND date >= ?",
+                        (acc.id, *fs, cutoff))["n"]
         done += db.one(f"""SELECT COUNT(*) n FROM messages m JOIN plugin_tracker_stats t
                            ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                           WHERE m.account_id=? AND m.folder IN ({_in(fs)})""", (user_id, acc.id, *fs))["n"]
+                           WHERE m.account_id=? AND m.folder IN ({_in(fs)}) AND m.date >= ?""", (user_id, acc.id, *fs, cutoff))["n"]
     return {"done": done, "total": total}
 
 
@@ -151,7 +181,7 @@ def indexed(acc, folder, uid, msgid, parsed, report):
         return False
     row = db.one("SELECT folder, uid, msgid, date, from_addr, from_name, size FROM messages WHERE account_id=? AND folder=? AND uid=?",
                  (acc.id, folder, uid))
-    if not row:
+    if not row or (row["date"] or 0) < oldest():
         return False
     html = parsed.get("html") or ""
     record(acc.user_id, acc, row, report(html) if html else None)
@@ -188,6 +218,9 @@ class Scanner:
         report = detector()
         if not report:
             return False
+        gone = prune(oldest())
+        if gone:
+            log.info("Tracker stats: forgot %d records older than the time they are kept", gone)
         busy = False
         for user_id in self.users():
             for acc in accounts.for_user(user_id):
@@ -234,7 +267,8 @@ def since(period, now=None):
 def stats(user_id, period="12m", top=10):
     start, end, label = bounds(period)
     rows = db.q("""SELECT sender, sender_name, date, pixels, links, companies, hosts FROM plugin_tracker_stats
-                   WHERE user_id=? AND skipped=0 AND date>=? AND date<?""", (user_id, start, end if end is not None else 2**62))
+                   WHERE user_id=? AND skipped=0 AND date>=? AND date<?""",
+                (user_id, max(start, oldest()), end if end is not None else 2**62))
     companies, hosts, months = Counter(), Counter(), {}
     senders = {}
     tracked = pixels = links = linked = 0
@@ -270,6 +304,8 @@ def stats(user_id, period="12m", top=10):
 
 
 def register(api):
+    global _api
+    _api = api
     db.conn().executescript(SCHEMA)
     scanner = Scanner(api)
 

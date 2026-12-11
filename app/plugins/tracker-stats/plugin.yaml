@@ -10,4 +10,8 @@ version: 0.1.0
 author: FukuMail
 category: privacy
 enabled_by_default: true
-settings: []
+settings:
+  - key: keep_months
+    type: number
+    label: Keep records for (months; 0 keeps them all)
+    default: 0
