@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tracker stats: companies and servers show their share of the mail that tracked you ("Mailchimp 38%").
 - Tracker stats: admins can keep its records for a set number of months (Admin → Plugins → Tracker stats); older mail is then not checked at all.
+- Address suggestions also offer the people you wrote to, and rank them higher than people who only wrote to you. Your own addresses are never suggested.
 - Tracker stats: a **Last 7 days** period, with a bar per day. Agents can ask for `7d` too.
 - Tracker stats: **Check again** checks your mail again with the latest rules, in the background, keeping the numbers until each message is redone. When the Tracker blocker learns new trackers (or the admin adds domains), the page offers it. The Tracker blocker exports `rules()`, a fingerprint of its rules.
 

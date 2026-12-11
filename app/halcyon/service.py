@@ -812,9 +812,13 @@ def save_draft(user, payload, uploads=()):
     return {"ok": True, "folder": drafts, "uid": uid}
 
 
+SENT_WEIGHT = 3          # writing to someone says more than being written to
+
+
 def suggest_contacts(user, q, limit=8):
-    """Address suggestions: plugins' address books first (contact_suggestions hook),
-    then people you've had mail from, most frequent first."""
+    """Address suggestions: plugins' address books first (contact_suggestions hook), then
+    the people you wrote to and the people you've had mail from, the most frequent first
+    (a message you sent counts three times). Your own addresses are left out."""
     if not q:
         return []
     out, seen = [], set()
@@ -823,19 +827,43 @@ def suggest_contacts(user, q, limit=8):
             if c.get("email") and c["email"].lower() not in seen:
                 seen.add(c["email"].lower())
                 out.append({"name": c.get("name") or "", "email": c["email"]})
-    ids = [a.id for a in accounts.for_user(user.id)]
+    accs = accounts.for_user(user.id)
+    ids = [a.id for a in accs]
     if not ids or len(out) >= limit:
         return out[:limit]
-    marks = ",".join("?" * len(ids))
+    own = {a.email.lower() for a in accs} | {(i.get("email") or "").lower() for i in user.prefs.get("identities") or []}
+    own.discard("")
+    marks, like, needle = ",".join("?" * len(ids)), f"%{q}%", q.casefold()
+    found = {}
+
+    def add(name, email, score):
+        key = (email or "").lower()
+        if not key or key in seen or key in own:
+            return
+        c = found.setdefault(key, {"name": "", "email": email, "score": 0})
+        c["score"] += score
+        if name and not c["name"]:
+            c["name"] = name
+
+    sent = db.q(f"""SELECT to_addrs FROM messages WHERE account_id IN ({marks}) AND lower(from_addr) IN ({",".join("?" * len(own))})
+                    AND to_addrs LIKE ? ORDER BY date DESC LIMIT 2000""", (*ids, *own, like)) if own else []
+    for r in sent:
+        try:
+            people = json.loads(r["to_addrs"] or "[]")
+        except ValueError:
+            continue
+        for x in people:
+            if needle in (x.get("email") or "").casefold() or needle in (x.get("name") or "").casefold():
+                add(x.get("name") or "", x.get("email") or "", SENT_WEIGHT)
     rows = db.q(
         f"""SELECT from_name AS name, from_addr AS email, COUNT(*) AS n FROM messages
             WHERE account_id IN ({marks}) AND from_addr != '' AND (from_addr LIKE ? OR from_name LIKE ?)
             GROUP BY lower(from_addr) ORDER BY n DESC LIMIT ?""",
-        (*ids, f"%{q}%", f"%{q}%", limit))
+        (*ids, like, like, limit * 3))
     for r in rows:
-        if r["email"].lower() not in seen and len(out) < limit:
-            seen.add(r["email"].lower())
-            out.append({"name": r["name"], "email": r["email"]})
+        add(r["name"], r["email"], r["n"])
+    for c in sorted(found.values(), key=lambda c: (-c["score"], c["email"].lower()))[:max(0, limit - len(out))]:
+        out.append({"name": c["name"], "email": c["email"]})
     return out
 
 
