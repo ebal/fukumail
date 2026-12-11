@@ -7,9 +7,9 @@ from fastapi import HTTPException
 
 from .. import db
 from ..config import config
+from ..errors import BadInput
 from ..security import decrypt, encrypt  # noqa: F401  (decrypt is used by service.py too)
 from .imap import ImapBackend
-from .pop3 import Pop3Backend
 
 
 @dataclass
@@ -109,16 +109,13 @@ def get(user_id, account_id) -> Account:
     return _from_row(row)
 
 
+NO_POP3 = "FukuMail no longer supports POP3. Sign in again with your IMAP server to keep using this address."
+
+
 def backend(account: Account):
-    return ImapBackend(account) if account.protocol == "imap" else Pop3Backend(account)
-
-
-def default_protocol():
-    if config.get("mail.imap.enabled", True) and config.get("mail.imap.host"):
-        return "imap"
-    if config.get("mail.pop3.enabled", False) and config.get("mail.pop3.host"):
-        return "pop3"
-    return "imap"
+    if account.protocol != "imap":          # a POP3 account from before 0.31
+        raise BadInput(NO_POP3)
+    return ImapBackend(account)
 
 
 def _server_key(protocol, server):
@@ -139,6 +136,8 @@ def signs_in_elsewhere(email, protocol, incoming) -> bool:
     stored = json.loads(row["incoming"] or "{}")
     if not stored.get("host"):
         stored = dict(config.get(f"mail.{row['protocol']}", {}))
+    if row["protocol"] != "imap":           # POP3, removed in 0.31: the same server may move to IMAP
+        return _server_key("imap", stored)[1] != _server_key(protocol, incoming)[1]
     return _server_key(row["protocol"], stored) != _server_key(protocol, incoming)
 
 

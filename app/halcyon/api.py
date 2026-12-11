@@ -18,7 +18,6 @@ from . import __version__, db, service, themes
 from .config import config
 from .mail import accounts
 from .mail import imap as imapmod
-from .mail import pop3 as pop3mod
 from .mail import smtp as smtpmod
 from .mail import sync
 from .mail.imap import MailError
@@ -56,10 +55,11 @@ def login(body: LoginBody, request: Request, response: Response):
     if not email or not body.password:
         raise HTTPException(400, "Enter your email address and password")
     login_check(ip, email)
-    protocol = accounts.default_protocol()
+    if body.protocol and body.protocol != "imap":
+        raise HTTPException(400, accounts.NO_POP3)
+    protocol = "imap"
     incoming, smtp_cfg = {}, {}
     if config.get("mail.allow_custom_servers") and body.incoming and body.incoming.host:
-        protocol = body.protocol if body.protocol in ("imap", "pop3") else "imap"
         incoming = body.incoming.model_dump()
         smtp_cfg = body.smtp.model_dump() if body.smtp and body.smtp.host else {}
         # FukuMail knows people by address: a server the visitor chose must not sign them in
@@ -72,10 +72,7 @@ def login(body: LoginBody, request: Request, response: Response):
     server = {**incoming, "_custom": True} if incoming else dict(config.get(f"mail.{protocol}", {}))
     verify = bool(config.get("mail.tls_verify", True))
     try:
-        if protocol == "imap":
-            imapmod.connect(server, username, body.password, verify).logout()
-        else:
-            pop3mod.connect(server, username, body.password, verify).quit()
+        imapmod.connect(server, username, body.password, verify).logout()
     except MailError as exc:
         login_failed(ip, email)
         raise HTTPException(401, str(exc)) from exc
@@ -132,7 +129,7 @@ def public_config():
         "default_theme": config.get("app.default_theme"),
         "login_domain": config.get("mail.login_domain"),
         "allow_custom_servers": bool(config.get("mail.allow_custom_servers")),
-        "configured": bool(config.get("mail.imap.host") or config.get("mail.pop3.host")),
+        "configured": bool(config.get("mail.imap.host")),
     }
 
 

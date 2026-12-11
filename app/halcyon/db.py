@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS message_tags (
 );
 CREATE INDEX IF NOT EXISTS message_tags_msgid ON message_tags(msgid);
 
--- Header cache: the list index for IMAP folders and the only index for POP3.
+-- Header cache: the list index for IMAP folders.
 CREATE TABLE IF NOT EXISTS messages (
     account_id INTEGER NOT NULL,
     folder TEXT NOT NULL,
@@ -123,19 +123,6 @@ CREATE TABLE IF NOT EXISTS folder_state (
     uidvalidity INTEGER,
     PRIMARY KEY (account_id, folder)
 );
-
--- Message store for POP3 accounts (POP3 has no folders, so they live here).
-CREATE TABLE IF NOT EXISTS local_messages (
-    id INTEGER PRIMARY KEY,
-    account_id INTEGER NOT NULL,
-    folder TEXT NOT NULL,
-    uidl TEXT,
-    raw BLOB NOT NULL,
-    flags TEXT NOT NULL DEFAULT '',
-    internal_date INTEGER
-);
-CREATE INDEX IF NOT EXISTS local_messages_folder ON local_messages(account_id, folder);
-CREATE UNIQUE INDEX IF NOT EXISTS local_messages_uidl ON local_messages(account_id, uidl) WHERE uidl IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS plugin_data (
     plugin TEXT NOT NULL,

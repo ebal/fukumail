@@ -13,11 +13,11 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
 │ compose.js  writing          │             │ mcp.py       /mcp: same service, as tools │
 │ settings.js user settings    │             │ admin.py     /api/admin/*                 │
 │ admin.js    /admin           │             │ plugins.py   loader, hooks, routes, MCP   │
-│ store.js    IndexedDB cache  │             │ mail/        imap · pop3 · smtp · parse   │
+│ store.js    IndexedDB cache  │             │ mail/        imap · smtp · parse          │
 │ sw.js       offline shell    │             │              cache · query · accounts     │
 │ plugins/*/plugin.js          │             │ db.py        SQLite (WAL) + migrations    │
 └──────────────────────────────┘             └──────────────────────────────────────────┘
-                                                      │ IMAP/POP3/SMTP
+                                                      │ IMAP/SMTP
                                                       ▼
                                                  your mail server
 ```
@@ -25,12 +25,12 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
 - **One service layer.** `api.py` (REST) and `mcp.py` (agents) are thin. Both call
   `service.py`, so a feature added there is available to both. Put behaviour in
   `service.py`, not in a route.
-- **Backends.** `mail/accounts.backend(acc)` returns an `ImapBackend` or `Pop3Backend`.
-  Both expose `folders()`, `role_folder(role)`, `list(folder, offset, limit, q)`,
+- **Backend.** `mail/accounts.backend(acc)` returns an `ImapBackend`. It exposes `folders()`, `role_folder(role)`, `list(folder, offset, limit, q)`,
   `fetch_raw`, `set_flags`, `move`, `delete`, `append`, `empty`, and `create_folder`,
   `rename_folder` and `delete_folder`. `service.py` holds the rules (special folders are
-  protected; a deleted folder's mail goes to Trash). POP3 mail is stored in SQLite
-  (`local_messages`), so it acts like a single-folder IMAP account.
+  protected; a deleted folder's mail goes to Trash). FukuMail speaks only IMAP: POP3 was
+  removed in 0.31. An account stored as POP3 before then is refused with a message to sign
+  in again with IMAP, and its downloaded mail stays in `local_messages`, untouched.
 - **Header cache.** Every listed message is upserted into `messages` (with
   `messages_fts`). Search, unified folders, tags, conversations and Mail Wrapped all
   read this cache, so they work across folders without asking the server.
@@ -80,7 +80,7 @@ without what can be rebuilt from the mail server (the `backup_copy` hook: the lo
 | `messages`, `messages_fts` | Header cache: one row per (account, folder, uid), plus `thread` |
 | `folder_state` | Per folder: UIDVALIDITY, and what the last sync saw (UIDNEXT, HIGHESTMODSEQ, message count, `complete`) |
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
-| `local_messages` | POP3 mail |
+| `local_messages` | Only on installs from before 0.31: mail downloaded over POP3. Nothing reads or writes it any more |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
 | `plugin_*` | Plugins' own tables: `plugin_bodies` and the word index `plugin_bodies_words` (local-index; words only, no copy of the text, and left out of backups), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
 | `kv` | Admin overrides on top of `config.yaml` |
@@ -151,7 +151,7 @@ Sending (`service.send`) works like this:
 address, so `accounts.signs_in_elsewhere` refuses such a sign-in when the address is already
 a user who reads mail through a different server (protocol, host and port): that server
 would accept any password. `Account.incoming` and `Account.smtp` return these servers marked
-`_custom` (never stored), and `imap.server_pin` makes every IMAP, POP3, SMTP and ManageSieve
+`_custom` (never stored), and `imap.server_pin` makes every IMAP, SMTP and ManageSieve
 connection to them refuse private addresses (unless `mail.allow_custom_private`) and
 connect to the address it checked.
 5. The message goes out over SMTP, a copy is saved to Sent, and the `after_send` hook runs.

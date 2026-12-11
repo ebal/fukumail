@@ -237,7 +237,7 @@ def _folder_name(name, delim):
 
 
 def _encode_name(acc, name):
-    return imap.utf7_encode(name) if acc.protocol == "imap" else name
+    return imap.utf7_encode(name)
 
 
 def _taken(folders, new_id):
@@ -334,7 +334,7 @@ def list_messages(user, account_id, folder, offset=0, limit=50, q="", deep=False
         return _search_everywhere(user, (q or "") + extra, offset, limit)
     acc, be = _backend(user, account_id)
     result = be.list(folder, offset, limit, q or "", fulltext=_fulltext(user), deep=bool(deep))
-    if acc.protocol == "imap" and not q and not imap.folder_complete(acc.id, folder):
+    if not q and not imap.folder_complete(acc.id, folder):
         sync.manager.nudge(acc, folder)   # cache the whole folder, so next time it opens from the cache
     _with_tags(user, result["items"])
     return result
@@ -879,12 +879,10 @@ def change_password(user, account_id, password, current_token=None):
     if not password:
         raise HTTPException(400, "Enter the new password")
     verify = acc.tls_verify
-    from .mail import pop3
+    if acc.protocol != "imap":
+        raise HTTPException(400, accounts.NO_POP3)
     try:
-        if acc.protocol == "imap":
-            imap.connect(acc.incoming, acc.username, password, verify).logout()
-        else:
-            pop3.connect(acc.incoming, acc.username, password, verify).quit()
+        imap.connect(acc.incoming, acc.username, password, verify).logout()
     except MailError as exc:
         raise HTTPException(400, f"The mail server didn't accept that password: {exc}") from exc
     accounts.set_password(acc, password)

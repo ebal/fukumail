@@ -193,11 +193,10 @@ function serverRow(s, x) {
 }
 
 function accountHtml(s, multi) {
-  const proto = s.protocol === 'pop3' ? 'POP3' : 'IMAP';
   return `<section class="acc-block" data-acc="${s.account}">
     ${multi ? `<h4>${esc(s.email)}</h4>` : ''}
     <h4>Reading mail</h4>
-    <div class="list-rows"><div>${icon('inbox')}<span class="grow"><span>${proto}${s.incoming.host ? ` · ${esc(s.incoming.host)}:${esc(s.incoming.port)}` : ''}</span><span class="hint" style="display:block">Signed in as ${esc(s.username)}</span></span>
+    <div class="list-rows"><div>${icon('inbox')}<span class="grow"><span>IMAP${s.incoming.host ? ` · ${esc(s.incoming.host)}:${esc(s.incoming.port)}` : ''}</span><span class="hint" style="display:block">Signed in as ${esc(s.username)}</span></span>
       <button class="btn btn-sm" data-pw-change="${s.account}">Change password</button></div></div>
     <div data-pw-slot="${s.account}"></div>
     <h4>Sending</h4>

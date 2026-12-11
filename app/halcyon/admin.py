@@ -9,7 +9,6 @@ from pydantic import BaseModel
 from . import __version__, db, themes
 from .config import CONFIG_PATH, config
 from .mail import imap as imapmod
-from .mail import pop3 as popmod
 from .mail import smtp as smtpmod
 from .mail.imap import MailError
 from .plugins import plugins
@@ -58,7 +57,7 @@ def admin_logout(request: Request, response: Response):
 @router.get("/overview", dependencies=[Depends(current_admin)])
 def overview(request: Request):
     db_size = os.path.getsize(db.DB_PATH) if os.path.exists(db.DB_PATH) else 0
-    configured = bool(config.get("mail.imap.host") or config.get("mail.pop3.host"))
+    configured = bool(config.get("mail.imap.host"))
     return {
         "version": __version__,
         "config_path": CONFIG_PATH,
@@ -147,9 +146,9 @@ class Probe(BaseModel):
 def test_connection(body: Probe):
     server = {"host": body.host, "port": body.port, "security": body.security}
     verify = bool(config.get("mail.tls_verify", True))
-    fn = {"imap": imapmod.probe, "pop3": popmod.probe, "smtp": smtpmod.probe}.get(body.kind)
+    fn = {"imap": imapmod.probe, "smtp": smtpmod.probe}.get(body.kind)
     if not fn:
-        raise HTTPException(400, "kind must be imap, pop3 or smtp")
+        raise HTTPException(400, "kind must be imap or smtp")
     try:
         return fn(server, verify)
     except MailError as exc:
@@ -220,7 +219,8 @@ def delete_user(user_id: int):
     ids = [r["id"] for r in db.q("SELECT id FROM accounts WHERE user_id=?", (user_id,))]
     for aid in ids:
         db.run("DELETE FROM messages WHERE account_id=?", (aid,))
-        db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
+        if db.one("SELECT 1 FROM sqlite_master WHERE name='local_messages'"):    # POP3 mail, before 0.31
+            db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
         db.run("DELETE FROM folder_state WHERE account_id=?", (aid,))
         imapmod.pool.drop(aid)
     db.run("DELETE FROM sessions WHERE user_id=? AND kind='user'", (user_id,))

@@ -2,7 +2,7 @@
 
 Fuku (福) is Japanese for good fortune. "FukuMail" reads as "good-fortune mail" that brings you luck, not trouble.
 
-FukuMail is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP, POP3 and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
+FukuMail is a calm, minimal, self-hosted webmail that runs as one Docker Compose service. It speaks IMAP and SMTP (SSL/TLS or STARTTLS) and keeps its own data in SQLite. It's built from plain HTML5, CSS3 and JavaScript with no build step. Anything beyond the basics is a plugin you switch on in the admin interface, and a local AI agent can work with your mail through the built-in [MCP](https://modelcontextprotocol.io/) server.
 
 ### Screenshots
 
@@ -63,7 +63,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 ### Requirements
 
 - Docker with Compose v2
-- An IMAP (or POP3) and SMTP server, for example Dovecot and Postfix, or your provider's
+- An IMAP and SMTP server, for example Dovecot and Postfix, or your provider's
 
 ### Steps
 
@@ -106,7 +106,7 @@ To run a second copy on the same machine, for example to try a new version, firs
 ### First-time setup (5 minutes)
 
 1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`). When setup is done, `ADMIN_ENABLED=false` in `.env` switches the admin area off until you need it again.
-2. **Mail servers**: check the IMAP/POP3 and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
+2. **Mail servers**: check the IMAP and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
 4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.
 5. For offline mode and phone install, serve FukuMail over HTTPS through a reverse proxy (below). FukuMail itself keeps speaking plain HTTP to the proxy; the admin checklist ticks HTTPS when the proxy tells it the page came over HTTPS.
@@ -210,11 +210,11 @@ FukuMail looks names up through Docker, which uses the host's resolvers, so mail
 
 Everything FukuMail keeps is in `./data`:
 
-- `halcyon.db`: users, encrypted credentials, tags, header cache, plugin data and POP3 mail
+- `halcyon.db`: users, encrypted credentials, tags, header cache and plugin data
 - `themes/`: your themes
 - `plugins/`: your plugins
 
-Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`. For POP3 users, `halcyon.db` holds their mail, so back it up like a mailbox.
+Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`.
 
 The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. The search index is left out, which keeps a copy small: after a restore, FukuMail reads your mail again in the background to rebuild it, and searches ask the mail server meanwhile.
 
@@ -296,7 +296,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 The code is small and dependency-light:
 
-- `app/halcyon/`: FastAPI backend (`mail/` holds the IMAP, POP3 and SMTP backends)
+- `app/halcyon/`: FastAPI backend (`mail/` holds the IMAP and SMTP backends)
 - `app/static/`: frontend (ES modules, no build step)
 - `app/plugins/`: built-in plugins; `examples/plugins/hello/` is a minimal one to copy
 

@@ -32,8 +32,6 @@ $('#same-pw').onchange = () => {
   if (!$('#same-pw').checked) $('#smtp-password').focus();
 };
 
-$('#protocol').onchange = () => { $('#in-port').placeholder = $('#protocol').value === 'pop3' ? '995' : '993'; };
-
 $('#form').onsubmit = async (e) => {
   e.preventDefault();
   const btn = $('#submit');
@@ -46,9 +44,7 @@ $('#form').onsubmit = async (e) => {
   // earlier in Settings stays.
   if (!$('#same-pw').checked && $('#smtp-password').value) body.smtp_password = $('#smtp-password').value;
   if (!$('#advanced').hidden && $('#in-host').value) {
-    const proto = $('#protocol').value;
-    body.protocol = proto;
-    body.incoming = { host: $('#in-host').value.trim(), port: Number($('#in-port').value) || (proto === 'pop3' ? 995 : 993), security: $('#in-sec').value };
+    body.incoming = { host: $('#in-host').value.trim(), port: Number($('#in-port').value) || 993, security: $('#in-sec').value };
     if ($('#out-host').value) body.smtp = { host: $('#out-host').value.trim(), port: Number($('#out-port').value) || 587, security: $('#out-sec').value };
   }
   try {

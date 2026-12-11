@@ -90,7 +90,7 @@ async function pageOverview() {
     </div>
     <div class="card section"><h2>${icon('book')}Quick guide</h2>
       <ol class="muted" style="padding-left:1.2rem;line-height:1.9;margin:0">
-        <li>Under <b>Mail servers</b>, enter your IMAP (or POP3) and SMTP servers and press <b>Test</b>.</li>
+        <li>Under <b>Mail servers</b>, enter your IMAP and SMTP servers and press <b>Test</b>.</li>
         <li>Open <a href="/">the app</a> and sign in with your normal email address and password.</li>
         <li>Pick the <b>Plugins</b> you want (image blocking, shortcuts, sender trust…).</li>
         <li>Put FukuMail behind HTTPS (Caddy, Traefik…): offline mode and installing it as an app then work. FukuMail itself can keep speaking plain HTTP to the proxy.</li>
@@ -101,15 +101,9 @@ async function pageOverview() {
 function pageMail() {
   const test = (kind) => `<div class="row"><button type="button" class="btn btn-sm" data-test="${kind}">${icon('zap')}Test ${kind.toUpperCase()} connection</button><span class="test-result" data-result="${kind}"></span></div>`;
   return `<h1>Mail servers</h1><p class="lead">People sign in with their own email address and password; FukuMail checks them against these servers.</p>
-    ${section({ id: 'mail', title: 'Incoming mail: IMAP', iconName: 'inbox', desc: 'Recommended: folders, flags and search stay on the server and sync across devices.',
-      fields: [{ key: 'mail.imap.enabled', label: 'Use IMAP', type: 'bool' },
-        [{ key: 'mail.imap.host', label: 'Server', placeholder: 'imap.example.com' }, { key: 'mail.imap.port', label: 'Port', type: 'number' }, { key: 'mail.imap.security', label: 'Security', type: 'select', options: SEC }]],
+    ${section({ id: 'mail', title: 'Incoming mail: IMAP', iconName: 'inbox', desc: 'Folders, flags and search stay on the server and sync across devices.',
+      fields: [[{ key: 'mail.imap.host', label: 'Server', placeholder: 'imap.example.com' }, { key: 'mail.imap.port', label: 'Port', type: 'number' }, { key: 'mail.imap.security', label: 'Security', type: 'select', options: SEC }]],
       extra: test('imap') })}
-    ${section({ id: 'mail', title: 'Incoming mail: POP3', iconName: 'download', desc: 'Only if your provider has no IMAP. Mail is downloaded and folders are kept by FukuMail.',
-      fields: [{ key: 'mail.pop3.enabled', label: 'Use POP3 (when IMAP is off or has no server)', type: 'bool' },
-        [{ key: 'mail.pop3.host', label: 'Server', placeholder: 'pop.example.com' }, { key: 'mail.pop3.port', label: 'Port', type: 'number' }, { key: 'mail.pop3.security', label: 'Security', type: 'select', options: SEC }],
-        { key: 'mail.pop3.leave_on_server', label: 'Leave a copy on the server', type: 'bool' }],
-      extra: test('pop3') })}
     ${section({ id: 'mail', title: 'Outgoing mail: SMTP', iconName: 'send', desc: 'Port 587 with STARTTLS, or 465 with SSL/TLS, are the usual choices.',
       fields: [[{ key: 'mail.smtp.host', label: 'Server', placeholder: 'smtp.example.com' }, { key: 'mail.smtp.port', label: 'Port', type: 'number' }, { key: 'mail.smtp.security', label: 'Security', type: 'select', options: SEC.map(([v, l]) => [v, l]) }],
         { key: 'mail.smtp.auth', label: 'Sign in to SMTP with the same address and password', type: 'bool' }],

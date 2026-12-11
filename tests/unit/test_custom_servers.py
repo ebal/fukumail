@@ -11,8 +11,9 @@ from fastapi import HTTPException, Response
 from starlette.requests import Request
 
 from halcyon import api, db, net
+from halcyon.errors import BadInput
 from halcyon.config import DEFAULTS, config, deep_merge
-from halcyon.mail import accounts, imap, pop3
+from halcyon.mail import accounts, imap
 from halcyon.mail.imap import MailError
 from halcyon.security import user_limiter, visitor_limiter
 
@@ -26,7 +27,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
-    settings = {"mail": {"imap": {**DEFAULT, "enabled": True}, "allow_custom_servers": True}}
+    settings = {"mail": {"imap": DEFAULT, "allow_custom_servers": True}}
     monkeypatch.setattr(config, "data", deep_merge(DEFAULTS, settings))
     # Every IMAP sign-in succeeds; remember which server it went to.
     tried = []
@@ -88,7 +89,6 @@ def test_same_server_typed_again_is_fine(env):
 def test_other_port_or_protocol_is_another_server(env):
     user("carol@elsewhere.org", {"host": "imap.elsewhere.org", "port": 993, "security": "ssl"})
     assert accounts.signs_in_elsewhere("carol@elsewhere.org", "imap", {"host": "imap.elsewhere.org", "port": 1993})
-    assert accounts.signs_in_elsewhere("carol@elsewhere.org", "pop3", {"host": "imap.elsewhere.org", "port": 993})
     assert not accounts.signs_in_elsewhere("carol@elsewhere.org", "imap", {"host": "imap.elsewhere.org"})
 
 
@@ -128,7 +128,7 @@ def test_sign_in_page_cant_probe_the_network(env, monkeypatch):
 
 
 class _Greeter(socketserver.ThreadingTCPServer):
-    """Says hello like an IMAP or POP3 server, answers CAPABILITY, and counts connections."""
+    """Says hello like an IMAP server, answers CAPABILITY, and counts connections."""
     daemon_threads = allow_reuse_address = True
 
     def __init__(self, greeting):
@@ -146,15 +146,13 @@ class _Greeter(socketserver.ThreadingTCPServer):
                         self.wfile.write(b"* CAPABILITY IMAP4rev1\r\n" + tag + b" OK done\r\n")
                     elif b"LOGOUT" in cmd:
                         return self.wfile.write(b"* BYE\r\n" + tag + b" OK\r\n")
-                    elif cmd.startswith(b"QUIT"):
-                        return self.wfile.write(b"+OK bye\r\n")
                     else:
                         self.wfile.write(tag + b" OK\r\n")
         super().__init__(("127.0.0.1", 0), H)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
 
-@pytest.mark.parametrize("mod, greeting", [(imap, b"* OK ready\r\n"), (pop3, b"+OK ready\r\n")])
+@pytest.mark.parametrize("mod, greeting", [(imap, b"* OK ready\r\n")])
 def test_connection_goes_to_the_checked_address(env, monkeypatch, mod, greeting):
     """The name is looked up once: the connection uses that answer, so a DNS server can't
     send it somewhere else afterwards."""
@@ -176,3 +174,19 @@ def test_connection_goes_to_the_checked_address(env, monkeypatch, mod, greeting)
     assert lookups == ["mail.invalid"] and srv.seen == 1 and conn.host == "mail.invalid"
     conn.logout() if mod is imap else conn.quit()
     srv.shutdown()
+
+
+def test_pop3_is_gone(env):
+    """POP3 was removed in 0.31: asking for it is refused clearly, an old POP3 account
+    explains what to do, and its owner can move the same server to IMAP by signing in."""
+    body = api.LoginBody(email="ada@example.com", password="pw", protocol="pop3")
+    request = Request({"type": "http", "method": "POST", "path": "/api/login", "headers": [], "client": ("198.51.100.7", 1)})
+    with pytest.raises(HTTPException) as e:
+        api.login(body, request, Response())
+    assert e.value.status_code == 400 and "POP3" in e.value.detail
+    uid = user("dora@elsewhere.org", {"host": "mail.elsewhere.org", "port": 995, "security": "ssl"}, protocol="pop3")
+    acc = accounts.for_user(uid)[0]
+    with pytest.raises(BadInput, match="POP3"):
+        accounts.backend(acc)
+    assert not accounts.signs_in_elsewhere("dora@elsewhere.org", "imap", {"host": "mail.elsewhere.org", "port": 993})
+    assert accounts.signs_in_elsewhere("dora@elsewhere.org", "imap", {"host": "imap.other.org", "port": 993})

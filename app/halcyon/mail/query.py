@@ -14,7 +14,7 @@ Gmail-style expressions:
 
 parse() turns a query into a small tree. Three compilers read it:
   imap_criteria()   IMAP SEARCH keys for the mail server
-  sql_where()       SQL over the local header cache (POP3, "all folders", and to catch
+  sql_where()       SQL over the local header cache ("all folders", and to catch
                     matches a server misses)
   local_only()      terms the server can't evaluate (tags, folders)
 """

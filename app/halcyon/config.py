@@ -28,8 +28,7 @@ DEFAULTS = {
         "poll_seconds": 60,
     },
     "mail": {
-        "imap": {"enabled": True, "host": "", "port": 993, "security": "ssl"},
-        "pop3": {"enabled": False, "host": "", "port": 995, "security": "ssl", "leave_on_server": True},
+        "imap": {"host": "", "port": 993, "security": "ssl"},
         "smtp": {"host": "", "port": 587, "security": "starttls", "auth": True},
         "tls_verify": True,
         "login_domain": "",

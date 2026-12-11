@@ -2,8 +2,7 @@
 # test server, which accepts any password and needs no TLS.
 app: {name: FukuMail}
 mail:
-  imap: {enabled: true, host: greenmail, port: 3143, security: none}
-  pop3: {enabled: false, host: greenmail, port: 3110, security: none}
+  imap: {host: greenmail, port: 3143, security: none}
   smtp: {host: greenmail, port: 3025, security: none, auth: true}
   tls_verify: false   # the Dovecot test container has a self-signed certificate
   user_smtp: {enabled: true, allow_private: true}   # extra sending servers are on the test network

@@ -31,6 +31,8 @@ db.start_maintenance()
 config.reload()
 if config.file_error:
     log.warning(config.file_error)
+if config.get("mail.pop3.host"):
+    log.warning("mail.pop3 is set, but FukuMail no longer supports POP3 (removed in 0.31): set mail.imap instead")
 
 app = FastAPI(title="FukuMail API", version=__version__, docs_url=None, redoc_url=None,
               openapi_url="/api/openapi.json")

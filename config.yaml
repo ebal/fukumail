@@ -23,16 +23,9 @@ app:
 mail:
   # The server people sign in to, with their own address and password.
   imap:
-    enabled: true
     host: ""            # e.g. imap.example.com
     port: 993
     security: ssl       # ssl | starttls | none
-  pop3:
-    enabled: false      # used when IMAP is off or has no host
-    host: ""
-    port: 995
-    security: ssl       # ssl | starttls | none
-    leave_on_server: true
   smtp:
     host: ""            # e.g. smtp.example.com
     port: 587

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · __APP_NAME__</title>
-  <meta name="description" content="__APP_NAME__: your mail, calmly. A self-hosted webmail for IMAP and POP3.">
+  <meta name="description" content="__APP_NAME__: your mail, calmly. A self-hosted webmail for IMAP.">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link id="theme" rel="stylesheet" href="/static/themes/light.css?v=__VERSION__">
@@ -52,9 +52,8 @@
         <div class="hint">If your provider gave you a separate password for sending. You can change it later in Settings → Accounts.</div></div>
       <details id="advanced" hidden>
         <summary>Use a different mail server</summary>
-        <div class="field"><label>Protocol</label><select class="select" id="protocol"><option value="imap">IMAP</option><option value="pop3">POP3</option></select></div>
         <div class="grid-3">
-          <div class="field"><label for="in-host">Incoming server</label><input class="input" id="in-host" placeholder="imap.example.com"></div>
+          <div class="field"><label for="in-host">IMAP server</label><input class="input" id="in-host" placeholder="imap.example.com"></div>
           <div class="field"><label for="in-port">Port</label><input class="input" id="in-port" type="number" placeholder="993"></div>
           <div class="field"><label for="in-sec">Security</label><select class="select" id="in-sec"><option value="ssl">SSL/TLS</option><option value="starttls">STARTTLS</option><option value="none">None</option></select></div>
         </div>
