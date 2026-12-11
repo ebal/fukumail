@@ -370,4 +370,30 @@ for fn, email, org, title, phone in (
 for url, folder in (('http://feeds:8000/demo-garden.xml', 'Hobbies'), ('http://feeds:8000/demo-smallweb.xml', 'Tech')):
     call('POST', '/api/plugins/feeds/feeds', {'url': url, 'folder': folder})
 
+# Screener: turned on, then three first-time senders arrive and wait under New senders.
+call('PUT', '/api/plugins/screener/me', {'on': True})
+msgs.clear()
+now_ago = int(NOW - time.time())          # dated now: the screener holds mail that came after it was turned on
+mk('Ana Lindqvist <ana@lindqvist-design.example>', 'Photos from the garden tour',
+   "Hi! I took these on the tour last weekend and thought you'd like them. Happy to send the full set.\n\nAna",
+   ago=now_ago, headers=auth('lindqvist-design.example'))
+mk('Parcel Service <notice@parcel-delivery.example>', 'Your parcel is waiting: confirm the address',
+   'We could not deliver your parcel.', ago=now_ago,
+   html='<p>We could not deliver your parcel. <a href="http://192.0.2.44/track">Confirm your address</a> within 24 hours.</p>')
+for subject in ('This week only: 70% off everything', 'Last chance: 70% off ends tonight'):
+    mk('Weekly Deals <deals@shopping-blast.example>', subject, 'Huge savings inside. Unsubscribe any time.', ago=now_ago,
+       headers={'List-Unsubscribe': '<mailto:unsubscribe@shopping-blast.example>'})
+s = connect()
+for m in msgs:
+    s.send_message(m, to_addrs=[ME])
+s.quit()
+for _ in range(60):                       # a page sync, as a browser would; the screener moves them
+    call('GET', f'/api/messages?account={acc}&folder=INBOX&limit=10')
+    waiting = call('GET', '/api/plugins/screener/state')['waiting']
+    if sum(w['count'] for w in waiting) >= 4:
+        break
+    time.sleep(2)
+else:
+    sys.exit('demo: the screener did not hold the new senders')
+
 print(f'demo: {len(msgs)} messages, folders, tags, filters, calendars, contacts and feeds ready')

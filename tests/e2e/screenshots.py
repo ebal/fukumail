@@ -185,6 +185,16 @@ def filters(b):
     ctx.close()
 
 
+def screener(b):
+    ctx, page = context(b)
+    open_view(page, 'screener')
+    page.wait_for_selector('.scr-card')
+    page.wait_for_function("document.querySelectorAll('.scr-chips .scr-chip:not(.faint)').length >= 3")  # the sender checks
+    page.evaluate("for (const e of document.querySelectorAll('#nav, #nav *')) if (e.scrollTop) e.scrollTop = 0")  # folders in view
+    shot(page, 'screener')
+    ctx.close()
+
+
 # --- iPhone 14 ----------------------------------------------------------------------------
 
 def phone(b):
@@ -208,9 +218,19 @@ def phone(b):
     ctx.close()
 
 
+def phone_screener(b):
+    ctx, page = context(b, phone=True)
+    open_view(page, 'screener')
+    page.wait_for_selector('.scr-card')
+    page.wait_for_function("document.querySelectorAll('.scr-chips .scr-chip:not(.faint)').length >= 3")
+    shot(page, 'phone-screener')
+    ctx.close()
+
+
 SHOTS = {'inbox': inbox, 'dark': dark, 'compose': composer, 'search': search, 'attachment-preview': attachments,
          'phishing': phishing, 'newsletter': newsletter, 'invitation': invitation, 'calendar': calendar,
-         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'phone': phone}
+         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'screener': screener,
+         'phone': phone, 'phone-screener': phone_screener}
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
