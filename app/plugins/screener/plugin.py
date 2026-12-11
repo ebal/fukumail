@@ -9,6 +9,10 @@ folder instead of the Inbox, until you decide.
 Someone is known when you have mail from them (outside New senders and Junk), you wrote
 to them, they are in your address book, or they are you. Each person turns the screener
 on in Settings; it acts only on unread mail that arrives after that. IMAP accounts only.
+
+A whole domain can be let in too: the decision is kept as "@example.org", and a decision
+about one address of it wins. Big free-mail domains can't be, as that would let in nearly
+everyone.
 """
 import hashlib
 import json
@@ -40,6 +44,12 @@ CREATE TABLE IF NOT EXISTS plugin_screener_senders (
 
 FOLDER = "New senders"
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+DOMAIN = re.compile(r"^@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$")
+FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
+            "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me",
+            "gmx.com", "gmx.net", "gmx.de", "web.de", "mail.com", "mail.ru", "yandex.com", "yandex.ru",
+            "zoho.com", "tutanota.com", "tuta.io", "fastmail.com", "hey.com", "qq.com", "163.com", "126.com",
+            "yahoo.co.uk", "yahoo.gr", "hotmail.co.uk", "outlook.gr", "hotmail.gr", "windowslive.com"}
 MAX_BATCH = 200
 SLACK = 600                     # a Date header a few minutes before turning it on still counts
 _lock = threading.RLock()
@@ -55,6 +65,24 @@ def check_email(email):
     if not EMAIL.match(email):
         raise HTTPException(400, "That isn't an email address")
     return email
+
+
+def domain_of(email):
+    """The domain someone could let in for this address: '' for free-mail domains."""
+    d = norm(email).rpartition("@")[2]
+    return "" if not d or d in FREEMAIL else d
+
+
+def check_who(text):
+    """An address, or a whole domain written as "@example.org"."""
+    text = norm(text)
+    if not text.startswith("@"):
+        return check_email(text)
+    if not DOMAIN.match(text):
+        raise HTTPException(400, "That isn't a domain such as @example.org")
+    if text[1:] in FREEMAIL:
+        raise HTTPException(400, f"Everyone at {text[1:]} would be nearly everyone: let people in one at a time")
+    return text
 
 
 def imap_accounts(user_id):
@@ -121,7 +149,12 @@ def is_known(user, acc, email, own, skip=(), new_uids=()):
 
 
 def decision(user_id, email):
-    row = db.one("SELECT decision FROM plugin_screener_senders WHERE user_id=? AND email=?", (user_id, norm(email)))
+    """'in', 'out' or None: the address's own decision, else its domain's."""
+    email = norm(email)
+    row = db.one("SELECT decision FROM plugin_screener_senders WHERE user_id=? AND email=?", (user_id, email))
+    if not row and "@" in email:
+        row = db.one("SELECT decision FROM plugin_screener_senders WHERE user_id=? AND email=?",
+                     (user_id, "@" + email.rpartition("@")[2]))
     return row["decision"] if row else None
 
 
@@ -184,7 +217,7 @@ def waiting(user, sync=True):
                          WHERE account_id=? AND folder=? ORDER BY date DESC""", (acc.id, folder)):
             email = norm(r["from_addr"])
             s = out.setdefault(email, {"email": email, "name": r["from_name"] or "", "count": 0, "unread": 0,
-                                       "date": r["date"], "messages": []})
+                                       "date": r["date"], "messages": [], "domain": domain_of(email)})
             s["count"] += 1
             s["unread"] += "\\Seen" not in (r["flags"] or "")
             s["messages"].append({"account": acc.id, "folder": folder, "uid": r["uid"],
@@ -201,9 +234,14 @@ def decided(user_id):
         (user_id,))]
 
 
-def _messages_from(acc, folder, email):
+def _messages_from(acc, folder, who):
+    """UIDs from an address, or from anyone at a domain ("@example.org")."""
+    if who.startswith("@"):
+        pattern = "%" + who.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return [r["uid"] for r in db.q("SELECT uid FROM messages WHERE account_id=? AND folder=? AND from_addr LIKE ? ESCAPE '\\'",
+                                       (acc.id, folder, pattern))]
     return [r["uid"] for r in db.q("SELECT uid FROM messages WHERE account_id=? AND folder=? AND from_addr=? COLLATE NOCASE",
-                                   (acc.id, folder, email))]
+                                   (acc.id, folder, who))]
 
 
 def _top_uid(acc, folder):
@@ -304,7 +342,7 @@ def _name_of(user, email):
 
 
 def let_in(user, email):
-    email = check_email(email)
+    email = check_who(email)
     with _lock:
         name = _name_of(user, email)
         old = db.one("SELECT filters FROM plugin_screener_senders WHERE user_id=? AND email=?", (user.id, email))
@@ -317,6 +355,8 @@ def let_in(user, email):
 
 
 def screen_out(user, email):
+    if norm(email).startswith("@"):
+        raise HTTPException(400, "Screen out one address at a time")
     email = check_email(email)
     accs = imap_accounts(user.id)
     if not accs:
@@ -449,7 +489,8 @@ def register(api):
         return {"on": True, "waiting": waiting(user)}
 
     @api.mcp_tool("screen_sender", "Decide about a sender in the screener: 'in' lets them into the Inbox, "
-                  "'out' sends their mail to Junk from now on.",
+                  "'out' sends their mail to Junk from now on. With 'in', the email can be a whole domain "
+                  "such as '@example.org' (not a free-mail domain).",
                   {"type": "object", "properties": {"email": {"type": "string"},
                                                     "decision": {"type": "string", "enum": ["in", "out"]}},
                    "required": ["email", "decision"]})

@@ -31,6 +31,8 @@
 .scr-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
 .scr-list li { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .scr-addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; }
+.scr-domain { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) {
   .scr-acts .btn { flex: 1; justify-content: center; }
+  .scr-acts .scr-domain { flex-basis: 100%; }
 }

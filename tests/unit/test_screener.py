@@ -218,3 +218,38 @@ def test_older_rules_become_exact(fresh, monkeypatch):
     assert scr.add_rule(USER, 5, "new@spam.org", "Junk") == ""
     ops = {r["id"]: r["conditions"][0]["op"] for r in sieve.model["rules"]}
     assert ops == {"mine": "contains", scr.rule_id("old@spam.org"): "address_is", scr.rule_id("new@spam.org"): "address_is"}
+
+
+def test_let_in_a_whole_domain(fresh, monkeypatch):
+    def move(user, aid, folder, uids, dest):
+        top = db.one("SELECT MAX(uid) n FROM messages WHERE account_id=5 AND folder=?", (dest,))["n"] or 0
+        for n, uid in enumerate(sorted(uids), 1):
+            db.run("UPDATE messages SET folder=?, uid=? WHERE account_id=5 AND folder=? AND uid=?", (dest, top + 100 + n, folder, uid))
+    monkeypatch.setattr(scr.service, "move", move)
+    monkeypatch.setattr(scr, "imap_accounts", lambda uid: [ACC])
+    monkeypatch.setattr(scr.accounts, "backend", lambda acc: FakeBackend(("INBOX", "Junk", "New senders")))
+    monkeypatch.setattr(scr.accounts, "get", lambda uid, aid: ACC)
+    scr.accounts_store(1).set("folder:5", "New senders")
+    put("New senders", 1, "ana@work.example")
+    put("New senders", 2, "Bob@Work.example")
+    put("New senders", 3, "eve@notwork.example")          # ends in "work.example", but isn't at it
+    put("New senders", 4, "zed@mail.work.example")        # a subdomain is another domain
+    assert [s["domain"] for s in scr.waiting(USER, sync=False) if s["email"] == "ana@work.example"] == ["work.example"]
+    assert scr.let_in(USER, "@Work.example")["moved"] == 2
+    left = sorted(r["from_addr"] for r in db.q("SELECT from_addr FROM messages WHERE folder='New senders'"))
+    assert left == ["eve@notwork.example", "zed@mail.work.example"]
+    assert scr.decision(1, "new.person@work.example") == "in"      # later mail from anyone there
+    assert scr.decision(1, "eve@notwork.example") is None
+    scr._save(USER, "pest@work.example", "out")                      # one address of it can still be out
+    assert scr.decision(1, "pest@work.example") == "out"
+    assert scr.forget(USER, "@work.example", undo=True) == {"ok": True, "back": 2}
+    assert scr.decision(1, "new.person@work.example") is None
+
+
+def test_domains_that_cant_be_let_in(fresh):
+    for bad, why in (("@gmail.com", "nearly everyone"), ("@nodot", "isn't a domain"), ("@a b.org", "isn't a domain")):
+        with pytest.raises(HTTPException, match=why):
+            scr.let_in(USER, bad)
+    with pytest.raises(HTTPException, match="one address at a time"):
+        scr.screen_out(USER, "@work.example")
+    assert scr.domain_of("someone@GMAIL.com") == "" and scr.domain_of("a@work.example") == "work.example"

@@ -48,6 +48,9 @@ Halcyon.plugin('screener', (app) => {
     }
   }
 
+  // A decision about a whole domain is kept as "@example.org".
+  const who = (email) => (email.startsWith('@') ? `Everyone at ${email.slice(1)}` : email);
+
   const card = (s) => {
     const m = s.messages[0];
     const more = s.count > 1 ? `<span class="faint">${s.count} messages</span>` : '';
@@ -60,7 +63,8 @@ Halcyon.plugin('screener', (app) => {
       <div class="scr-chips" data-chips="${esc(key(m))}">${chipsFor(checks.get(key(m)))}</div>
       <div class="scr-acts">
         <button class="btn btn-primary" data-s="in" data-e="${esc(s.email)}">${icon('check')}Let in</button>
-        <button class="btn btn-danger" data-s="out" data-e="${esc(s.email)}">${icon('x')}Screen out</button></div>
+        <button class="btn btn-danger" data-s="out" data-e="${esc(s.email)}">${icon('x')}Screen out</button>
+        ${s.domain ? `<button class="btn btn-ghost scr-domain" data-s="in" data-e="@${esc(s.domain)}" title="Let in everyone who writes from ${esc(s.domain)}">${icon('users')}Everyone at ${esc(s.domain)}</button>` : ''}</div>
     </article>`;
   };
 
@@ -86,7 +90,7 @@ Halcyon.plugin('screener', (app) => {
         if (what === 'on') { await setOn(true); return; }
         const email = b.dataset.e;
         const r = await api(`${P}/decide`, { method: 'POST', body: { email, decision: what } });
-        const text = what === 'in' ? `${email} is let in` : `${email} is screened out`;
+        const text = what === 'in' ? `${who(email)} ${email.startsWith('@') ? 'are' : 'is'} let in` : `${email} is screened out`;
         toast(r.note ? `${text}. ${r.note}` : text, { action: 'Undo', timeout: r.note ? 9000 : 6000, onAction: () => undo(email) });
         app.refresh();
       } catch (err) {
@@ -99,7 +103,7 @@ Halcyon.plugin('screener', (app) => {
   async function undo(email) {
     try {
       await api(`${P}/forget`, { method: 'POST', body: { email, undo: true } });
-      toast(`${email} is waiting again`);
+      toast(`${who(email)} ${email.startsWith('@') ? 'are' : 'is'} waiting again`);
       app.refresh();
     } catch (err) { toast(err.message, { error: true }); }
     refresh();
@@ -124,7 +128,7 @@ Halcyon.plugin('screener', (app) => {
   async function settings(el) {
     el.insertAdjacentHTML('beforeend', '<h3>Screener</h3><div class="scr-set"><div class="spinner"></div></div>');
     const box = el.querySelector('.scr-set');
-    const row = (d) => `<li><span class="scr-addr">${esc(d.name ? `${d.name} <${d.email}>` : d.email)}</span>
+    const row = (d) => `<li><span class="scr-addr">${esc(d.name ? `${d.name} <${d.email}>` : who(d.email))}</span>
       ${d.decision === 'out' && d.filters.length ? `<span class="faint" title="A filter on your mail server sends it to Junk">${icon('filter')}</span>` : ''}
       <button class="btn btn-sm" data-f="${esc(d.email)}">Forget</button></li>`;
     const list = (title, items, empty) => `<h4>${title} <span class="faint">${items.length || ''}</span></h4>${items.length ? `<ul class="scr-list">${items.map(row).join('')}</ul>` : `<p class="faint">${empty}</p>`}`;
@@ -150,7 +154,7 @@ Halcyon.plugin('screener', (app) => {
       b.disabled = true;
       try {
         await api(`${P}/forget`, { method: 'POST', body: { email: b.dataset.f } });
-        toast(`Forgot ${b.dataset.f}`);
+        toast(`Forgot ${who(b.dataset.f)}`);
       } catch (err) { toast(err.message, { error: true }); }
       draw2();
     };
