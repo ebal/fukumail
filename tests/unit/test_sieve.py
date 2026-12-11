@@ -127,3 +127,12 @@ def test_putscript_sends_a_literal_and_reports_errors():
     ms = client(b'NO {12}\r\nbad: line 1\r\n')
     with pytest.raises(sv.SieveError, match="bad: line 1"):
         ms.check("x")
+
+
+def test_address_is_compares_the_address_only():
+    r = rule(conditions=[{"field": "from", "op": "address_is", "value": "bad@spam.org"},
+                         {"field": "to_or_cc", "op": "not_address_is", "value": "me@example.com"}])
+    s = sv.build_script({"rules": [sv.validate({"rules": [r]})["rules"][0]]}, ALL)
+    assert 'allof(address :is :all "from" "bad@spam.org", not address :is :all ["to", "cc"] "me@example.com")' in s
+    with pytest.raises(sv.SieveError, match="address is"):
+        sv.validate({"rules": [rule(conditions=[{"field": "subject", "op": "address_is", "value": "x"}])]})

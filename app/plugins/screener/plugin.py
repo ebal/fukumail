@@ -239,6 +239,16 @@ def rule_id(email):
     return "screener-" + hashlib.sha1(email.encode()).hexdigest()[:12]
 
 
+def exact(rule):
+    """A screener rule from before 0.31 matched From "contains" the address, which also
+    caught longer addresses (xbad@x.org for bad@x.org): make it match the address only."""
+    if str(rule.get("id", "")).startswith("screener-"):
+        for c in rule.get("conditions") or []:
+            if c.get("field") == "from" and c.get("op") == "contains" and "@" in str(c.get("value", "")):
+                c["op"] = "address_is"
+    return rule
+
+
 def add_rule(user, account_id, email, junk):
     """Put a "screened out" rule on the account's filter server. Returns '' or why not."""
     sieve = plugins.exported("sieve")
@@ -250,9 +260,9 @@ def add_rule(user, account_id, email, junk):
             return "Your mail server has no filters, so FukuMail moves their mail to Junk when it syncs."
         model = state["model"]
         rid = rule_id(email)
-        rules = [r for r in model["rules"] if r.get("id") != rid]
+        rules = [exact(r) for r in model["rules"] if r.get("id") != rid]
         rules.append({"id": rid, "name": f"Screened out: {email}", "enabled": True, "match": "all",
-                      "conditions": [{"field": "from", "op": "contains", "value": email}],
+                      "conditions": [{"field": "from", "op": "address_is", "value": email}],
                       "actions": [{"type": "move", "folder": junk}], "stop": True})
         sieve["write"](user, {"rules": rules, "vacation": model["vacation"]}, account_id)
         return ""

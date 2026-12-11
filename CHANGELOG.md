@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tracker stats: a **Last 7 days** period, with a bar per day. Agents can ask for `7d` too.
 - Tracker stats: **Check again** checks your mail again with the latest rules, in the background, keeping the numbers until each message is redone. When the Tracker blocker learns new trackers (or the admin adds domains), the page offers it. The Tracker blocker exports `rules()`, a fingerprint of its rules.
 
+### Fixed
+
+- Screening out `bad@x.org` no longer also sends mail from `xbad@x.org` to Junk: the server filter compares the address itself. Rules made before are fixed the next time someone is screened out. Filters can use the new "address is" and "address isn't" for From, To and Cc too.
+
 ### Removed
 
 - POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/halcyon.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.

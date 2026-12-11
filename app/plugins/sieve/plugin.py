@@ -27,7 +27,8 @@ log = logging.getLogger("halcyon.plugin.sieve")
 
 MARK = "# halcyon:v1 "
 FIELDS = {"from", "to", "cc", "to_or_cc", "subject", "list_id", "header", "size", "all"}
-OPS = {"contains", "not_contains", "is", "not_is", "starts", "ends"}
+OPS = {"contains", "not_contains", "is", "not_is", "starts", "ends", "address_is", "not_address_is"}
+ADDRESS_FIELDS = {"from", "to", "cc", "to_or_cc"}       # "address is" compares just the address
 ACTIONS = {"move", "copy", "mark_read", "flag", "forward", "discard"}
 HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,60}$")
 SIZE = re.compile(r"^\d{1,9}[KMG]?$", re.I)
@@ -65,7 +66,9 @@ def _test(cond):
     headers = {"to_or_cc": ["to", "cc"], "list_id": ["list-id"], "header": [cond.get("header", "")]}.get(field, [field])
     negate = op.startswith("not_")
     base = op[4:] if negate else op
-    if base == "starts":
+    if base == "address_is":                  # the address alone, any case: not "xbad@x.org" for "bad@x.org"
+        test = f"address :is :all {ql(headers)} {q(value)}"
+    elif base == "starts":
         test = f"header :matches {ql(headers)} {q(glob(value) + '*')}"
     elif base == "ends":
         test = f"header :matches {ql(headers)} {q('*' + glob(value))}"
@@ -181,6 +184,8 @@ def validate(model):
             elif field != "all":
                 if op not in OPS:
                     raise SieveError(f"Unknown comparison: {op}")
+                if op.endswith("address_is") and field not in ADDRESS_FIELDS:
+                    raise SieveError("“address is” works with From, To and Cc")
                 if not value:
                     raise SieveError(f"“{r.get('name') or 'Rule'}” has a condition with no text")
             cond = {"field": field, "op": op, "value": value[:500]}

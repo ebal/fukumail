@@ -143,7 +143,7 @@ def test_rules_are_added_once_and_removed(fresh, monkeypatch):
     assert scr.add_rule(USER, 5, "bad@spam.org", "Junk") == ""
     ours = [r for r in sieve.model["rules"] if r["id"] == scr.rule_id("bad@spam.org")]
     assert len(ours) == 1 and len(sieve.model["rules"]) == 2
-    assert ours[0]["conditions"] == [{"field": "from", "op": "contains", "value": "bad@spam.org"}]
+    assert ours[0]["conditions"] == [{"field": "from", "op": "address_is", "value": "bad@spam.org"}]
     assert ours[0]["actions"] == [{"type": "move", "folder": "Junk"}]
     scr.remove_rule(USER, 5, "bad@spam.org")
     assert [r["id"] for r in sieve.model["rules"]] == ["mine"]
@@ -204,3 +204,17 @@ def test_let_in_then_undo_moves_the_same_mail_back(fresh, monkeypatch):
     assert scr.decision(1, "new@x.org") is None
     assert [r["uid"] for r in db.q("SELECT uid FROM messages WHERE folder='INBOX'")] == [3]
     assert db.one("SELECT COUNT(*) n FROM messages WHERE folder='New senders'")["n"] == 2
+
+
+def test_older_rules_become_exact(fresh, monkeypatch):
+    """Rules from before 0.31 matched "contains" (xbad@spam.org for bad@spam.org): the next
+    write turns them into an address match. Other rules are left alone."""
+    sieve = FakeSieve()
+    sieve.model["rules"].append({"id": scr.rule_id("old@spam.org"), "name": "Screened out: old@spam.org", "match": "all",
+                                 "conditions": [{"field": "from", "op": "contains", "value": "old@spam.org"}],
+                                 "actions": [{"type": "move", "folder": "Junk"}]})
+    sieve.model["rules"][0]["conditions"] = [{"field": "from", "op": "contains", "value": "boss@work.org"}]
+    monkeypatch.setattr(scr.plugins, "exported", lambda pid: {"read": sieve.read, "write": sieve.write})
+    assert scr.add_rule(USER, 5, "new@spam.org", "Junk") == ""
+    ops = {r["id"]: r["conditions"][0]["op"] for r in sieve.model["rules"]}
+    assert ops == {"mine": "contains", scr.rule_id("old@spam.org"): "address_is", scr.rule_id("new@spam.org"): "address_is"}

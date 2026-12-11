@@ -12,7 +12,7 @@ Halcyon.plugin('sieve', (app) => {
     ['list_id', 'Mailing list (List-Id)'], ['header', 'Other header…'], ['size', 'Size'], ['all', 'Every message'],
   ];
   const OPS = [['contains', 'contains'], ['not_contains', 'doesn\'t contain'], ['is', 'is'], ['not_is', 'isn\'t'],
-    ['starts', 'starts with'], ['ends', 'ends with']];
+    ['starts', 'starts with'], ['ends', 'ends with'], ['address_is', 'address is'], ['not_address_is', 'address isn\'t']];
   const ACTIONS = [['move', 'Move to folder'], ['copy', 'Copy to folder'], ['mark_read', 'Mark as read'],
     ['flag', 'Star it'], ['forward', 'Forward to'], ['discard', 'Delete it']];
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -71,7 +71,7 @@ Halcyon.plugin('sieve', (app) => {
     return `<div class="sv-row" data-cond="${i}">
       <select class="input select-sm" data-k="field" aria-label="Field">${opts(FIELDS, c.field)}</select>
       ${c.field === 'header' ? `<input class="input sv-hdr" data-k="header" value="${esc(c.header || '')}" placeholder="X-Header" aria-label="Header name">` : ''}
-      ${all ? '' : `<select class="input select-sm" data-k="op" aria-label="Comparison">${size ? opts([['over', 'is over'], ['under', 'is under']], c.op) : opts(OPS, c.op)}</select>
+      ${all ? '' : `<select class="input select-sm" data-k="op" aria-label="Comparison">${size ? opts([['over', 'is over'], ['under', 'is under']], c.op) : opts(['from', 'to', 'cc', 'to_or_cc'].includes(c.field) ? OPS : OPS.filter(([v]) => !v.endsWith('address_is')), c.op)}</select>
       <input class="input grow" data-k="value" value="${esc(c.value || '')}" placeholder="${size ? '2M' : 'text'}" aria-label="Value">`}
       <button class="icon-btn" data-sv="del-cond" data-i="${i}" aria-label="Remove condition" data-tip="Remove">${icon('x')}</button></div>`;
   }
