@@ -41,3 +41,14 @@
 .ts-who b, .ts-who .faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ts-who .faint { font-size: .78rem; }
 .ts-rate { flex: none; font-size: .8rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ts-scope { display: flex; flex-wrap: wrap; gap: .3rem; margin: -.4rem 0 1rem; }
+.ts-senders .icon-btn { flex: none; }
+.wr-card.ts-wrapped { text-align: left; font: inherit; color: var(--pc-fg); border: 0; cursor: pointer; }
+@media (max-width: 760px) {
+  .ts-head { align-items: flex-start; }
+  .ts-cards { grid-template-columns: 1fr 1fr; }
+  .ts-card-big { font-size: 1.5rem; }
+  .ts-bars li { grid-template-columns: minmax(0, 8rem) 1fr auto; }
+  .ts-month { flex-basis: 2rem; }
+}
+.wr-card.c7 { --pc-bg: var(--p7-bg); --pc-fg: var(--p7-fg); }

@@ -77,6 +77,8 @@ Halcyon.plugin('mail-wrapped', (app) => {
       <p class="hint wr-foot">${icon('info')}Counted from ${n(s.cached_messages)} messages FukuMail knows about. Turn on “Fast local full-text search” in the admin area so every folder is included.</p>
     </div>`;
     el.querySelectorAll('[data-period]').forEach((b) => { b.onclick = () => { period = b.dataset.period; render(el); }; });
+    // Other plugins add their own cards for the same period (tracker-stats does).
+    app.emit('wrapped', { period, cards: el.querySelector('.wr-cards') });
     el.querySelectorAll('.wr-list li').forEach((li, i) => li.style.setProperty('--i', i));
   }
 

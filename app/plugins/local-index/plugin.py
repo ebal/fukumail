@@ -23,6 +23,7 @@ from fastapi import Depends
 
 from halcyon import db
 from halcyon.mail import accounts, cache, parse
+from halcyon.plugins import plugins
 from halcyon.security import current_user
 
 log = logging.getLogger("halcyon.plugin.local-index")
@@ -185,6 +186,7 @@ class Indexer:
             names = " ".join(a["filename"] for a in parsed["attachments"] if a.get("filename"))
             body = ((parsed["text"] or "")[:max_chars] + "\n" + names).strip()
             add(acc.id, folder, r["uid"], r["msgid"], body)
+            plugins.call("message_indexed", acc, folder, r["uid"], r["msgid"], parsed)   # tracker-stats counts from it
             if not r["snippet"]:
                 files = [a for a in parsed["attachments"] if not a["inline"]]
                 cache.set_snippet(acc.id, folder, r["uid"], parse.snippet(parsed["text"]), bool(files))

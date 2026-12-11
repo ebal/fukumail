@@ -106,5 +106,43 @@ def test_stats_add_up(fresh):
 def test_periods():
     jan_first = time.mktime((time.localtime().tm_year, 1, 1, 0, 0, 0, 0, 0, -1))
     assert ts.since("year") == int(jan_first)
+    assert ts.bounds("2025")[:2] == (int(time.mktime((2025, 1, 1, 0, 0, 0, 0, 0, -1))), int(time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1))))
     assert ts.since("all") == 0
     assert abs(ts.since("12m") - (time.time() - 365 * 86400)) < 5
+
+
+def test_all_folders_scope_reads_more_than_the_inbox(fresh):
+    put(1, "a@x.org", None)
+    put(2, "b@x.org", None, folder="Archive")
+    put(3, "c@x.org", None, folder="Junk")
+    assert [r["uid"] for r in ts.pending(1, ACC, 10)] == [1]                     # default: Inbox only
+    ts.store(1).set("scope", "all")
+    be = types.SimpleNamespace(folders=lambda: [{"id": "INBOX", "role": "inbox"}, {"id": "Archive", "role": "archive"},
+                                                {"id": "Junk", "role": "junk"}, {"id": "Sent", "role": "sent"}])
+    fs = ts.folders_of(1, ACC, be)
+    assert fs == ["INBOX", "Archive", "Junk"]                                    # Sent, Drafts, Trash never
+    assert ts.folders_of(1, ACC) == fs                                            # remembered for the progress bar
+    assert sorted(r["uid"] for r in ts.pending(1, ACC, 10, fs)) == [1, 2, 3]
+    assert ts.progress(1) == {"done": 0, "total": 3}
+
+
+def test_years_as_periods(fresh):
+    rec("a", "x@y.org", int(time.mktime((2025, 6, 1, 12, 0, 0, 0, 0, -1))), pixels=1)
+    rec("b", "x@y.org", int(time.mktime((2024, 6, 1, 12, 0, 0, 0, 0, -1))), pixels=1)
+    assert ts.stats(1, "2025")["checked"] == 1 and ts.stats(1, "2025")["label"] == "2025"
+    assert ts.stats(1, "2023")["checked"] == 0
+    for bad in ("1800", "20x5"):
+        with pytest.raises(HTTPException):
+            ts.stats(1, bad)
+
+
+def test_messages_from_the_local_index_are_counted_once(fresh):
+    put(7, "news@shop.example", None)
+    parsed = {"html": PIXEL}
+    assert not ts.indexed(ACC, "INBOX", 7, "<7@x>", parsed, blocker.report)     # not started: nothing kept
+    ts.store(1).set("started", NOW)
+    assert ts.indexed(ACC, "INBOX", 7, "<7@x>", parsed, blocker.report)
+    assert not ts.indexed(ACC, "INBOX", 7, "<7@x>", parsed, blocker.report)     # never twice
+    assert not ts.indexed(ACC, "Archive", 8, "<8@x>", parsed, blocker.report)   # outside the scope
+    assert db.one("SELECT pixels FROM plugin_tracker_stats WHERE msgid='<7@x>'")["pixels"] == 1
+    assert ts.pending(1, ACC, 10) == []                                          # the scan won't download it

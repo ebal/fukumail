@@ -864,6 +864,14 @@ check("tracker stats: tagged links counted", s_["links"] >= 1, s_["links"])
 check("tracker stats: opening it didn't mark it read",
       any(i["subject"] == "Tracked offer" and not i.get("seen") for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=50")["items"]))
 check("tracker stats: refuses an unknown period", call("GET", f"{TS}/stats?period=forever", expect=400) is not None)
+lt = call("GET", f"{TS}/latest?email=news@shop.example")
+check("tracker stats: finds a sender's latest message", lt.get("folder") == "INBOX" and lt.get("uid"), lt)
+check("tracker stats: all folders but Sent, Drafts and Trash", call("PUT", f"{TS}/scope", {"scope": "all"}).get("scope") == "all")
+check("tracker stats: refuses an unknown scope", call("PUT", f"{TS}/scope", {"scope": "everything"}, expect=400) is not None)
+check("tracker stats: a year as the period", call("GET", f"{TS}/stats?period={time.localtime().tm_year}").get("checked", 0) >= 1)
+tools = [t["name"] for t in mcp("tools/list")["result"]["tools"]]
+check("tracker stats: MCP tool", "tracker_stats" in tools, tools)
+call("PUT", f"{TS}/scope", {"scope": "inbox"})
 
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")

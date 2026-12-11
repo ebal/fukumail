@@ -94,6 +94,7 @@ def register(api):
 | `access_check` | `user` | A step to finish before a browser session may use FukuMail (setting up two-step sign-in, say): `None` lets it through, a string is the message. Called on every signed-in browser request, so keep it fast. While it answers a string, that session reaches only `/api/plugins/<id>/…`; other requests get 403 with an `X-Halcyon-Gate: /step` header and the app goes to `/step`, which loads the module named `frontend.gate` in `plugin.yaml` into `#step`. API tokens aren't held back. A hook that raises refuses the request (503). Used by `totp` |
 | `admin_user_actions` | `user_id` | A list of `{id, label, confirm, danger}` buttons for that person in Admin → Users |
 | `admin_user_action` | `user_id, action` | Run the button `action` an admin pressed: return `{ok, message}`, or `None` for an action you don't know (answered as 400) |
+| `message_indexed` | `account, folder, uid, msgid, parsed` | Nothing. Called by `local-index` for each message it has just downloaded and parsed (`parsed` as for `message_view`), in its background thread, so other plugins can read a message without downloading it again. Used by `tracker-stats`. Keep it fast |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
@@ -165,6 +166,7 @@ Halcyon.plugin('hello', (app, settings) => {
 | `mail` | `{account, folder, new, gone, changed}`: a folder changed on the server (live updates). The app has already refreshed the list and counts |
 | `clock` | `'auto'`, `'24'` or `'12'`: the time format changed; redraw what shows times |
 | `body` | `{msg, mode, doc, el, frame}` after a body is drawn. `mode` is `html` (inside the sandboxed frame: `doc` is its document), `text` or `plain` |
+| `wrapped` | `{period, cards}` after Mail Wrapped is drawn: add your own `.wr-card` to `cards` for that period (`12m` or a year). `tracker-stats` does |
 | `sidebar` | `{el}` after the sidebar is drawn (it is redrawn from scratch each time). Folder buttons carry `data-fkey` (`<account>:<folder path>`), `data-account`, `data-folder` and `data-role`; `folder-colors` uses this |
 
 ### Extension points

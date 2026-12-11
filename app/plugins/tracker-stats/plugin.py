@@ -16,7 +16,7 @@ import threading
 import time
 from collections import Counter
 
-from fastapi import Depends, HTTPException
+from fastapi import Body, Depends, HTTPException
 
 from halcyon import db
 from halcyon.mail import accounts, parse
@@ -47,6 +47,8 @@ CREATE INDEX IF NOT EXISTS plugin_tracker_stats_date ON plugin_tracker_stats(use
 """
 
 FOLDER = "INBOX"
+SKIP_ROLES = {"sent", "drafts", "trash"}          # never checked: your own mail and the bin
+SCOPES = {"inbox": "Inbox only", "all": "All folders except Sent, Drafts and Trash"}
 MAX_SIZE = 2 * 1024 * 1024
 BATCH = 50
 PAUSE = 0.05
@@ -61,30 +63,54 @@ def detector():
     return plugins.exported("tracker-blocker").get("report")
 
 
+def scope(user_id):
+    return store(user_id).get("scope") or "inbox"
+
+
+def folders_of(user_id, acc, be=None):
+    """The folders checked for this account. With "all", the account's folder list is read
+    (when a backend is given) and remembered, so the progress bar needn't ask the server."""
+    if scope(user_id) == "inbox":
+        return [FOLDER]
+    st = store(user_id)
+    if be is not None:
+        st.set(f"folders:{acc.id}", [f["id"] for f in be.folders() if f.get("role") not in SKIP_ROLES])
+    return st.get(f"folders:{acc.id}") or [FOLDER]
+
+
 # --- scanning -------------------------------------------------------------------------
 
-def pending(user_id, acc, limit):
-    """Inbox messages of this account not checked yet, newest first."""
-    return db.q("""SELECT m.uid, m.msgid, m.date, m.from_addr, m.from_name, m.size FROM messages m
-                   LEFT JOIN plugin_tracker_stats t ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                   WHERE m.account_id=? AND m.folder=? AND t.msgid IS NULL
-                   ORDER BY m.date DESC LIMIT ?""", (user_id, acc.id, FOLDER, limit))
+def _in(folders):
+    return ",".join("?" * len(folders))
+
+
+def pending(user_id, acc, limit, folders=(FOLDER,)):
+    """Messages of this account in `folders` not checked yet, newest first."""
+    folders = list(folders) or [FOLDER]
+    return db.q(f"""SELECT m.folder, m.uid, m.msgid, m.date, m.from_addr, m.from_name, m.size FROM messages m
+                    LEFT JOIN plugin_tracker_stats t ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
+                    WHERE m.account_id=? AND m.folder IN ({_in(folders)}) AND t.msgid IS NULL
+                    ORDER BY m.date DESC LIMIT ?""", (user_id, acc.id, *folders, limit))
+
+
+def _folder(row):
+    return row["folder"] if "folder" in row.keys() else FOLDER
 
 
 def record(user_id, acc, row, found=None, skipped=False):
     found = found or {"pixels": [], "links": 0}
     db.run("""INSERT OR REPLACE INTO plugin_tracker_stats(user_id, account_id, folder, msgid, date, sender, sender_name,
                   pixels, links, companies, hosts, skipped, checked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-           (user_id, acc.id, FOLDER, row["msgid"], row["date"] or 0, (row["from_addr"] or "").lower(), row["from_name"] or "",
+           (user_id, acc.id, _folder(row), row["msgid"], row["date"] or 0, (row["from_addr"] or "").lower(), row["from_name"] or "",
             len(found["pixels"]), int(found["links"]),
             json.dumps([p["company"] for p in found["pixels"] if p.get("company")]),
             json.dumps([p["host"] for p in found["pixels"]]), 1 if skipped else 0, int(time.time())))
 
 
-def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=None):
-    """Check up to `limit` unchecked Inbox messages. Returns how many were recorded."""
+def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=None, folders=(FOLDER,)):
+    """Check up to `limit` unchecked messages in `folders`. Returns how many were recorded."""
     done = 0
-    for row in pending(user_id, acc, limit):
+    for row in pending(user_id, acc, limit, folders):
         if should_stop and should_stop():
             break
         if (row["size"] or 0) > MAX_SIZE:
@@ -92,7 +118,7 @@ def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=N
             done += 1
             continue
         try:
-            raw, _flags = be.fetch_raw(FOLDER, row["uid"])
+            raw, _flags = be.fetch_raw(row["folder"], row["uid"])
             html = parse.parse_message(raw).get("html") or ""
             record(user_id, acc, row, report(html) if html else None)
         except Exception as exc:  # noqa: BLE001 - moved or deleted meanwhile, or unparsable: skip it
@@ -107,11 +133,29 @@ def scan_batch(user_id, acc, be, report, limit=BATCH, pause=PAUSE, should_stop=N
 def progress(user_id):
     total = done = 0
     for acc in accounts.for_user(user_id):
-        total += db.one("SELECT COUNT(*) n FROM messages WHERE account_id=? AND folder=?", (acc.id, FOLDER))["n"]
-        done += db.one("""SELECT COUNT(*) n FROM messages m JOIN plugin_tracker_stats t
-                          ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
-                          WHERE m.account_id=? AND m.folder=?""", (user_id, acc.id, FOLDER))["n"]
+        if acc.protocol != "imap":
+            continue
+        fs = folders_of(user_id, acc)
+        total += db.one(f"SELECT COUNT(*) n FROM messages WHERE account_id=? AND folder IN ({_in(fs)})", (acc.id, *fs))["n"]
+        done += db.one(f"""SELECT COUNT(*) n FROM messages m JOIN plugin_tracker_stats t
+                           ON t.user_id=? AND t.account_id=m.account_id AND t.msgid=m.msgid
+                           WHERE m.account_id=? AND m.folder IN ({_in(fs)})""", (user_id, acc.id, *fs))["n"]
     return {"done": done, "total": total}
+
+
+def indexed(acc, folder, uid, msgid, parsed, report):
+    """A message the local index just read: record it too, so the scan needn't download it again."""
+    if not store(acc.user_id).get("started") or folder not in folders_of(acc.user_id, acc):
+        return False
+    if db.one("SELECT 1 FROM plugin_tracker_stats WHERE user_id=? AND account_id=? AND msgid=?", (acc.user_id, acc.id, msgid)):
+        return False
+    row = db.one("SELECT folder, uid, msgid, date, from_addr, from_name, size FROM messages WHERE account_id=? AND folder=? AND uid=?",
+                 (acc.id, folder, uid))
+    if not row:
+        return False
+    html = parsed.get("html") or ""
+    record(acc.user_id, acc, row, report(html) if html else None)
+    return True
 
 
 class Scanner:
@@ -151,12 +195,14 @@ class Scanner:
                     continue
                 be = accounts.backend(acc)
                 st = store(user_id)
-                if not st.get(f"synced:{acc.id}"):
-                    sync_and_notify(acc, FOLDER, be)        # every Inbox header in the cache first
-                    st.set(f"synced:{acc.id}", int(time.time()))
+                fs = folders_of(user_id, acc, be)
+                for f in fs:
+                    if not st.get(f"synced:{acc.id}:{f}"):
+                        sync_and_notify(acc, f, be)          # every header of the folder in the cache first
+                        st.set(f"synced:{acc.id}:{f}", int(time.time()))
                 self.running.add(user_id)
                 try:
-                    if scan_batch(user_id, acc, be, report, should_stop=lambda: not self.api.enabled):
+                    if scan_batch(user_id, acc, be, report, should_stop=lambda: not self.api.enabled, folders=fs):
                         busy = True
                 finally:
                     self.running.discard(user_id)
@@ -165,21 +211,30 @@ class Scanner:
 
 # --- the numbers ------------------------------------------------------------------------
 
-def since(period, now=None):
+def bounds(period, now=None):
+    """(start, end, label) of a period: year (this year), 12m, all, or a year such as 2025."""
     now = now or time.time()
     if period == "all":
-        return 0
+        return 0, None, PERIODS["all"]
     if period == "12m":
-        return int(now - 365 * 86400)
-    t = time.localtime(now)
-    return int(time.mktime((t.tm_year, 1, 1, 0, 0, 0, 0, 0, -1)))
+        return int(now - 365 * 86400), None, PERIODS["12m"]
+    if period == "year":
+        year = time.localtime(now).tm_year
+        return int(time.mktime((year, 1, 1, 0, 0, 0, 0, 0, -1))), None, PERIODS["year"]
+    if str(period).isdigit() and 1990 <= int(period) <= 2100:
+        year = int(period)
+        return (int(time.mktime((year, 1, 1, 0, 0, 0, 0, 0, -1))), int(time.mktime((year + 1, 1, 1, 0, 0, 0, 0, 0, -1))), str(year))
+    raise HTTPException(400, "Period is year, 12m, all or a year such as 2025")
+
+
+def since(period, now=None):
+    return bounds(period, now)[0]
 
 
 def stats(user_id, period="12m", top=10):
-    if period not in PERIODS:
-        raise HTTPException(400, "Period is year, 12m or all")
+    start, end, label = bounds(period)
     rows = db.q("""SELECT sender, sender_name, date, pixels, links, companies, hosts FROM plugin_tracker_stats
-                   WHERE user_id=? AND skipped=0 AND date>=?""", (user_id, since(period)))
+                   WHERE user_id=? AND skipped=0 AND date>=? AND date<?""", (user_id, start, end if end is not None else 2**62))
     companies, hosts, months = Counter(), Counter(), {}
     senders = {}
     tracked = pixels = links = linked = 0
@@ -202,7 +257,7 @@ def stats(user_id, period="12m", top=10):
     checked = len(rows)
     top_senders = sorted((s for s in senders.values() if s["tracked"]), key=lambda s: (-s["tracked"], s["email"]))[:top]
     return {
-        "period": period, "label": PERIODS[period], "checked": checked, "tracked": tracked,
+        "period": period, "label": label, "checked": checked, "tracked": tracked,
         "share": round(100 * tracked / checked) if checked else 0, "pixels": pixels,
         "links": links, "linked": linked,
         "companies": [{"name": k, "messages": v, "share": round(100 * v / tracked) if tracked else 0}
@@ -221,7 +276,7 @@ def register(api):
         started = bool(store(user.id).get("started"))
         p = progress(user.id) if started else {"done": 0, "total": 0}
         return {"blocker": bool(detector()), "started": started, "progress": p,
-                "scanning": started and p["done"] < p["total"]}
+                "scanning": started and p["done"] < p["total"], "scope": scope(user.id), "scopes": SCOPES}
 
     @api.hook("startup")
     def startup():
@@ -249,6 +304,35 @@ def register(api):
         scanner.wake.set()
         return state(user)
 
+    @api.hook("message_indexed")
+    def from_index(acc, folder, uid, msgid, parsed):
+        report = detector()
+        if report and acc.protocol == "imap":
+            indexed(acc, folder, uid, msgid, parsed, report)
+
     @api.router.get("/stats")
     def get_stats(period: str = "12m", user=Depends(current_user)):
         return {**stats(user.id, period), **state(user)}
+
+    @api.router.put("/scope")
+    def put_scope(body: dict = Body(...), user=Depends(current_user)):
+        if body.get("scope") not in SCOPES:
+            raise HTTPException(400, "Scope is inbox or all")
+        store(user.id).set("scope", body["scope"])
+        scanner.wake.set()
+        return state(user)
+
+    @api.router.get("/latest")
+    def latest(email: str, user=Depends(current_user)):
+        """The newest message from a sender (for Unsubscribe and Open)."""
+        row = db.one("""SELECT m.account_id account, m.folder, m.uid FROM messages m JOIN accounts a ON a.id=m.account_id
+                        WHERE a.user_id=? AND m.from_addr=? COLLATE NOCASE ORDER BY m.date DESC LIMIT 1""", (user.id, email.strip()))
+        if not row:
+            raise HTTPException(404, "No message from that sender any more")
+        return dict(row)
+
+    @api.mcp_tool("tracker_stats", "How much of the user's mail tracks them: share of messages with tracking pixels, "
+                  "the tracking companies and servers, the senders that track most, links with tracking tags.",
+                  {"type": "object", "properties": {"period": {"type": "string", "description": "year, 12m, all or a year such as 2025"}}})
+    def mcp_stats(user, args):
+        return {**stats(user.id, str(args.get("period") or "12m")), **state(user)}
