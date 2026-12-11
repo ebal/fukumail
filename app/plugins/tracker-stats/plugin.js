@@ -17,19 +17,23 @@ Halcyon.plugin('tracker-stats', (app) => {
       <span class="ts-bar-n" title="${n(x[key])} ${x[key] === 1 ? 'message' : 'messages'}">${x.share}%<span class="ts-bar-count">${n(x[key])}</span></span></li>`).join('')}</ul>`;
   }
 
-  function months(list) {
-    if (!list.length) return '';
-    const max = Math.max(1, ...list.map((m) => m.checked));
-    return `<div class="ts-months" role="img" aria-label="Messages checked and tracked per month">${list.map((m) => `
-      <div class="ts-month" title="${esc(monthName(m.month))}: ${n(m.tracked)} of ${n(m.checked)} tracked">
+  const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+
+  // A bar per month, or per day for the last 7 days.
+  function months(list, days) {
+    const items = days && days.length ? days.map((d) => ({ ...d, name: dayName(d.day) })) : list.map((m) => ({ ...m, name: monthName(m.month) }));
+    if (!items.length) return '';
+    const max = Math.max(1, ...items.map((m) => m.checked));
+    return `<div class="ts-months" role="img" aria-label="Messages checked and tracked per ${days && days.length ? 'day' : 'month'}">${items.map((m) => `
+      <div class="ts-month" title="${esc(m.name)}: ${n(m.tracked)} of ${n(m.checked)} tracked">
         <div class="ts-col"><span class="ts-all" style="height:${(100 * m.checked) / max}%"><span class="ts-tracked" style="height:${m.checked ? (100 * m.tracked) / m.checked : 0}%"></span></span></div>
-        <span class="ts-mlabel">${esc(monthName(m.month))}</span></div>`).join('')}</div>
+        <span class="ts-mlabel">${esc(m.name)}</span></div>`).join('')}</div>
       <p class="ts-legend"><span class="ts-key all"></span>Checked <span class="ts-key tracked"></span>Tracked you</p>`;
   }
 
   function draw(el, s) {
     const head = `<div class="ts-head"><div><div class="ts-kicker">${icon('shield')}Trackers</div><h1>Who tracks your mail</h1></div>
-      <div class="ts-periods" role="group" aria-label="Period">${[['year', 'This year'], ['12m', 'Last 12 months'], ['all', 'All time']].map(([v, l]) => `<button class="filter" data-period="${v}" aria-pressed="${v === period}">${l}</button>`).join('')}</div></div>`;
+      <div class="ts-periods" role="group" aria-label="Period">${[['7d', 'Last 7 days'], ['year', 'This year'], ['12m', 'Last 12 months'], ['all', 'All time']].map(([v, l]) => `<button class="filter" data-period="${v}" aria-pressed="${v === period}">${l}</button>`).join('')}</div></div>`;
     if (!s.blocker) {
       el.innerHTML = `<div class="reader-inner ts-page">${head}<p class="faint">Tracker stats use the Tracker blocker's rules. Ask your administrator to turn on the Tracker blocker plugin.</p></div>`;
       return;
@@ -52,10 +56,10 @@ Halcyon.plugin('tracker-stats', (app) => {
       <div class="ts-cards">
         <div class="ts-card"><div class="ts-card-label">Tracked you</div><div class="ts-card-big">${s.share}%</div><div class="ts-card-sub">${n(s.tracked)} of ${n(s.checked)} messages checked</div></div>
         <div class="ts-card"><div class="ts-card-label">Tracking pixels</div><div class="ts-card-big">${n(s.pixels)}</div><div class="ts-card-sub">invisible images, blocked when you read</div></div>
-        <div class="ts-card"><div class="ts-card-label">Tagged links</div><div class="ts-card-big">${n(s.links)}</div><div class="ts-card-sub">in ${n(s.linked)} messages, cleaned when you click</div></div>
+        <div class="ts-card"><div class="ts-card-label">Tagged links</div><div class="ts-card-big">${n(s.links)}</div><div class="ts-card-sub">in ${n(s.linked)} ${s.linked === 1 ? 'message' : 'messages'}, cleaned when you click</div></div>
         <div class="ts-card"><div class="ts-card-label">Companies</div><div class="ts-card-big">${n(s.companies.length)}${s.companies.length >= 10 ? '+' : ''}</div><div class="ts-card-sub">known tracking services seen</div></div>
       </div>
-      ${months(s.months)}
+      ${months(s.months, s.days)}
       <div class="ts-grid">
         <section><h2>Tracking companies</h2>${s.companies.length ? bars(s.companies, 'messages', (c) => c.name) + '<p class="hint">Share of the mail that tracked you, and how many messages.</p>' : '<p class="faint">No known tracking service yet.</p>'}</section>
         <section><h2>Tracker servers</h2>${s.hosts.length ? bars(s.hosts, 'messages', (h) => h.host) + '<p class="hint">Where the pixels load from, known or not.</p>' : '<p class="faint">None.</p>'}</section>

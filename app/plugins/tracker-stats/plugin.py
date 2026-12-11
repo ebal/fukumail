@@ -52,7 +52,7 @@ SCOPES = {"inbox": "Inbox only", "all": "All folders except Sent, Drafts and Tra
 MAX_SIZE = 2 * 1024 * 1024
 BATCH = 50
 PAUSE = 0.05
-PERIODS = {"year": "This year", "12m": "Last 12 months", "all": "All time"}
+PERIODS = {"7d": "Last 7 days", "year": "This year", "12m": "Last 12 months", "all": "All time"}
 
 
 def store(user_id):
@@ -260,8 +260,12 @@ class Scanner:
 # --- the numbers ------------------------------------------------------------------------
 
 def bounds(period, now=None):
-    """(start, end, label) of a period: year (this year), 12m, all, or a year such as 2025."""
+    """(start, end, label) of a period: 7d (today and the 6 days before), year (this year),
+    12m, all, or a year such as 2025."""
     now = now or time.time()
+    if period == "7d":
+        t = time.localtime(now - 6 * 86400)
+        return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))), None, PERIODS["7d"]
     if period == "all":
         return 0, None, PERIODS["all"]
     if period == "12m":
@@ -272,7 +276,7 @@ def bounds(period, now=None):
     if str(period).isdigit() and 1990 <= int(period) <= 2100:
         year = int(period)
         return (int(time.mktime((year, 1, 1, 0, 0, 0, 0, 0, -1))), int(time.mktime((year + 1, 1, 1, 0, 0, 0, 0, 0, -1))), str(year))
-    raise HTTPException(400, "Period is year, 12m, all or a year such as 2025")
+    raise HTTPException(400, "Period is 7d, year, 12m, all or a year such as 2025")
 
 
 def since(period, now=None):
@@ -284,13 +288,20 @@ def stats(user_id, period="12m", top=10):
     rows = db.q("""SELECT sender, sender_name, date, pixels, links, companies, hosts FROM plugin_tracker_stats
                    WHERE user_id=? AND skipped=0 AND date>=? AND date<?""",
                 (user_id, max(start, oldest()), end if end is not None else 2**62))
-    companies, hosts, months = Counter(), Counter(), {}
+    companies, hosts, months, days = Counter(), Counter(), {}, {}
+    if period == "7d":                       # a bar per day, empty days too
+        for i in range(7):
+            day = time.strftime("%Y-%m-%d", time.localtime(start + i * 86400 + 43200))
+            days[day] = {"day": day, "checked": 0, "tracked": 0}
     senders = {}
     tracked = pixels = links = linked = 0
     for r in rows:
         month = time.strftime("%Y-%m", time.localtime(r["date"] or 0))
         m = months.setdefault(month, {"month": month, "checked": 0, "tracked": 0})
         m["checked"] += 1
+        d = days.get(time.strftime("%Y-%m-%d", time.localtime(r["date"] or 0)))
+        if d:
+            d["checked"] += 1
         s = senders.setdefault(r["sender"], {"email": r["sender"], "name": r["sender_name"], "messages": 0, "tracked": 0})
         s["messages"] += 1
         if r["links"]:
@@ -300,6 +311,8 @@ def stats(user_id, period="12m", top=10):
             tracked += 1
             pixels += r["pixels"]
             m["tracked"] += 1
+            if d:
+                d["tracked"] += 1
             s["tracked"] += 1
             companies.update(set(json.loads(r["companies"])))     # per message, not per pixel
             hosts.update(set(json.loads(r["hosts"])))
@@ -315,6 +328,7 @@ def stats(user_id, period="12m", top=10):
                   for k, v in hosts.most_common(top)],
         "senders": top_senders,
         "months": [months[k] for k in sorted(months)][-24:],
+        "days": [days[k] for k in sorted(days)],
     }
 
 
@@ -405,6 +419,6 @@ def register(api):
 
     @api.mcp_tool("tracker_stats", "How much of the user's mail tracks them: share of messages with tracking pixels, "
                   "the tracking companies and servers, the senders that track most, links with tracking tags.",
-                  {"type": "object", "properties": {"period": {"type": "string", "description": "year, 12m, all or a year such as 2025"}}})
+                  {"type": "object", "properties": {"period": {"type": "string", "description": "7d, year, 12m, all or a year such as 2025"}}})
     def mcp_stats(user, args):
         return {**stats(user.id, str(args.get("period") or "12m")), **state(user)}

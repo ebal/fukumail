@@ -110,6 +110,9 @@ def test_periods():
     assert ts.bounds("2025")[:2] == (int(time.mktime((2025, 1, 1, 0, 0, 0, 0, 0, -1))), int(time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1))))
     assert ts.since("all") == 0
     assert abs(ts.since("12m") - (time.time() - 365 * 86400)) < 5
+    start = ts.since("7d")
+    t = time.localtime(start)
+    assert (t.tm_hour, t.tm_min) == (0, 0) and 6 * 86400 - 3700 < time.time() - start < 7 * 86400 + 3700
 
 
 def test_all_folders_scope_reads_more_than_the_inbox(fresh):
@@ -195,3 +198,14 @@ def test_check_again_redoes_every_message_in_place(fresh):
     assert ts.progress(1) == {"done": 2, "total": 2}
     assert ts.stats(1, "all")["tracked"] == 2
     assert db.one("SELECT COUNT(*) n FROM plugin_tracker_stats")["n"] == 2
+
+
+def test_last_7_days_has_a_bar_per_day(fresh):
+    rec("a", "news@shop.example", NOW, pixels=1, companies=["Mailchimp"], hosts=["h1"])
+    rec("b", "news@shop.example", NOW, pixels=0)
+    rec("c", "old@shop.example", NOW - 10 * 86400, pixels=1, companies=["HubSpot"], hosts=["h2"])
+    s = ts.stats(1, "7d")
+    assert (s["label"], s["checked"], s["tracked"]) == ("Last 7 days", 2, 1)
+    assert len(s["days"]) == 7 and s["days"][-1] == {"day": time.strftime("%Y-%m-%d"), "checked": 2, "tracked": 1}
+    assert sum(d["checked"] for d in s["days"]) == 2
+    assert ts.stats(1, "12m")["days"] == []                         # months for the longer periods
