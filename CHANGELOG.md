@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-12
+
 ### Added
 
 - Tracker stats plugin (first version): a **Trackers** page under Apps, below Mail Wrapped. **Scan my Inbox** checks your Inbox in the background without marking anything read, with the Tracker blocker's rules, then shows how much of it tracks you, the tracking companies and the servers the pixels load from, the senders that track you most, links with tracking tags, and a bar per month, for this year, the last 12 months or all time. New Inbox mail is checked as it arrives; messages over 2 MB are skipped.
