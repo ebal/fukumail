@@ -91,14 +91,19 @@ add a new one. Plugins create their own tables with `CREATE TABLE IF NOT EXISTS`
 
 ## User preferences
 
-Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted:
+Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted, and
+`service.check_pref` refuses a value of the wrong shape with a 400 (lists and objects as
+shown below, anything else text, a number or true/false; `null` clears a key):
 
 | Key | Shape |
 | --- | --- |
 | `theme`, `theme_light`, `theme_dark` | Theme id (`auto`: Match system); `theme_light` and `theme_dark` are the pair that Match system and the moon/sun button switch between |
 | `font_scale`, `density`, `reading_font`, `view_mode` | Reading settings |
+| `mark_read` | `"open"` (the default) or `"never"`: whether opening a message marks it read |
+| `prefetch` | How many of the newest messages in each folder you open are kept for offline reading (a number, `0` = none; the default is `offline.prefetch_messages` in `config.yaml`) |
+| `display_name` | The name on outgoing mail when no identity gives one (text) |
 | `folder_actions` | `{account_id: {archive, junk, trash, delete: "trash"\|"permanent", junk_keywords}}` |
-| `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `prev` or `list` |
+| `confirm_delete`, `after_action`, `row_actions` | Action behaviour; `after_action` is `next`, `previous` or `list`; `row_actions` is a list of action names |
 | `identities` | `[{id, name, email, reply_to, signature, default, smtp}]` (From addresses; `smtp` is the sending server id for that address, `""` = the account's default) |
 | `signatures` | `[{id, name, text}]`; the legacy single `signature` is still read |
 | `time_format` | `"auto"` (the browser's language), `"24"` or `"12"`: how every time is shown (Settings → Appearance, also in the calendar) |
