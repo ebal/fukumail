@@ -262,7 +262,8 @@ def stats(user_id, period="12m", top=10):
         "links": links, "linked": linked,
         "companies": [{"name": k, "messages": v, "share": round(100 * v / tracked) if tracked else 0}
                       for k, v in companies.most_common(top)],
-        "hosts": [{"host": k, "messages": v} for k, v in hosts.most_common(top)],
+        "hosts": [{"host": k, "messages": v, "share": round(100 * v / tracked) if tracked else 0}
+                  for k, v in hosts.most_common(top)],
         "senders": top_senders,
         "months": [months[k] for k in sorted(months)][-24:],
     }

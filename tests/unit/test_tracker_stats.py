@@ -94,6 +94,7 @@ def test_stats_add_up(fresh):
     s = ts.stats(1, "12m")
     assert (s["checked"], s["tracked"], s["share"], s["pixels"], s["links"], s["linked"]) == (4, 2, 50, 3, 4, 2)
     assert sorted((c["name"], c["messages"], c["share"]) for c in s["companies"]) == [("HubSpot", 1, 50), ("Mailchimp", 1, 50)]
+    assert sorted((h["host"], h["messages"], h["share"]) for h in s["hosts"]) == [("h1", 1, 50), ("h2", 1, 50)]
     assert sorted((h["host"], h["messages"]) for h in s["hosts"]) == [("h1", 1), ("h2", 1)]     # per message, not per pixel
     assert s["senders"] == [{"email": "news@shop.example", "name": "", "messages": 3, "tracked": 2}]
     assert sum(m["checked"] for m in s["months"]) == 4

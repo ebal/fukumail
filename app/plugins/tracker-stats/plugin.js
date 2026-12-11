@@ -14,7 +14,7 @@ Halcyon.plugin('tracker-stats', (app) => {
     const max = Math.max(1, ...list.map((x) => x[key]));
     return `<ul class="ts-bars">${list.map((x) => `<li><span class="ts-bar-name" title="${esc(label(x))}">${esc(label(x))}</span>
       <span class="ts-bar"><span style="width:${Math.max(2, (100 * x[key]) / max)}%"></span></span>
-      <span class="ts-bar-n">${n(x[key])}</span></li>`).join('')}</ul>`;
+      <span class="ts-bar-n" title="${n(x[key])} ${x[key] === 1 ? 'message' : 'messages'}">${x.share}%<span class="ts-bar-count">${n(x[key])}</span></span></li>`).join('')}</ul>`;
   }
 
   function months(list) {
@@ -55,7 +55,7 @@ Halcyon.plugin('tracker-stats', (app) => {
       </div>
       ${months(s.months)}
       <div class="ts-grid">
-        <section><h2>Tracking companies</h2>${s.companies.length ? bars(s.companies, 'messages', (c) => c.name) + '<p class="hint">Messages with a pixel from each.</p>' : '<p class="faint">No known tracking service yet.</p>'}</section>
+        <section><h2>Tracking companies</h2>${s.companies.length ? bars(s.companies, 'messages', (c) => c.name) + '<p class="hint">Share of the mail that tracked you, and how many messages.</p>' : '<p class="faint">No known tracking service yet.</p>'}</section>
         <section><h2>Tracker servers</h2>${s.hosts.length ? bars(s.hosts, 'messages', (h) => h.host) + '<p class="hint">Where the pixels load from, known or not.</p>' : '<p class="faint">None.</p>'}</section>
         <section class="ts-wide"><h2>Senders that track you most</h2>${s.senders.length ? `<ul class="ts-senders">${s.senders.map((x) => `<li>${app.util.avatar({ name: x.name, email: x.email })}
           <span class="ts-who"><b>${esc(x.name || x.email)}</b><span class="faint">${esc(x.name ? x.email : '')}</span></span>
