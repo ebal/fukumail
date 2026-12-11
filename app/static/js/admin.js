@@ -45,7 +45,7 @@ function field(f) {
   } else {
     control = `<input class="input" id="${id}" data-key="${f.key}" ${f.type === 'number' ? 'type="number" data-type="number"' : ''} ${f.type === 'password' ? 'type="password"' : ''} value="${esc(val ?? '')}" placeholder="${esc(f.placeholder || '')}">`;
   }
-  return `<div class="field"><label for="${id}">${esc(f.label)}${badge}</label>${control}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`;
+  return `<div class="field"><label for="${id}">${esc(f.label)}${badge}</label>${control}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}${f.after || ''}</div>`;
 }
 
 function readForm(form) {
@@ -84,16 +84,16 @@ async function pageOverview() {
       <div class="stat"><div class="n">${fileSize(o.db_bytes)}</div><div class="l">database</div></div>
     </div>
     <div class="card section"><h2>${icon('check')}Setup checklist</h2><p class="desc">Work down the list; each step links to where you do it.</p>
-      ${o.checklist.map((c) => `<div class="check"><span class="mark ${c.done ? 'done' : 'todo'}">${icon(c.done ? 'check' : 'minus')}</span><span style="flex:1">${esc(c.label)}</span>
-        ${c.done ? '' : c.choices ? `<span class="check-choices">${c.choices.map(([v, l]) => `<button class="btn btn-sm${v === 'required' ? ' btn-primary' : ''}" data-two-step="${esc(v)}">${esc(l)}</button>`).join('')}</span>`
-    : `<button class="btn btn-sm" data-go="${{ server: 'mail', smtp: 'mail', tls: 'mail', https: 'general', user: 'overview' }[c.id]}">${c.id === 'user' ? 'Open the app' : 'Set up'}</button>`}</div>`).join('')}
+      ${o.checklist.map((c) => `<div class="check"><span class="mark ${c.done ? 'done' : 'todo'}">${icon(c.done ? 'check' : 'minus')}</span><span style="flex:1">${esc(c.label)}${!c.done && c.hint ? `<span class="check-hint">${esc(c.hint)}</span>` : ''}</span>
+        ${c.done || c.hint ? '' : c.choices ? `<span class="check-choices">${c.choices.map(([v, l]) => `<button class="btn btn-sm${v === 'required' ? ' btn-primary' : ''}" data-two-step="${esc(v)}">${esc(l)}</button>`).join('')}</span>`
+    : `<button class="btn btn-sm" data-go="${{ server: 'mail', smtp: 'mail', tls: 'mail', user: 'overview' }[c.id]}">${c.id === 'user' ? 'Open the app' : 'Set up'}</button>`}</div>`).join('')}
     </div>
     <div class="card section"><h2>${icon('book')}Quick guide</h2>
       <ol class="muted" style="padding-left:1.2rem;line-height:1.9;margin:0">
         <li>Under <b>Mail servers</b>, enter your IMAP (or POP3) and SMTP servers and press <b>Test</b>.</li>
         <li>Open <a href="/">the app</a> and sign in with your normal email address and password.</li>
         <li>Pick the <b>Plugins</b> you want (image blocking, shortcuts, sender trust…).</li>
-        <li>Put FukuMail behind HTTPS (Caddy, Traefik…) and set the <b>Public URL</b> under General, which turns on offline mode.</li>
+        <li>Put FukuMail behind HTTPS (Caddy, Traefik…): offline mode and installing it as an app then work. FukuMail itself can keep speaking plain HTTP to the proxy.</li>
         <li>Optional: create an API token in the app (Settings → API &amp; agents) to connect an AI agent over MCP.</li>
       </ol></div>`;
 }
@@ -137,6 +137,12 @@ function pageMail() {
       ] })}`;
 }
 
+// When the Public URL is empty and this page is on https://, offer the address it was opened at.
+function suggestUrl() {
+  if (get(cfg.effective, 'app.base_url') || location.protocol !== 'https:') return '';
+  return `<div class="use-url"><button type="button" class="btn btn-sm" data-use-url="${esc(location.origin)}">${icon('check')}Use ${esc(location.origin)}</button></div>`;
+}
+
 function pageGeneral() {
   const themes = (cfg.themes || []).map((t) => [t.id, t.name]);
   const lights = (cfg.themes || []).filter((t) => t.mode !== 'dark').map((t) => [t.id, t.name]);
@@ -145,7 +151,7 @@ function pageGeneral() {
     ${section({ id: 'app', title: 'Appearance & behaviour', iconName: 'drop', resetSection: 'app',
       fields: [
         { key: 'app.name', label: 'Name', hint: 'Shown in the sidebar, tab title and sign-in page.' },
-        { key: 'app.base_url', label: 'Public URL', placeholder: 'https://mail.example.com', hint: 'The address people use. With https:// offline mode and app install work.' },
+        { key: 'app.base_url', label: 'Public URL', placeholder: 'https://mail.example.com', hint: 'Optional. The address shown to people for connecting API and MCP clients; empty means the address they opened FukuMail at.', after: suggestUrl() },
         { key: 'app.default_theme', label: 'Default theme', type: 'select', options: [['auto', 'Match system (light / dark)'], ...themes] },
         [{ key: 'app.default_theme_light', label: 'Match system: light', type: 'select', options: lights },
           { key: 'app.default_theme_dark', label: 'Match system: dark', type: 'select', options: darks }],
@@ -327,8 +333,14 @@ function shell() {
     </nav><main class="admin-main"></main></div>`;
 
   root.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy]');
+    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy], [data-use-url]');
     if (!t) return;
+    if (t.dataset.useUrl) {          // fill the Public URL with this page's address and save
+      const form = t.closest('form');
+      $('[data-key="app.base_url"]', form).value = t.dataset.useUrl;
+      form.requestSubmit();
+      return;
+    }
     if (t.dataset.cfgFold) {
       e.preventDefault();
       for (const d of $$('[data-cfg-sec]')) d.open = t.dataset.cfgFold === 'open';

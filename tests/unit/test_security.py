@@ -137,3 +137,25 @@ def test_guessing_many_addresses_from_one_place_is_still_stopped(limiters):
     with pytest.raises(HTTPException):
         security.login_check("192.0.2.9", "someone-new@example.com")
     security.login_check("198.51.100.1", "someone-new@example.com")  # other visitors are fine
+
+
+def _request(scheme):
+    from starlette.requests import Request
+    return Request({"type": "http", "method": "GET", "path": "/api/admin/overview", "headers": [], "scheme": scheme,
+                    "server": ("fukumail.example.com", 443 if scheme == "https" else 80)})
+
+
+@pytest.mark.parametrize(("scheme", "base_url", "done"), [
+    ("https", "", True),                        # behind a proxy that says https: no setting needed
+    ("http", "https://mail.example.com", True),  # opened on the LAN, the public address is https
+    ("http", "", False),
+    ("http", "http://mail.example.com", False),
+])
+def test_https_checklist_item(monkeypatch, scheme, base_url, done):
+    from halcyon import admin
+    monkeypatch.setattr(admin.config, "get", lambda key, default=None: base_url if key == "app.base_url" else default)
+    item = admin._https_item(_request(scheme))
+    assert item["done"] is done
+    assert ("hint" in item) is (not done)
+    if not done:
+        assert "FORWARDED_ALLOW_IPS" in item["hint"]

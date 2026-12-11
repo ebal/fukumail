@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Admin → General: when the Public URL is empty and you opened the admin area over HTTPS, a button fills it with that address and saves.
+
+### Fixed
+
+- Admin checklist: "Served over HTTPS" is ticked when FukuMail runs behind an HTTPS reverse proxy (Caddy, Traefik), without setting the Public URL. When it isn't, it says why. The Quick guide and the Public URL hint no longer claim the Public URL turns on offline mode: the browser being on HTTPS does.
+
 ## [0.27.0] - 2026-12-11
 
 ### Changed

@@ -107,7 +107,7 @@ To run a second copy on the same machine, for example to try a new version, firs
 2. **Mail servers**: check the IMAP/POP3 and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
 4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.
-5. For offline mode and phone install, serve FukuMail over HTTPS and set **General → Public URL**.
+5. For offline mode and phone install, serve FukuMail over HTTPS through a reverse proxy (below). FukuMail itself keeps speaking plain HTTP to the proxy; the admin checklist ticks HTTPS when the proxy tells it the page came over HTTPS.
 
 ### HTTPS with Caddy
 

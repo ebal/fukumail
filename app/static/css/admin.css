@@ -27,6 +27,9 @@ body { min-height: 100dvh; }
 .check .mark { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .check .mark.done { background: var(--success-soft); color: var(--success); }
 .check .mark.todo { background: var(--surface-2); color: var(--text-3); }
+.check:has(.check-hint) { align-items: flex-start; }
+.check-hint { display: block; margin-top: .2rem; font-size: .84rem; color: var(--text-3); }
+.use-url { margin-top: .45rem; }
 .check:has(.check-choices) { flex-wrap: wrap; }
 .check-choices { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .user-acts { display: inline-flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }

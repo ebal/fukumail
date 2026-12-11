@@ -6,8 +6,9 @@
 
 app:
   name: FukuMail
-  # The address people use, e.g. https://mail.example.com. With https:// the
-  # browser can keep mail for offline reading and install FukuMail as an app.
+  # Optional: the address people use, e.g. https://mail.example.com, shown to them for
+  # connecting API and MCP clients. Empty: the address they opened FukuMail at.
+  # Offline mode and app install need the browser on https:// (a reverse proxy), not this.
   base_url: ""
   # auto (follow the device's light/dark setting), light, dark, sakura,
   # or the id of one of your themes in data/themes/ (user-<file name>)

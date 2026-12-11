@@ -56,7 +56,7 @@ def admin_logout(request: Request, response: Response):
 
 
 @router.get("/overview", dependencies=[Depends(current_admin)])
-def overview():
+def overview(request: Request):
     db_size = os.path.getsize(db.DB_PATH) if os.path.exists(db.DB_PATH) else 0
     configured = bool(config.get("mail.imap.host") or config.get("mail.pop3.host"))
     return {
@@ -74,12 +74,25 @@ def overview():
             {"id": "server", "label": "Mail server configured", "done": configured},
             {"id": "smtp", "label": "Outgoing (SMTP) server configured", "done": bool(config.get("mail.smtp.host"))},
             {"id": "tls", "label": "Certificate verification on", "done": bool(config.get("mail.tls_verify"))},
-            {"id": "https", "label": "Served over HTTPS (needed for offline mode)",
-             "done": str(config.get("app.base_url") or "").startswith("https://")},
+            _https_item(request),
             {"id": "user", "label": "Someone has signed in", "done": db.one("SELECT 1 FROM users LIMIT 1") is not None},
             *_two_step_item(),
         ],
     }
+
+
+def _https_item(request):
+    """Offline mode and app install need the browser on https://. Behind a reverse proxy
+    FukuMail itself speaks plain HTTP: the proxy's X-Forwarded-Proto (trusted for the
+    addresses in FORWARDED_ALLOW_IPS) tells it this page came over HTTPS, the same check
+    that marks cookies Secure. A Public URL with https:// counts too, for an admin who
+    opens this page on the LAN."""
+    done = request.url.scheme == "https" or str(config.get("app.base_url") or "").startswith("https://")
+    item = {"id": "https", "label": "Served over HTTPS (offline mode and app install need it)", "done": done}
+    if not done:
+        item["hint"] = ("Open FukuMail at an https:// address, through a reverse proxy such as Caddy or Traefik. "
+                        "If you already do, add the proxy's address to FORWARDED_ALLOW_IPS in .env and restart.")
+    return item
 
 
 def _two_step_item():
