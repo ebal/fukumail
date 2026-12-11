@@ -277,25 +277,6 @@ server works, such as Ollama.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-## Roadmap
-
-Planned as plugins, in rough order:
-
-- **Smart triage**: suggest tags for new mail, and apply them when you allow it. Three
-  layers, cheapest first:
-  1. Your rules ("from the bank → Finance").
-  2. Learned from you: a small embedding model finds mail you already tagged that looks
-     like the new one.
-  3. A small language model, only for mail nothing else is sure about.
-
-  The models run in an optional sidecar container on an internal network, so mail never
-  leaves the machine; any OpenAI-compatible server (Ollama, LM Studio) works too. It
-  starts as one-tap suggestions, and agents get them through MCP. First step: measure
-  speed and accuracy on a CPU without a GPU.
-- Google Calendar and Contacts (OAuth sign-in)
-- Meilisearch backend for very large mailboxes
-- Multiple accounts per person, rich-text compose
-
 ## Contributing
 
 The code is small and dependency-light:
