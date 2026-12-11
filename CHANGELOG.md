@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Select all: "Select all N in this search" no longer asks the server for the same page again and again when some of the messages are waiting to be deleted (Undo).
+
 ## [0.26.0] - 2026-12-10
 
 ### Added

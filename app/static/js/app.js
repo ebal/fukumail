@@ -625,10 +625,15 @@ async function selectEverything() {
   S.selectingAll = true;
   renderBulk();
   try {
+    // The server's offset moves by what it returned, not by what was kept: messages
+    // waiting to be deleted (Undo) are left out of the list but still counted there, so
+    // the list's length would stall and ask for the same page again and again.
+    let offset = S.list.raw.length;
     while (S.list.raw.length < want) {
-      const res = await api(listUrl(S.list.raw.length, 200).url);
+      const res = await api(listUrl(offset, 200).url);
       if (token !== S.list.token) return;
       if (!res.items?.length) break;
+      offset += res.items.length;
       const have = new Set(S.list.raw.map(keyOf));
       const gone = pendingKeys();
       S.list.raw = S.list.raw.concat(res.items.filter((i) => !have.has(keyOf(i)) && !gone.has(keyOf(i))));
