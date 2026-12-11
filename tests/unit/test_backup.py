@@ -63,3 +63,19 @@ def test_due_once_a_day_after_the_hour():
     assert not bk.due(at(3, d=3), 3, now=at(2))      # yesterday's 03:30 counts until today's 03:00
     assert bk.due(at(3, d=3), 3, now=at(4))          # past 03:00 today: due
     assert not bk.due(at(3), 3, now=at(4))           # done today
+
+
+def test_backup_trim_drops_rebuildable_data(tmp_path):
+    src = tmp_path / "halcyon.db"
+    writer = _db(src)
+    writer.execute("CREATE TABLE big (v TEXT)")
+    writer.executemany("INSERT INTO big VALUES (?)", [("x" * 4000,) for _ in range(500)])
+    writer.commit()
+    plain = bk.make_backup(str(src), str(tmp_path / "a"), compress=False)
+    made = bk.make_backup(str(src), str(tmp_path / "b"), compress=False, trim=lambda c: c.execute("DELETE FROM big"))
+    assert made["size"] < plain["size"] / 4                     # compacted after the trim
+    copy = sqlite3.connect(tmp_path / "b" / made["name"])
+    assert copy.execute("SELECT COUNT(*) FROM big").fetchone()[0] == 0
+    assert copy.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500
+    assert writer.execute("SELECT COUNT(*) FROM big").fetchone()[0] == 500     # the live database untouched
+    writer.close()

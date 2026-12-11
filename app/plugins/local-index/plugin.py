@@ -3,7 +3,12 @@
 A background thread walks every account's folders:
   1. completes the header cache (so lists, conversations and stats see everything),
   2. fetches messages not indexed yet (newest first, BODY.PEEK so nothing is marked read),
-     and stores their text + attachment names in an FTS5 table.
+     and adds their text + attachment names to an FTS5 word index.
+
+The index keeps only the words, not a copy of the text ("contentless", SQLite 3.43+):
+search needs nothing more, and the text was most of the database. Older installs kept
+the text in plugin_bodies.body; convert() moves those rows over once, in the background.
+Backups leave the index out (backup_copy hook): it can be rebuilt from the mail server.
 
 Search uses it through the `fulltext_provider` hook: the core query engine ORs these
 matches into every free-word / body: term, both for "All folders" and folder searches.
@@ -29,27 +34,68 @@ CREATE TABLE IF NOT EXISTS plugin_bodies (
     folder TEXT NOT NULL,
     uid INTEGER NOT NULL,
     msgid TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL DEFAULT '',
     indexed_at INTEGER NOT NULL DEFAULT 0,
     UNIQUE (account_id, folder, uid)
 );
-CREATE VIRTUAL TABLE IF NOT EXISTS plugin_bodies_fts USING fts5(
-    body, content='plugin_bodies', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+CREATE VIRTUAL TABLE IF NOT EXISTS plugin_bodies_words USING fts5(
+    body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2'
 );
-CREATE TRIGGER IF NOT EXISTS plugin_bodies_ai AFTER INSERT ON plugin_bodies BEGIN
-    INSERT INTO plugin_bodies_fts(rowid, body) VALUES (new.id, new.body);
-END;
-CREATE TRIGGER IF NOT EXISTS plugin_bodies_ad AFTER DELETE ON plugin_bodies BEGIN
-    INSERT INTO plugin_bodies_fts(plugin_bodies_fts, rowid, body) VALUES ('delete', old.id, old.body);
+CREATE TRIGGER IF NOT EXISTS plugin_bodies_wd AFTER DELETE ON plugin_bodies BEGIN
+    DELETE FROM plugin_bodies_words WHERE rowid = old.id;
 END;
 """
 
+# The layout before 0.30: the text in plugin_bodies.body, an external-content index over it.
+OLD = ("DROP TRIGGER IF EXISTS plugin_bodies_ai", "DROP TRIGGER IF EXISTS plugin_bodies_ad",
+       "DROP TABLE IF EXISTS plugin_bodies_fts")
+
 MATCH_SQL = """SELECT m2.rowid FROM plugin_bodies b
     JOIN messages m2 ON m2.account_id=b.account_id AND m2.folder=b.folder AND m2.uid=b.uid
-    WHERE b.id IN (SELECT rowid FROM plugin_bodies_fts WHERE plugin_bodies_fts MATCH ?)"""
+    WHERE b.id IN (SELECT rowid FROM plugin_bodies_words WHERE plugin_bodies_words MATCH ?)"""
 
 PAGE = 200
 CLEANUP_CHUNK = 100     # bodies removed per write in cleanup()
+CONVERT_CHUNK = 500     # old rows moved per write in convert()
+
+
+def tx(work, label):
+    """Run work(connection) in one write transaction (retried like any write)."""
+    def go():
+        c = db.conn()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            out = work(c)
+            c.execute("COMMIT")
+            return out
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    return db._write(go, label)
+
+
+def has_text_column():
+    return any(r["name"] == "body" for r in db.q("PRAGMA table_info(plugin_bodies)"))
+
+
+def add(acc_id, folder, uid, msgid, body):
+    """Index one message: its row and its words, together."""
+    def work(c):
+        c.execute("DELETE FROM plugin_bodies WHERE account_id=? AND folder=? AND uid=?", (acc_id, folder, uid))
+        rid = c.execute("INSERT INTO plugin_bodies(account_id, folder, uid, msgid, indexed_at) VALUES(?,?,?,?,?)",
+                        (acc_id, folder, uid, msgid, int(time.time()))).lastrowid
+        c.execute("INSERT INTO plugin_bodies_words(rowid, body) VALUES(?,?)", (rid, body))
+    tx(work, "INSERT INTO plugin_bodies")
+
+
+def leave_out_of_backup(c):
+    """A backup copy: drop the index, which can be rebuilt from the mail server."""
+    names = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='plugin_bodies'")]
+    for name in names:
+        c.execute(f'DROP TRIGGER "{name}"')
+    c.execute("DROP TABLE IF EXISTS plugin_bodies_words")
+    c.execute("DROP TABLE IF EXISTS plugin_bodies_fts")
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='plugin_bodies'").fetchone():
+        c.execute("DELETE FROM plugin_bodies")
 
 
 class Indexer:
@@ -67,6 +113,7 @@ class Indexer:
         while True:
             if self.api.enabled:
                 try:
+                    self.convert()
                     self.run_once()
                 except Exception as exc:  # keep the thread alive whatever happens
                     log.exception("Indexing round failed")
@@ -137,9 +184,7 @@ class Indexer:
             parsed = parse.parse_message(raw)
             names = " ".join(a["filename"] for a in parsed["attachments"] if a.get("filename"))
             body = ((parsed["text"] or "")[:max_chars] + "\n" + names).strip()
-            db.run("DELETE FROM plugin_bodies WHERE account_id=? AND folder=? AND uid=?", (acc.id, folder, r["uid"]))
-            db.run("INSERT INTO plugin_bodies(account_id, folder, uid, msgid, body, indexed_at) VALUES(?,?,?,?,?,?)",
-                   (acc.id, folder, r["uid"], r["msgid"], body, int(time.time())))
+            add(acc.id, folder, r["uid"], r["msgid"], body)
             if not r["snippet"]:
                 files = [a for a in parsed["attachments"] if not a["inline"]]
                 cache.set_snippet(acc.id, folder, r["uid"], parse.snippet(parsed["text"]), bool(files))
@@ -147,6 +192,41 @@ class Indexer:
             self.state["indexed_last_run"] += 1
             time.sleep(0.02)
         return done
+
+    def convert(self, chunk=CONVERT_CHUNK, pause=0.05):
+        """Move an index made before 0.30 (text kept in plugin_bodies.body) to the word-only
+        index, without fetching anything again. Small batches, so the write lock is only held
+        for a moment at a time; a batch is one transaction, so a restart just carries on."""
+        if not has_text_column():
+            return 0
+        start, moved = time.monotonic(), 0
+        for sql in OLD:                          # the old index would go wrong once the text is gone
+            db.run(sql)
+        while True:
+            if not self.api.enabled:
+                return moved                     # turned off: carry on next time
+            rows = db.q("SELECT id, body FROM plugin_bodies WHERE body != '' LIMIT ?", (chunk,))
+            if not rows:
+                break
+
+            def work(c, rows=rows):
+                c.executemany("INSERT INTO plugin_bodies_words(rowid, body) VALUES(?,?)", [(r["id"], r["body"]) for r in rows])
+                c.executemany("UPDATE plugin_bodies SET body='' WHERE id=?", [(r["id"],) for r in rows])
+            tx(work, "UPDATE plugin_bodies (convert)")
+            moved += len(rows)
+            self.state["converted"] = moved
+            time.sleep(pause)
+        db.run("ALTER TABLE plugin_bodies DROP COLUMN body")
+        log.info("Search index: moved %d messages to the word-only index in %.0fs", moved, time.monotonic() - start)
+        # Once: give the freed space back to the disk (the text was most of the file).
+        # It took seconds on a 400 MB database; until then, the file keeps its size.
+        start = time.monotonic()
+        try:
+            db._write(lambda: db.conn().execute("VACUUM"), "VACUUM")
+            log.info("Database compacted in %.0fs", time.monotonic() - start)
+        except Exception as exc:  # noqa: BLE001 - busy: the space is reused anyway
+            log.warning("Could not compact the database: %s", exc)
+        return moved
 
     def cleanup(self, chunk=CLEANUP_CHUNK, pause=0.05):
         """Forget bodies of messages that left the header cache (moved, deleted).
@@ -176,6 +256,10 @@ def register(api):
     @api.hook("startup")
     def start():
         threading.Thread(target=indexer.loop, name="local-index", daemon=True).start()
+
+    @api.hook("backup_copy")
+    def backup_copy(c):
+        leave_out_of_backup(c)
 
     @api.hook("fulltext_provider")
     def provider(ctx):

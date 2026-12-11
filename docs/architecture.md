@@ -69,7 +69,8 @@ need a shared bus such as Redis.
 
 ## Data (SQLite, `data/halcyon.db`)
 
-The `backup` plugin copies it every night into `data/backups/halcyon-YYYYMMDD-HHMMSS.db.gz`.
+The `backup` plugin copies it every night into `data/backups/halcyon-YYYYMMDD-HHMMSS.db.gz`,
+without what can be rebuilt from the mail server (the `backup_copy` hook: the local search index).
 
 | Table | Holds |
 | --- | --- |
@@ -81,7 +82,7 @@ The `backup` plugin copies it every night into `data/backups/halcyon-YYYYMMDD-HH
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
 | `local_messages` | POP3 mail |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
-| `plugin_*` | Plugins' own tables: `plugin_bodies` (local-index), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
+| `plugin_*` | Plugins' own tables: `plugin_bodies` and the word index `plugin_bodies_words` (local-index; words only, no copy of the text, and left out of backups), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
 | `kv` | Admin overrides on top of `config.yaml` |
 
 **Schema changes** go in `db.MIGRATIONS` (a list of SQL scripts). Each one runs once,

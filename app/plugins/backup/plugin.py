@@ -1,8 +1,13 @@
 """Backup: a nightly copy of FukuMail's database in data/backups.
 
 The copy is made with `VACUUM INTO`, which reads one consistent snapshot of the database.
-In WAL mode a reader never blocks writers, so mail sync keeps running while it works. The
-copy is then checked (`PRAGMA quick_check`), optionally gzipped, and old copies are removed.
+In WAL mode a reader never blocks writers, so mail sync keeps running while it works.
+Plugins then get the copy (`backup_copy` hook) to drop what can be rebuilt, such as the
+local search index; the copy is compacted again, checked (`PRAGMA quick_check`),
+optionally gzipped, and old copies are removed.
+
+After a restore, the search index fills itself again from the mail server in the
+background; until then, searches ask the mail server about the mail it hasn't read yet.
 
 Restore: stop FukuMail, replace data/halcyon.db with the copy (gunzip it first) and delete
 data/halcyon.db-wal and data/halcyon.db-shm. Stored mail passwords are encrypted with
@@ -19,6 +24,7 @@ import time
 from fastapi import Depends, HTTPException
 
 from halcyon import db
+from halcyon.plugins import plugins
 from halcyon.security import current_admin
 
 NAME_RE = re.compile(r"^halcyon-(\d{8}-\d{6})\.db(\.gz)?$")
@@ -43,8 +49,9 @@ def list_backups(folder=None):
     return sorted(out, key=lambda b: b["stamp"], reverse=True)
 
 
-def make_backup(source=None, folder=None, compress=True, now=None):
-    """Copy the database into `folder`; returns the new backup's entry."""
+def make_backup(source=None, folder=None, compress=True, now=None, trim=None):
+    """Copy the database into `folder`; returns the new backup's entry. `trim(connection)`
+    may drop rebuildable data from the copy before it is compacted and saved."""
     source = source or db.DB_PATH
     folder = folder or backup_dir()
     os.makedirs(folder, exist_ok=True)
@@ -59,6 +66,15 @@ def make_backup(source=None, folder=None, compress=True, now=None):
         c.execute("VACUUM INTO ?", (part,))
     finally:
         c.close()
+    if trim:
+        c = sqlite3.connect(part, isolation_level=None)
+        try:
+            c.execute("BEGIN")
+            trim(c)
+            c.execute("COMMIT")
+            c.execute("VACUUM")
+        finally:
+            c.close()
     check = sqlite3.connect(part)
     try:
         ok = check.execute("PRAGMA quick_check").fetchone()[0]
@@ -107,7 +123,8 @@ def register(api):
         state["running"] = True
         try:
             start = time.time()
-            made = make_backup(compress=bool(api.settings.get("compress", True)))
+            made = make_backup(compress=bool(api.settings.get("compress", True)),
+                               trim=lambda c: plugins.call("backup_copy", c))
             removed = prune(int(api.settings.get("keep") or 7))
             api.log.info("Backup %s made in %.0fs (%.1f MB)%s", made["name"], time.time() - start, made["size"] / 1048576,
                          f", removed {len(removed)} old" if removed else "")

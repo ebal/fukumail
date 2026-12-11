@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tracker stats plugin (first version): a **Trackers** page under Apps, below Mail Wrapped. **Scan my Inbox** checks your Inbox in the background without marking anything read, with the Tracker blocker's rules, then shows how much of it tracks you, the tracking companies and the servers the pixels load from, the senders that track you most, links with tracking tags, and a bar per month, for this year, the last 12 months or all time. New Inbox mail is checked as it arrives; messages over 2 MB are skipped.
 - `app.addView({after: 'id'})` places a page right below another one under Apps. The Tracker blocker exports `report(html)`.
+- A `backup_copy` plugin hook: plugins drop data they can rebuild from a backup copy before it is saved.
+
+### Changed
+
+- The local search index keeps only the words, not a second copy of every message's text, so the database is about a third of its size (on a mailbox of 100,000 messages, 422 MB became 162 MB). An existing index is converted in place in the background on the first start, without fetching mail again, and the database is compacted once when that's done.
+- Backups leave the search index out, so each copy is much smaller (147 MB became 21 MB on that mailbox). After a restore, the index rebuilds itself from the mail server in the background.
 
 ## [0.29.0] - 2026-12-11
 

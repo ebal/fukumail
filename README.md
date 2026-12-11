@@ -216,7 +216,7 @@ Everything FukuMail keeps is in `./data`:
 
 Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`. For POP3 users, `halcyon.db` holds their mail, so back it up like a mailbox.
 
-The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop FukuMail, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
+The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. The search index is left out, which keeps a copy small: after a restore, FukuMail reads your mail again in the background to rebuild it, and searches ask the mail server meanwhile. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop FukuMail, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
 
 ### Themes and plugins
 
