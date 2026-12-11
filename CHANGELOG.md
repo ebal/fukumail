@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-11
+
 ### Added
 
 - Admin → General: when the Public URL is empty and you opened the admin area over HTTPS, a button fills it with that address and saves.
