@@ -189,7 +189,7 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
   --header "Authorization: Bearer hal_…"
 ```
 
-Agents get `list_folders`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
+Agents get `list_folders`, `mailbox_quota`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
 
 ### REST API
 

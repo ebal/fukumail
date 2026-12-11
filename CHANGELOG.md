@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tracker stats: companies and servers show their share of the mail that tracked you ("Mailchimp 38%").
 - Tracker stats: admins can keep its records for a set number of months (Admin → Plugins → Tracker stats); older mail is then not checked at all.
+- Settings → Accounts shows how full the mailbox is ("1.2 GB of 5 GB"), when the mail server supports IMAP QUOTA, with a hint to free space past 85%. Also `GET /api/accounts/{id}/quota` and the MCP tool `mailbox_quota`.
 - Screener: **Everyone at example.org** lets in a whole domain, with Undo; a decision about one of its addresses still wins. Big free-mail domains such as gmail.com can't be let in this way. Through the API and MCP, the address can be `@example.org`.
 - Address suggestions also offer the people you wrote to, and rank them higher than people who only wrote to you. Your own addresses are never suggested.
 - Tracker stats: a **Last 7 days** period, with a bar per day. Agents can ask for `7d` too.

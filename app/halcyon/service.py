@@ -1,6 +1,7 @@
 """Mail operations shared by the web UI's REST API and the MCP server."""
 import hmac
 import json
+import logging
 import threading
 import time
 from collections import OrderedDict
@@ -10,9 +11,12 @@ from fastapi import HTTPException
 
 from . import db, net
 from .config import config
+from .errors import BadInput
 from .mail import accounts, cache, imap, parse, query, smtp, sync
 from .mail.imap import MailError
 from .plugins import plugins
+
+log = logging.getLogger("halcyon.service")
 
 UNIFIED = "__unified__"
 UNIFIED_PREFIX = "__unified:"     # __unified:sent, __unified:archive, ...
@@ -878,6 +882,30 @@ def _checked(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except MailError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+_quota_cache = {}
+QUOTA_TTL = 600             # seconds: the server is asked at most every 10 minutes per account
+
+
+def quota(user, account_id):
+    """How full the mailbox is: {known, used, limit, percent}. known is False when the
+    server doesn't say (no QUOTA extension, no limit, or it can't be reached)."""
+    acc = accounts.get(user.id, int(account_id))
+    hit = _quota_cache.get(acc.id)
+    if hit and time.time() - hit[0] < QUOTA_TTL:
+        return hit[1]
+    try:
+        found = accounts.backend(acc).quota()
+    except (MailError, BadInput) as exc:
+        log.info("Quota of account %s unknown: %s", acc.id, exc)
+        found = None
+    out = {"account": acc.id, "known": False}
+    if found:
+        used, limit = found
+        out = {"account": acc.id, "known": True, "used": used, "limit": limit, "percent": min(100, round(100 * used / limit))}
+    _quota_cache[acc.id] = (time.time(), out)
+    return out
 
 
 def sending(user, account_id):

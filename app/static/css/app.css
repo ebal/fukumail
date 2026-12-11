@@ -607,6 +607,13 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .check-line { display: flex; align-items: center; gap: .5rem; font-size: .88rem; cursor: pointer; }
 .check-line input { accent-color: var(--accent); width: 1rem; height: 1rem; }
 .smtp-error { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-s); padding: .5rem .7rem; font-size: .85rem; }
+.quota { margin-top: .7rem; }
+.quota-text { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; font-size: .88rem; margin-bottom: .3rem; }
+.quota-bar { height: .45rem; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.quota-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.quota.high .quota-bar span { background: var(--warn); }
+.quota.full .quota-bar span { background: var(--danger); }
+.quota .hint { margin: .35rem 0 0; }
 .acc-block + .acc-block { margin-top: 1.6rem; padding-top: .6rem; border-top: 1px solid var(--border); }
 @media (max-width: 600px) { .smtp-form .grid-3 { grid-template-columns: 1fr 1fr; } .smtp-form .grid-3 > :first-child { grid-column: 1 / -1; } }
 

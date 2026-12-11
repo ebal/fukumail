@@ -51,6 +51,7 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 | POST | `/api/messages/tags` | `{account, folder, uids, add: ["Work"], remove: []}`. A name in `add` is created on first use; a name in `remove` that doesn't exist is ignored |
 | GET/POST/PUT/DELETE | `/api/tags` | Manage tags: `{name, color}`. Names are unique per person, colours 0-7; a clash or an empty name is a `400` |
 | POST | `/api/send` | multipart: `message` (JSON) and `attachments` (files). `message.smtp` picks a sending server (0 = the account's own); otherwise the From address's, else the default. `message.html` (optional) adds a formatted part: it's cleaned to simple formatting (no styles, images or scripts; links only http, https, mailto), and `message.text` is made from it when empty |
+| GET | `/api/accounts/{id}/quota` | How full the mailbox is: `{known, used, limit, percent}` in bytes, when the mail server says (IMAP QUOTA). Asked at most every 10 minutes |
 | GET | `/api/accounts/{id}/sending` | The mail server and the sending servers, with which is the default. Never returns a password |
 | PUT | `/api/accounts/{id}/password` | `{password}`: store a new mail password, after the mail server accepts it |
 | PUT | `/api/accounts/{id}/smtp/0` | `{username, same_password, password}`: the account's own SMTP server, with the mail password or its own (checked by signing in) |
@@ -141,6 +142,7 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
 | Tool | Does |
 | --- | --- |
 | `list_folders` | Accounts, folders, unread counts |
+| `mailbox_quota` | How full each account's mailbox is, when the server says |
 | `list_messages` | A folder's newest messages (optionally unread only, or filtered) |
 | `search_messages` | Search with the syntax above, in one folder or everywhere |
 | `read_message` | One message as text, with headers, tags and attachment names |

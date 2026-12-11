@@ -192,6 +192,12 @@ class DefaultSmtpBody(BaseModel):
     id: int = 0
 
 
+@router.get("/accounts/{account_id}/quota")
+def get_quota(account_id: int, user: User = Depends(current_user)):
+    """How full the mailbox is, when the mail server says (IMAP QUOTA). Asked at most every 10 minutes."""
+    return service.quota(user, account_id)
+
+
 @router.get("/accounts/{account_id}/sending")
 def get_sending(account_id: int, user: User = Depends(current_user)):
     """The account's mail server and sending servers. Never returns a password."""

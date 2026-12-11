@@ -331,6 +331,22 @@ class Pool:
 pool = Pool()
 
 
+QUOTA_STORAGE = re.compile(rb"\bSTORAGE\s+(\d+)\s+(\d+)", re.I)
+
+
+def parse_quota(data):
+    """The first STORAGE resource in a GETQUOTAROOT answer, in bytes (the server counts in
+    units of 1024 octets): (used, limit), or None."""
+    for part in data or []:
+        for line in part if isinstance(part, list) else [part]:
+            if isinstance(line, tuple):
+                line = b" ".join(x for x in line if isinstance(x, bytes))
+            m = QUOTA_STORAGE.search(line or b"") if isinstance(line, bytes) else None
+            if m and int(m.group(2)) > 0:
+                return int(m.group(1)) * 1024, int(m.group(2)) * 1024
+    return None
+
+
 class ImapBackend:
     protocol = "imap"
 
@@ -407,6 +423,19 @@ class ImapBackend:
                    "ON CONFLICT(account_id, folder) DO UPDATE SET uidvalidity=excluded.uidvalidity, "
                    "uidnext=NULL, modseq=NULL, exists_count=NULL, complete=0",
                    (self.account.id, folder, uidvalidity))
+
+    # -- quota --
+    def quota(self):
+        """(used, limit) in bytes of the storage quota the Inbox counts against, or None when
+        the server has no QUOTA extension or no storage limit (RFC 9208 / 2087)."""
+        def work(conn):
+            if "QUOTA" not in (getattr(self.slot, "caps", None) or set()):
+                return None
+            typ, data = conn.getquotaroot("INBOX")
+            if typ != "OK":
+                return None
+            return parse_quota(data)
+        return self.run(work)
 
     # -- folders --
     def folders(self):

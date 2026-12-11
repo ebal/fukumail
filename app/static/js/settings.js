@@ -1,7 +1,7 @@
 // Settings dialog: appearance, reading, writing, offline, tags, API & agents.
 import { api } from './api.js';
 import { icon } from './icons.js';
-import { $, $$, esc, toast, shortDate } from './util.js';
+import { $, $$, esc, toast, shortDate, fileSize } from './util.js';
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: 'drop' },
@@ -159,6 +159,27 @@ function render(app, tab, body) {
 const SECURITY = [['starttls', 'STARTTLS'], ['ssl', 'SSL/TLS'], ['none', 'None']];
 const secLabel = (v) => (SECURITY.find(([k]) => k === v) || [v, v || ''])[1];
 let sendingCache = {};
+const quotaCache = {};
+
+// How full the mailbox is, when the server says (IMAP QUOTA).
+function quotaHtml(q) {
+  if (!q || !q.known) return '';
+  const level = q.percent >= 95 ? 'full' : q.percent >= 85 ? 'high' : '';
+  return `<div class="quota ${level}"><div class="quota-text"><span>Mailbox</span>
+      <span class="faint">${esc(fileSize(q.used))} of ${esc(fileSize(q.limit))} · ${q.percent}%</span></div>
+    <div class="quota-bar" role="meter" aria-label="Mailbox space used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${q.percent}"><span style="width:${q.percent}%"></span></div>
+    ${level ? `<p class="hint">${q.percent >= 95 ? 'Your mailbox is nearly full: new mail may bounce.' : 'Your mailbox is filling up.'} Empty Trash and Junk, or delete large mail (search <code>larger:5M</code>).</p>` : ''}</div>`;
+}
+
+function loadQuotas(body, ids) {
+  for (const id of ids) {
+    api(`/api/accounts/${id}/quota`).then((q) => {
+      quotaCache[id] = q;
+      const slot = $(`[data-quota="${id}"]`, body);
+      if (slot) slot.innerHTML = quotaHtml(q);
+    }, () => { /* unknown: show nothing */ });
+  }
+}
 
 async function loadAccounts(app, body) {
   const host = $('#acc-list', body);
@@ -166,6 +187,7 @@ async function loadAccounts(app, body) {
     const list = await Promise.all((app.state.me.accounts || []).map((a) => api(`/api/accounts/${a.id}/sending`)));
     sendingCache = Object.fromEntries(list.map((s) => [s.account, s]));
     host.innerHTML = list.map((s) => accountHtml(s, list.length > 1)).join('') || '<p class="faint">No mail account yet.</p>';
+    loadQuotas(body, list.map((s) => s.account));
   } catch (e) { host.innerHTML = `<p class="faint">${esc(e.message)}</p>`; }
 }
 
@@ -199,6 +221,7 @@ function accountHtml(s, multi) {
     <div class="list-rows"><div>${icon('inbox')}<span class="grow"><span>IMAP${s.incoming.host ? ` · ${esc(s.incoming.host)}:${esc(s.incoming.port)}` : ''}</span><span class="hint" style="display:block">Signed in as ${esc(s.username)}</span></span>
       <button class="btn btn-sm" data-pw-change="${s.account}">Change password</button></div></div>
     <div data-pw-slot="${s.account}"></div>
+    <div data-quota="${s.account}">${quotaHtml(quotaCache[s.account])}</div>
     <h4>Sending</h4>
     <p class="hint" style="margin:-.3rem 0 .6rem">New mail goes out through the default. To use another server for one address, pick it in Writing → Send as.</p>
     <div class="smtp-list">${[s.own, ...s.servers].map((x) => serverRow(s, x)).join('')}</div>

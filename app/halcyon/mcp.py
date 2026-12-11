@@ -185,6 +185,9 @@ _REPLY = _obj({"account": {"type": "integer"}, "folder": {"type": "string"}, "ui
 
 TOOLS = {
     "list_folders": (t_list_folders, "List mail accounts and their folders with unread counts.", _obj({})),
+    "mailbox_quota": (lambda user, a: [service.quota(user, acc.id) for acc in accounts.for_user(user.id)],
+                      "How full each mail account is: used and limit in bytes and the percent used, when the "
+                      "mail server tells (known false otherwise).", _obj({})),
     "list_messages": (t_list_messages, "List messages in a folder, newest first.", _obj({
         **_SEL, "limit": {"type": "integer", "default": 20}, "offset": {"type": "integer", "default": 0},
         "unread_only": {"type": "boolean"}, "query": {"type": "string", "description": "Optional search filter"}})),
