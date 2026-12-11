@@ -185,6 +185,16 @@ def filters(b):
     ctx.close()
 
 
+def trackers(b):
+    ctx, page = context(b)
+    open_view(page, 'tracker-stats')
+    page.wait_for_selector('.ts-months')
+    page.wait_for_timeout(800)
+    page.evaluate("for (const e of document.querySelectorAll('#nav, #nav *')) if (e.scrollTop) e.scrollTop = 0")
+    shot(page, 'trackers')
+    ctx.close()
+
+
 def screener(b):
     ctx, page = context(b)
     open_view(page, 'screener')
@@ -218,6 +228,15 @@ def phone(b):
     ctx.close()
 
 
+def phone_trackers(b):
+    ctx, page = context(b, phone=True)
+    open_view(page, 'tracker-stats')
+    page.wait_for_selector('.ts-months')
+    page.wait_for_timeout(800)
+    shot(page, 'phone-trackers')
+    ctx.close()
+
+
 def phone_screener(b):
     ctx, page = context(b, phone=True)
     open_view(page, 'screener')
@@ -229,8 +248,8 @@ def phone_screener(b):
 
 SHOTS = {'inbox': inbox, 'dark': dark, 'compose': composer, 'search': search, 'attachment-preview': attachments,
          'phishing': phishing, 'newsletter': newsletter, 'invitation': invitation, 'calendar': calendar,
-         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'screener': screener,
-         'phone': phone, 'phone-screener': phone_screener}
+         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'screener': screener, 'trackers': trackers,
+         'phone': phone, 'phone-screener': phone_screener, 'phone-trackers': phone_trackers}
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()

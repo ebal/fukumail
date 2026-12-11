@@ -153,6 +153,20 @@ mk('The Weekly Loaf <hello@weeklyloaf.example>', 'This week: the 3-day sourdough
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', 'List-Id': 'The Weekly Loaf <news.weeklyloaf.example>',
             **auth('weeklyloaf.example')})
 
+# Older newsletters for the Trackers page (archived below, so the Inbox looks the same):
+# made-up senders whose pixels load from real tracking services.
+TRACKED = (('Trail Gear Co. <news@trailgear.example>', 'Trail Gear', 'https://trailgear.list-manage.com/track/open.php?u=d&id={n}', 9),
+           ('Daily Brief <brief@dailybrief.example>', 'Daily Brief', 'https://t.hubspotemail.net/e1t/to/demo{n}', 8),
+           ('Bloom Plants <hello@bloomplants.example>', 'Bloom Plants', 'https://bloomplants.klclick.com/o/demo{n}', 5),
+           ('Cinema Club <club@cinemaclub.example>', 'Cinema Club', 'https://t.sendgrid.net/wf/open?upn=demo{n}', 4),
+           ('Local Market <deals@localmarket.example>', 'Local Market', '', 4))
+for frm, name, pixel, count in TRACKED:
+    for n in range(count):
+        img = f'<img src="{pixel.format(n=n)}" width="1" height="1">' if pixel and n % 4 != 3 else ''
+        mk(frm, f'{name}: issue {40 + n}', f'News from {name}.', ago=DAY * (9 + n * 17 + len(name)),
+           html=f'<p>News from {name}. <a href="https://{name.lower().replace(" ", "")}.example/r?utm_source=mail&utm_campaign={n}">Read more</a></p>{img}',
+           headers={'List-Unsubscribe': f'<mailto:leave@{frm.split("@")[1].rstrip(">")}>', **auth(frm.split('@')[1].rstrip('>'))})
+
 # Phishing: a look-alike domain and a link that says one site and opens another.
 mk('PayPal Service <service@paypa1-support.example>', 'Your account is limited',
    'Please confirm your details.', ago=HOUR * 9,
@@ -281,6 +295,8 @@ call('POST', '/api/messages/move', {'account': acc, 'folder': 'INBOX', 'dest': p
                                     'uids': uids(items, 'Offsite agenda', 'Holiday calendar 2027', 'Seed swap on Saturday')})
 call('POST', '/api/messages/move', {'account': acc, 'folder': 'INBOX', 'dest': path['Garden'],
                                     'uids': uids(items, 'Welcome to plot 14!')})
+call('POST', '/api/messages/move', {'account': acc, 'folder': 'INBOX', 'dest': path['Archive'], 'uids': [
+    m['uid'] for m in items if any((m.get('from') or {}).get('email', '') == t[0].split('<')[1].rstrip('>') for t in TRACKED)]})
 items = inbox()
 
 # Read and unread, flags.
@@ -369,6 +385,18 @@ for fn, email, org, title, phone in (
 # Feeds.
 for url, folder in (('http://feeds:8000/demo-garden.xml', 'Hobbies'), ('http://feeds:8000/demo-smallweb.xml', 'Tech')):
     call('POST', '/api/plugins/feeds/feeds', {'url': url, 'folder': folder})
+
+# Trackers: check every folder (the newsletters above are archived).
+TS = '/api/plugins/tracker-stats'
+call('PUT', f'{TS}/scope', {'scope': 'all'})
+call('POST', f'{TS}/scan')
+for _ in range(90):
+    p = call('GET', f'{TS}/state')['progress']
+    if p['total'] and p['done'] >= p['total']:
+        break
+    time.sleep(2)
+else:
+    sys.exit('demo: the tracker scan did not finish')
 
 # Screener: turned on, then three first-time senders arrive and wait under New senders.
 call('PUT', '/api/plugins/screener/me', {'on': True})
