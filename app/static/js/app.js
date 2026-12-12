@@ -1152,7 +1152,7 @@ function readerMoreMenu(anchor) {
     group = g;
     const pressed = b.getAttribute('aria-pressed') === 'true';
     items.push({ label: b.getAttribute('aria-label') || b.textContent.trim(), html: b.querySelector('svg')?.outerHTML || '',
-      active: pressed, danger: b.classList.contains('danger'), onClick: () => b.click() });
+      active: pressed, danger: b.classList.contains('danger'), tone: b.dataset.act, onClick: () => b.click() });
   }
   menu(anchor, items);
 }
@@ -1289,10 +1289,10 @@ function rowMenu(anchor, item, at) {
       { label: 'Read in focus mode', icon: 'focus', onClick: withOpen(() => toggleFocus(true)) },
       '-',
     ] : []),
-    { label: verbTo('Archive', actionFolderName(items[0].account, 'archive')), icon: 'archive', key: 'e', onClick: () => archive(items) },
+    { label: verbTo('Archive', actionFolderName(items[0].account, 'archive')), icon: 'archive', tone: 'archive', key: 'e', onClick: () => archive(items) },
     S.cur.role === 'junk'
       ? { label: 'Not junk', icon: 'checkcircle', onClick: () => junk(items, false) }
-      : { label: verbTo('Junk', actionFolderName(items[0].account, 'junk')), icon: 'junk', key: '!', onClick: () => junk(items, true) },
+      : { label: verbTo('Junk', actionFolderName(items[0].account, 'junk')), icon: 'junk', tone: 'junk', key: '!', onClick: () => junk(items, true) },
     { label: isPermanent(items) ? 'Delete forever' : (actionFolderName(items[0].account, 'trash').toLowerCase() === 'trash' ? 'Move to Trash' : `Delete to ${actionFolderName(items[0].account, 'trash')}`), icon: 'trash', key: '#', danger: true, onClick: () => trash(items) },
     ...(isPermanent(items) ? [] : [{ label: 'Delete forever', icon: 'x', key: '⇧#', danger: true, onClick: () => trash(items, { permanent: true }) }]),
     '-',

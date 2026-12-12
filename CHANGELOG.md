@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Archive icon is blue and the Junk icon green, next to the red Delete: in the message toolbar, the selection bar, the row buttons and the menus.
+
 ### Added
 
 - Tracker stats: companies and servers show their share of the mail that tracked you ("Mailchimp 38%").

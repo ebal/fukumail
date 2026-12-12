@@ -88,6 +88,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .icon-btn.danger:hover { background: var(--danger-soft); color: var(--danger); }
 .menu button.danger { color: var(--danger); }
 .menu button.danger:hover { background: var(--danger-soft); }
+/* Archive reads as blue and Junk as green, next to the red Delete: only the icon. */
+.icon-btn[data-act="archive"], .icon-btn[data-row-act="archive"],
+.icon-btn[data-act="archive"]:hover, .icon-btn[data-row-act="archive"]:hover,
+.menu button[data-tone="archive"] svg { color: var(--p3-fg); }
+.icon-btn[data-act="junk"], .icon-btn[data-row-act="junk"],
+.icon-btn[data-act="junk"]:hover, .icon-btn[data-row-act="junk"]:hover,
+.menu button[data-tone="junk"] svg { color: var(--success); }
 .icon-btn .i { width: 1.2rem; height: 1.2rem; }
 
 /* tooltips for [data-tip]: one floating element, see util.installTooltips */
