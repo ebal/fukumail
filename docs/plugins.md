@@ -63,7 +63,7 @@ def register(api):
         # The return value is sent to the browser as msg.plugins["hello"].
         return {"greeting": api.settings["greeting"]}
 
-    @api.router.get("/count")                      # → GET /api/plugins/hello/count
+    @api.router.post("/count")                     # → POST /api/plugins/hello/count (it changes something)
     def count(user=Depends(current_user)):
         store = api.storage(user.id)                # per-user JSON key/value store
         n = store.get("n", 0) + 1
@@ -168,7 +168,7 @@ Halcyon.plugin('hello', (app, settings) => {
   app.addView({ id: 'hello', label: 'Hello', icon: 'grid',
     badge: () => 0,          // optional: a count shown next to it in the sidebar; call app.renderSidebar() when it changes
     after: 'mail-wrapped',   // optional: place it right below that view (else at the end)
-    render: async (el) => { el.innerHTML = `<div class="reader-inner"><h1>${(await app.api('/api/plugins/hello/count')).n}</h1></div>`; } });
+    render: async (el) => { el.innerHTML = `<div class="reader-inner"><h1>${(await app.api('/api/plugins/hello/count', { method: 'POST' })).n}</h1></div>`; } });
 
   // A tab in the user's Settings
   app.addSettingsTab({ id: 'hello', label: 'Hello', icon: 'box',

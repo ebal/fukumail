@@ -18,7 +18,7 @@ Halcyon.plugin('hello', (app, settings) => {
   app.addView({
     id: 'hello', label: 'Hello', icon: 'sparkle',
     render: async (el) => {
-      const { visits } = await app.api('/api/plugins/hello/count');
+      const { visits } = await app.api('/api/plugins/hello/count', { method: 'POST' });
       el.innerHTML = `<div class="reader-inner"><h1>${esc(settings.greeting || 'Hello!')}</h1><p>You opened this page ${visits} time(s).</p></div>`;
     },
   });

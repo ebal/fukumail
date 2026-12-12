@@ -201,3 +201,24 @@ def test_plugin_settings_routes_are_browser_only(plugin):
     for method, path in SETTINGS_ROUTES[plugin]:
         m = re.search(rf'@(?:api\.router|r)\.{method}\("{re.escape(path)}"\)\s*\n\s*def [^\n]*', src)
         assert m and "Depends(browser_user)" in m.group(0), (plugin, method, path)
+
+
+def test_get_routes_only_read():
+    """Read tokens may call every GET route, so none may change anything. A rough scan for
+    writes in their code (helpers they call are covered by their own tests)."""
+    import ast
+    import glob
+    import re
+    write = re.compile(r"\.set\(|db\.run\(|service\.(move|set_flags|delete|archive|junk|send_message)\(|INSERT |UPDATE |DELETE FROM")
+    app = os.environ.get("HALCYON_APP", "app")
+    files = [os.path.join(app, "halcyon", "api.py")] + sorted(glob.glob(os.path.join(app, "plugins", "*", "plugin.py")))
+    found = []
+    for f in files:
+        src = open(f).read()
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for d in node.decorator_list:
+                    t = ast.unparse(d)
+                    if re.match(r"(api\.router|router|r)\.get\(", t) and write.search(ast.get_source_segment(src, node)):
+                        found.append(f"{f}:{node.lineno} {node.name}")
+    assert not found, found

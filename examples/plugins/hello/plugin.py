@@ -10,7 +10,7 @@ def register(api):
         # The return value reaches the browser as msg.plugins["hello"].
         return {"greeting": api.settings.get("greeting", "Hello!"), "from": parsed.get("from")}
 
-    @api.router.get("/count")  # GET /api/plugins/hello/count
+    @api.router.post("/count")  # POST /api/plugins/hello/count (it changes something, so not GET)
     def count(user=Depends(current_user)):
         store = api.storage(user.id)
         n = store.get("visits", 0) + 1
