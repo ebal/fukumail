@@ -186,6 +186,19 @@ def filters(b):
     ctx.close()
 
 
+def tokens(b):
+    ctx, page = context(b)
+    for name, level, days in (('Homepage widget', 'counts', 90), ('Claude on my laptop', 'change', 30),
+                              ('Weekly report', 'read', 7)):
+        assert ctx.request.post(f'{U}/api/tokens', data={'name': name, 'access': level, 'days': days}, headers=H).ok
+    open_settings(page, 'api')
+    page.wait_for_selector('.tok-row')
+    page.wait_for_timeout(500)
+    page.evaluate("for (const e of document.querySelectorAll('dialog, dialog *')) if (e.scrollTop) e.scrollTop = 0")
+    shot(page, 'tokens')
+    ctx.close()
+
+
 def trackers(b):
     ctx, page = context(b)
     open_view(page, 'tracker-stats')
@@ -249,7 +262,7 @@ def phone_screener(b):
 
 SHOTS = {'inbox': inbox, 'dark': dark, 'compose': composer, 'search': search, 'attachment-preview': attachments,
          'phishing': phishing, 'newsletter': newsletter, 'invitation': invitation, 'calendar': calendar,
-         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'screener': screener, 'trackers': trackers,
+         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'tokens': tokens, 'screener': screener, 'trackers': trackers,
          'phone': phone, 'phone-screener': phone_screener, 'phone-trackers': phone_trackers}
 
 with sync_playwright() as pw:

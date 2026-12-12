@@ -8,15 +8,58 @@ Create a personal token in the app: **Settings → API & agents → Create token
 Authorization: Bearer hal_…
 ```
 
-A token acts as you; revoke it in the same place. A token can't send mail unless you tick
-**Allow sending mail** when you create it (`POST /api/tokens` with `"can_send": true`).
-Without that it gets 403 on everything that makes mail go out: `/api/send`, Send later,
-Undo send, filters (they can forward) and the vacation reply. It can still write drafts.
-Tokens made before this option existed can't send; create a new one if a script needs to.
+A token acts as you, at the level you choose when you make it:
 
-The administrator can turn tokens off
-(`api.enabled: false`), for the REST API and for `/mcp`. The web app itself uses a session cookie, plus an `X-Halcyon: 1`
-header on changes.
+| Level | `access` | What it can do |
+| --- | --- | --- |
+| Counts only | `counts` | Only `GET /api/unread`. For a dashboard: a leaked key shows only numbers |
+| Read | `read` | Only GET requests: list, search and read mail, contacts, calendars and tasks. Agents get only the read tools |
+| Read and change | `change` | Also tag, move, delete and draft mail, folders, contacts, events and tasks, Screener decisions. The default |
+| Send | `send` | Also send and schedule mail, filters (they can forward) and the vacation reply |
+
+A request the level doesn't cover gets 403 with the reason. Whatever the level:
+
+- **No token changes settings.** Preferences, identities and signatures, the mail password,
+  sending servers, plugin settings (Screener and triage switches, notifications, image rules,
+  calendar accounts) and tokens themselves change only in the web app. The one exception:
+  Send tokens may change filters and the vacation reply.
+- **Tokens expire.** Each lasts 1 to 90 days (`days`, default 90). An expired token gets 401
+  "This token expired"; renew it in Settings (`POST /api/tokens/{id}/renew`, browser only).
+- Opening a message with a token doesn't mark it read.
+
+Tokens made before levels keep what they could do (Send if they could send, otherwise Read
+and change) and last 90 days from the update; the token list says so and offers Renew.
+
+The administrator can turn tokens off (`api.enabled: false`), or allow only Counts only tokens
+(`api.tokens: counts`): every token then works as Counts only. Both apply to `/mcp` too. The
+web app itself uses a session cookie, plus an `X-Halcyon: 1` header on changes.
+
+### Unread counts for a dashboard
+
+`GET /api/unread?folder=INBOX&folder=New senders` →
+`{"account": 1, "folders": {"INBOX": 12, "New senders": 3}, "total": 15}`.
+
+- One `folder=` per folder (names can hold commas), at most 20; none means the Inbox. Folders
+  by name (`Work/Projects`) or IMAP id. An unknown folder gets 400 "No folder called …".
+- `account=` picks the account by id or address; the default is the first.
+- Each count is at most a minute old, so polling doesn't load the mail server. Counts only
+  tokens may call it 60 times a minute (then 429 with `Retry-After`).
+
+For [Homepage](https://gethomepage.dev):
+
+```yaml
+- Mail:
+    widget:
+      type: customapi
+      url: https://mail.example.com/api/unread?folder=INBOX
+      headers:
+        Authorization: Bearer hal_…
+      mappings:
+        - field: { folders: INBOX }
+          label: Inbox
+        - field: total
+          label: Unread
+```
 
 ## REST
 
@@ -24,6 +67,7 @@ The full, interactive reference is at `/api/docs`. The most useful endpoints:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET | `/api/unread` | Unread counts of some folders (see above). The one route Counts only tokens reach |
 | GET | `/api/folders` | Accounts and folders with unread and total counts |
 | POST | `/api/folders` | `{account, name, parent?}`: create a folder, inside `parent` when given. Returns `{folder}` (its id) |
 | POST | `/api/folders/rename` | `{account, folder, name}`: rename in place; subfolders follow. Special folders get 400 |
@@ -155,11 +199,11 @@ claude mcp add --transport http fukumail https://mail.example.com/mcp \
 | `empty_folder` | Empty the Trash or Junk folder for good; needs `confirm: true` |
 | `list_tags`, `tag_messages` | Tags by id or name (adding a new name creates it; removing an unknown one does nothing) |
 | `create_draft` | Write a draft or a reply draft for you to review; `from` picks an identity, `html` adds formatting |
-| `send_message` | Only when the administrator sets `mcp.allow_send: true` and the token may send |
+| `send_message` | Only when the administrator sets `mcp.allow_send: true` and the token's level is Send |
 | `check_sender_domain` | sender-trust plugin: grade a domain's mail set-up |
 | `get_conversation` | conversations plugin: every message in a thread, oldest first |
 | `mail_stats` | mail-wrapped plugin: volume, top senders and rhythm for a year |
-| `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off (only with a token that may send) |
+| `get_mail_filters`, `set_vacation_reply` | sieve plugin: read the filters; turn the out-of-office reply on or off (only with a Send token) |
 | `list_calendars`, `list_events`, `create_event` | dav plugin: calendars and address books; events in a range; add an event |
 | `list_tasks`, `create_task`, `move_task` | dav plugin: tasks from the shown task lists; add one (labelled "agent" for review); move one to another column. Agents can't delete tasks |
 | `search_contacts` | dav plugin: find people by name, email, phone or company |

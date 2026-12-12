@@ -76,7 +76,7 @@ without what can be rebuilt from the mail server (the `backup_copy` hook: the lo
 | --- | --- |
 | `users`, `accounts` | People and their mail accounts. Passwords Fernet-encrypted with a key from `APP_SECRET`. `smtp_secret` is the sending password when it differs from the mail one (NULL = the same), `smtp_username` overrides the SMTP username, `smtp_default` is the default sending server (0 = the account's own) |
 | `smtp_servers` | Extra sending servers people add in Settings → Accounts: host, port, security, sign-in, username and an encrypted password (NULL = the mail password) |
-| `sessions`, `api_tokens` | Browser sessions and personal API/MCP tokens (hashed) |
+| `sessions`, `api_tokens` | Browser sessions and personal API/MCP tokens (hashed), each token with its level (`access`: counts, read, change, send), end date and a `migrated` mark for tokens made before levels. The levels live in `tokens.py`, in the core: the check runs on every request in `security.current_user`, and settings routes use `security.browser_user`, which refuses every token |
 | `messages`, `messages_fts` | Header cache: one row per (account, folder, uid), plus `thread` |
 | `folder_state` | Per folder: UIDVALIDITY, and what the last sync saw (UIDNEXT, HIGHESTMODSEQ, message count, `complete`) |
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |

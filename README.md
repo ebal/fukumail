@@ -16,6 +16,7 @@ FukuMail is a calm, minimal, self-hosted webmail that runs as one Docker Compose
 <tr><td width="50%"><a href="docs/screenshots/contacts.png"><img src="docs/screenshots/contacts.png" alt="The CardDAV address book"></a><br>CardDAV contacts, also used for address suggestions.</td><td width="50%"><a href="docs/screenshots/feeds.png"><img src="docs/screenshots/feeds.png" alt="RSS and Atom feeds next to the mail"></a><br>Follow sites and blogs through RSS and Atom.</td></tr>
 <tr><td width="50%"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" alt="The Later page with a snoozed message and a scheduled send"></a><br>Snoozed mail and scheduled sends in one place.</td><td width="50%"><a href="docs/screenshots/filters.png"><img src="docs/screenshots/filters.png" alt="Server-side filters in Settings"></a><br>Filters run on your mail server, even with FukuMail closed.</td></tr>
 <tr><td width="50%"><a href="docs/screenshots/screener.png"><img src="docs/screenshots/screener.png" alt="The Screener with three first-time senders, their sender checks and Let in or Screen out"></a><br>First-time senders wait for you to let them in, with their checks shown.</td><td width="50%"><a href="docs/screenshots/trackers.png"><img src="docs/screenshots/trackers.png" alt="The Trackers page: how much mail tracks you, the companies, their servers and the senders"></a><br>See who tracks your mail: companies, servers and senders.</td></tr>
+<tr><td width="50%"><a href="docs/screenshots/tokens.png"><img src="docs/screenshots/tokens.png" alt="Settings, API and agents: making a token with a level and a lifetime, and the token list"></a><br>Give each script or agent its own token, with only the level it needs.</td><td width="50%"></td></tr>
 </table>
 
 On an iPhone it installs as an app, with the same features:
@@ -57,7 +58,7 @@ All the mail, people and events in these pictures are made up. `scripts/screensh
 - **Phishing warnings**: a warning above messages from look-alike domains (paypa1.com, letters from other alphabets), with a fake address in the sender's name, with replies going to a free mail address, or with links that say one site and open another.
 - **Mail Wrapped**: your year in mail. Top senders, busiest day, monthly volume and a weekly rhythm heatmap.
 - **Passwords and sending servers**: reading and sending can use the same password or different ones. Add other SMTP servers (a work relay, your provider's), pick the default, and choose a server per From address. FukuMail signs in once to check a server before saving it.
-- **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Agents can only write drafts unless you create their token with "Allow sending mail".
+- **API & MCP**: personal API tokens, a REST API (`/api/docs`), and an MCP endpoint for AI agents. Each token has a level (Counts only, Read, Read and change, or Send) and lasts at most 90 days, and no token can change your settings. A Counts only token feeds a dashboard widget with unread counts and nothing else.
 - **Admin interface** with a setup checklist, connection tests, plugin switches and settings.
 - **Responsive** for phones and tablets, and installable as an app over HTTPS. On a phone: a toolbar that fits the screen with a **More** menu, a round button to write, swipe right to go back, swipe a message to archive or delete it, pull to refresh, settings as a list, and room for the notch and home bar.
 
@@ -182,14 +183,14 @@ In the list, swipe a message right to archive it or left to delete it (**Undo** 
 
 ### Connect an AI agent (MCP)
 
-In the app: **Settings → API & agents → Create token**. Then, for Claude Code:
+In the app: **Settings → API & agents → Create token**, with the level the agent needs (Read, Read and change, or Send). Then, for Claude Code:
 
 ```bash
 claude mcp add --transport http fukumail https://mail.example.com/mcp \
   --header "Authorization: Bearer hal_…"
 ```
 
-Agents get `list_folders`, `mailbox_quota`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears when `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
+Agents get only the tools their token's level allows: `list_folders`, `mailbox_quota`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears with a Send token and `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
 
 ### REST API
 
@@ -198,6 +199,8 @@ curl -H "Authorization: Bearer hal_…" "http://localhost:8780/api/messages?fold
 ```
 
 Interactive reference: `http://<host>:8780/api/docs`.
+
+For a dashboard, make a **Counts only** token: it can read `GET /api/unread?folder=INBOX` and nothing else. Settings → API & agents has a ready-made [Homepage](https://gethomepage.dev) widget, and [docs/api.md](docs/api.md#unread-counts-for-a-dashboard) explains the answer.
 
 ### Configuration
 

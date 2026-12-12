@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- API tokens have a level, chosen when you make one: **Counts only** (unread counts for a dashboard), **Read**, **Read and change** or **Send**. Every request, and every agent tool, is limited to the token's level.
+- `GET /api/unread?folder=INBOX&folder=Work`: unread counts for dashboards, at most a minute old. It is the one route Counts only tokens reach, 60 times a minute. Settings → API & agents has a ready-made Homepage widget.
+- Tokens last 1 to 90 days and show their end date; **Renew** gives 90 more days.
+- Admin → API & MCP: "What tokens may do" can allow only Counts only tokens (`api.tokens: counts`).
+
+### Changed
+
+- **No API token changes settings any more**: preferences, identities and signatures, the mail password, plugin settings and tokens change only in the web app. Send tokens may still change filters and the vacation reply.
+- Tokens you already have keep what they could do (Send if they could send, otherwise Read and change) and last 90 days from this update. Renew them in Settings → API & agents to keep them.
+- Agents see only the tools their token's level allows. Plugin tools are "Read and change" unless marked (`api.mcp_tool(..., access="read")`).
+
 ## [0.31.0] - 2026-12-12
 
 ### Changed
