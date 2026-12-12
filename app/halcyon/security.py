@@ -163,6 +163,9 @@ def current_user(request: Request) -> User:
         if not config.get("api.enabled", True) and request.headers.get("authorization"):
             raise HTTPException(403, "The API is disabled by the administrator")
         user = bearer_user(request)
+        # The token's level: counts only reaches /api/unread, read only reads.
+        if user:
+            tokens.check_request(user, request.method, request.url.path)
     if not user:
         raise HTTPException(401, "Not signed in")
     return user

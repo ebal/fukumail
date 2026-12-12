@@ -121,3 +121,56 @@ def test_only_the_web_app_manages_tokens(fresh, monkeypatch):
     assert code == 403 and "web app" in words
     monkeypatch.setattr(security, "current_user", lambda request: ME)
     assert security.browser_user(None) is ME
+
+
+def request(method, path, token=None, cookie=None):
+    from starlette.requests import Request
+    headers = [(b"authorization", f"Bearer {token}".encode())] if token else []
+    if cookie:
+        headers += [(b"cookie", f"{security.SESSION_COOKIE}={cookie}".encode()), (b"x-halcyon", b"1")]
+    return Request({"type": "http", "method": method, "path": path, "headers": headers, "query_string": b""})
+
+
+@pytest.mark.parametrize("level, method, path, ok", [
+    ("counts", "GET", "/api/unread", True),
+    ("counts", "GET", "/api/folders", False),
+    ("counts", "POST", "/api/unread", False),
+    ("counts", "GET", "/api/plugins/screener/state", False),
+    ("read", "GET", "/api/folders", True),
+    ("read", "GET", "/api/plugins/screener/state", True),
+    ("read", "POST", "/api/messages/flags", False),
+    ("read", "DELETE", "/api/tags/x", False),
+    ("read", "POST", "/api/plugins/screener/decide", False),
+    ("change", "POST", "/api/messages/move", True),
+    ("change", "DELETE", "/api/tags/x", True),
+    ("send", "POST", "/api/send", True),
+])
+def test_each_level_reaches_only_its_requests(fresh, level, method, path, ok):
+    token = service.new_api_token(ME, "t", level, 30)["token"]
+    if ok:
+        assert security.current_user(request(method, path, token)).access == level
+    else:
+        assert status(lambda: security.current_user(request(method, path, token)))[0] == 403
+
+
+def test_browser_sessions_are_not_limited(fresh):
+    cookie = security.create_session(1, "user", 1)
+    user = security.current_user(request("POST", "/api/messages/move", cookie=cookie))
+    assert user.via == "cookie" and user.access is None
+
+
+def test_counts_tokens_cant_use_agents(fresh, monkeypatch):
+    import asyncio
+    import json
+
+    from halcyon import mcp
+    token = service.new_api_token(ME, "Widget", "counts", 30)["token"]
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+    from starlette.requests import Request
+    req = Request({"type": "http", "method": "POST", "path": "/mcp", "query_string": b"",
+                   "headers": [(b"authorization", f"Bearer {token}".encode()), (b"content-type", b"application/json")]}, receive)
+    reply = asyncio.run(mcp.mcp_post(req))
+    assert reply.status_code == 403 and b"unread counts only" in reply.body

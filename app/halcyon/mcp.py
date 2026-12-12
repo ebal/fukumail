@@ -329,6 +329,8 @@ async def mcp_post(request: Request):
     if not user:
         return JSONResponse({"error": "Bearer token required (create one in Settings → API & agents)"},
                             status_code=401, headers={"WWW-Authenticate": 'Bearer realm="halcyon"'})
+    if getattr(user, "access", None) == "counts":
+        return JSONResponse({"error": "This token reads unread counts only (GET /api/unread)"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
