@@ -203,7 +203,7 @@ class FakeApi:
             return fn
         return deco
 
-    def mcp_tool(self, name, description, schema=None):
+    def mcp_tool(self, name, description, schema=None, access="change"):
         def deco(fn):
             self.tools[name] = fn
             return fn

@@ -482,7 +482,7 @@ def register(api):
         return checks(user, account, folder, uid)
 
     @api.mcp_tool("list_new_senders", "List people waiting in the screener (first-time senders held out of the "
-                  "Inbox), with their latest messages.", {"type": "object", "properties": {}})
+                  "Inbox), with their latest messages.", {"type": "object", "properties": {}}, access="read")
     def mcp_list(user, args):
         if not is_on(user.id):
             return {"on": False, "waiting": []}

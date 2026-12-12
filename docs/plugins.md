@@ -98,6 +98,10 @@ def set_on(body: dict = Body(...), user=Depends(browser_user)):
 
 - Anything that makes mail go out calls `service.check_may_send(user)`, which only **Send**
   tokens pass.
+- Agent tools say what they need: `api.mcp_tool(name, description, schema, access="read")`
+  for a tool that only reads, `"change"` (the default) or `"send"`. Agents see and call only
+  the tools their token's level covers, so mark every tool that only reads as `"read"`, or
+  Read tokens won't get it.
 
 ### Hooks
 

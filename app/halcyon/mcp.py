@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from . import __version__, service
+from . import __version__, service, tokens
 from .config import config
 from .errors import BadInput
 from .mail import accounts
@@ -241,29 +241,45 @@ TOOLS = {
 
 
 SENDING_TOOLS = {"send_message", "set_vacation_reply"}
+# The core tools that only read: a Read token sees these and no others. Everything else
+# changes something, and send_message sends.
+READ_TOOLS = {"list_folders", "mailbox_quota", "list_messages", "search_messages", "read_message",
+              "list_identities", "list_tags"}
+
+
+def tool_level(name):
+    """The token level a tool needs: read, change or send."""
+    if name in SENDING_TOOLS:
+        return "send"
+    if name in TOOLS:
+        return "read" if name in READ_TOOLS else "change"
+    t = plugins.mcp_tools.get(name)
+    return t.get("access", "change") if t else "change"
 
 
 def _tool_list(user=None):
-    """The tools this agent may use: sending ones only when the administrator lets agents send
-    (send_message) and the token was created to send."""
-    may_send = getattr(user, "can_send", True)
+    """The tools this agent may use: those its token's level covers, and send_message only
+    when the administrator also lets agents send."""
     out = [{"name": n, "description": d, "inputSchema": s} for n, (_, d, s) in TOOLS.items()
-           if n != "send_message" or (config.get("mcp.allow_send", False) and may_send)]
+           if tokens.may(user, tool_level(n)) and (n != "send_message" or config.get("mcp.allow_send", False))]
     for name, t in plugins.mcp_tools.items():
-        if plugins.is_enabled(t["plugin"]):
-            if name in SENDING_TOOLS and not may_send:
-                continue
+        if plugins.is_enabled(t["plugin"]) and tokens.may(user, tool_level(name)):
             out.append({"name": name, "description": t["description"], "inputSchema": t["inputSchema"]})
     return out
 
 
 def _call_tool(user, name, args):
+    known = name in TOOLS or (name in plugins.mcp_tools and plugins.is_enabled(plugins.mcp_tools[name]["plugin"]))
+    if not known:
+        raise UnknownTool(name)
+    level = tool_level(name)
+    if not tokens.may(user, level):
+        what = "send mail" if level == "send" else "change anything"
+        raise HTTPException(403, f"This token may not {what}: {name} needs a "
+                                 f"“{tokens.LABELS[level]}” token (Settings → API & agents).")
     if name in TOOLS:
         return TOOLS[name][0](user, args)
-    t = plugins.mcp_tools.get(name)
-    if t and plugins.is_enabled(t["plugin"]):
-        return t["fn"](user, args)
-    raise UnknownTool(name)
+    return plugins.mcp_tools[name]["fn"](user, args)
 
 
 class UnknownTool(Exception):

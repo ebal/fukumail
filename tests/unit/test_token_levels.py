@@ -222,3 +222,34 @@ def test_get_routes_only_read():
                     if re.match(r"(api\.router|router|r)\.get\(", t) and write.search(ast.get_source_segment(src, node)):
                         found.append(f"{f}:{node.lineno} {node.name}")
     assert not found, found
+
+
+def test_agents_see_and_call_only_the_tools_of_their_level(fresh, monkeypatch):
+    from halcyon import mcp
+    from halcyon.plugins import plugins
+    monkeypatch.setattr(plugins, "mcp_tools", {
+        "peek": {"plugin": "p", "fn": lambda u, a: {"ok": 1}, "description": "", "inputSchema": {}, "access": "read"},
+        "poke": {"plugin": "p", "fn": lambda u, a: {"ok": 1}, "description": "", "inputSchema": {}},     # unmarked
+        "set_vacation_reply": {"plugin": "p", "fn": lambda u, a: {"ok": 1}, "description": "", "inputSchema": {}}})
+    monkeypatch.setattr(plugins, "is_enabled", lambda pid: True)
+    names = lambda level: {t["name"] for t in mcp._tool_list(SimpleNamespace(via="token", access=level))}  # noqa: E731
+    read = names("read")
+    assert {"list_messages", "read_message", "search_messages", "peek"} <= read
+    assert not read & {"set_flags", "move_messages", "create_draft", "poke", "set_vacation_reply", "send_message"}
+    assert {"set_flags", "create_draft", "poke"} <= names("change") and "set_vacation_reply" not in names("change")
+    assert "set_vacation_reply" in names("send")
+    reader = SimpleNamespace(via="token", access="read", id=1, prefs={})
+    got = status(lambda: mcp._call_tool(reader, "poke", {}))
+    assert got[0] == 403 and "Read and change" in got[1]
+    assert mcp._call_tool(reader, "peek", {}) == {"ok": 1}
+    got = status(lambda: mcp._call_tool(SimpleNamespace(via="token", access="change"), "set_vacation_reply", {}))
+    assert "may not send mail" in got[1]
+    with pytest.raises(mcp.UnknownTool):
+        mcp._call_tool(reader, "nope", {})
+
+
+def test_plugin_tools_need_a_known_level():
+    from halcyon.plugins import PluginAPI, PluginManager
+    api = PluginAPI(PluginManager(), {"id": "x"})
+    with pytest.raises(ValueError):
+        api.mcp_tool("t", "d", access="admin")

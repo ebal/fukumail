@@ -419,6 +419,6 @@ def register(api):
 
     @api.mcp_tool("tracker_stats", "How much of the user's mail tracks them: share of messages with tracking pixels, "
                   "the tracking companies and servers, the senders that track most, links with tracking tags.",
-                  {"type": "object", "properties": {"period": {"type": "string", "description": "7d, year, 12m, all or a year such as 2025"}}})
+                  {"type": "object", "properties": {"period": {"type": "string", "description": "7d, year, 12m, all or a year such as 2025"}}}, access="read")
     def mcp_stats(user, args):
         return {**stats(user.id, str(args.get("period") or "12m")), **state(user)}

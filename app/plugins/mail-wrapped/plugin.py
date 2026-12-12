@@ -160,7 +160,7 @@ def register(api):
     @api.mcp_tool("mail_stats",
                   "The user's mail statistics for a year (e.g. '2026') or 'the last 12 months' ('12m'): "
                   "volume per month, top senders, domains and recipients, busiest day and hour.",
-                  {"type": "object", "properties": {"period": {"type": "string", "default": "12m"}}})
+                  {"type": "object", "properties": {"period": {"type": "string", "default": "12m"}}}, access="read")
     def mcp_stats(user, args):
         s = stats(user, args.get("period") or "12m")
         s.pop("heatmap", None)

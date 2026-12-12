@@ -302,6 +302,6 @@ def register(api):
     def wake_route(zid: int, user=Depends(current_user)):
         return wake(user, zid)
 
-    @api.mcp_tool("list_scheduled", "List messages scheduled to be sent later and messages snoozed until later.")
+    @api.mcp_tool("list_scheduled", "List messages scheduled to be sent later and messages snoozed until later.", access="read")
     def mcp_list(user, args):
         return items(user.id)

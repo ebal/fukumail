@@ -71,6 +71,6 @@ def register(api):
 
     @api.mcp_tool("list_templates", "List the user's saved reply templates (name, subject, text). Use one as the "
                   "body of create_draft when it fits; fill in {first_name}, {name}, {my_name} and {date}.", {
-                      "type": "object", "properties": {}})
+                      "type": "object", "properties": {}}, access="read")
     def mcp_list(user, args):
         return {"templates": [{"name": t["name"], "subject": t.get("subject", ""), "text": t["text"]} for t in load(user.id)]}

@@ -77,9 +77,9 @@ def effective(level):
 
 def may(user, level):
     """True when this user may do something that needs `level`. Browser sessions may do all."""
-    have = getattr(user, "access", None)
-    if getattr(user, "via", "cookie") == "cookie" or have is None:
+    if user is None or getattr(user, "via", "cookie") == "cookie":
         return True
+    have = getattr(user, "access", None) or ("send" if getattr(user, "can_send", False) else DEFAULT_LEVEL)
     return RANK.get(have, -1) >= RANK[level]
 
 

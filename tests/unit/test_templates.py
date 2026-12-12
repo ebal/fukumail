@@ -20,7 +20,7 @@ class FakeApi:
         from halcyon.plugins import Storage
         return Storage("templates", user_id)
 
-    def mcp_tool(self, name, description, schema=None):
+    def mcp_tool(self, name, description, schema=None, access="change"):
         def deco(fn):
             self.tools[name] = fn
             return fn

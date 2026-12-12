@@ -174,7 +174,7 @@ def register(api):
     @api.mcp_tool("check_sender_domain", "Grade a sending domain's email set-up (SPF, DMARC, DKIM, MTA-STS, "
                   "TLS-RPT, BIMI) from A to F.",
                   {"type": "object", "properties": {"domain": {"type": "string"},
-                                                    "dkim_selector": {"type": "string"}}, "required": ["domain"]})
+                                                    "dkim_selector": {"type": "string"}}, "required": ["domain"]}, access="read")
     def check(user, args):
         domain = args["domain"].lower().strip()
         rep = cached_domain(domain)

@@ -34,7 +34,7 @@ class FakeApi:
     def hook(self, name):
         return lambda fn: fn
 
-    def mcp_tool(self, name, description, schema=None):
+    def mcp_tool(self, name, description, schema=None, access="change"):
         def deco(fn):
             self.tools[name] = fn
             return fn

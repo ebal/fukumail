@@ -89,10 +89,16 @@ class PluginAPI:
             return fn
         return deco
 
-    def mcp_tool(self, name, description, input_schema=None):
+    def mcp_tool(self, name, description, input_schema=None, access="change"):
+        """An agent tool. `access` is the token level it needs: "read" for a tool that only
+        reads, "change" (the default, so a tool nobody marked never reaches a Read token)
+        or "send" for one that makes mail go out."""
+        if access not in ("read", "change", "send"):
+            raise ValueError(f"mcp_tool {name}: access is read, change or send")
+
         def deco(fn):
             self._manager.mcp_tools[name] = {
-                "plugin": self.id, "fn": fn, "description": description,
+                "plugin": self.id, "fn": fn, "description": description, "access": access,
                 "inputSchema": input_schema or {"type": "object", "properties": {}},
             }
             return fn

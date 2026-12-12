@@ -785,14 +785,14 @@ def register(api):
 
     # --- MCP --------------------------------------------------------------------------------
 
-    @api.mcp_tool("list_calendars", "List the user's calendars and address books (CalDAV/CardDAV).")
+    @api.mcp_tool("list_calendars", "List the user's calendars and address books (CalDAV/CardDAV).", access="read")
     def mcp_calendars(user, args):
         return {"collections": [{"account": a["id"], "account_label": a.get("label"), "href": c["href"], "kind": c["kind"],
                                  "name": c.get("label") or c["name"], "shown": c.get("enabled", True),
                                  "readonly": bool(c.get("readonly"))} for a in load(user) for c in a.get("collections", [])]}
 
     @api.mcp_tool("list_events", "Events in the user's shown calendars between two ISO dates (end exclusive).", {
-        "type": "object", "properties": {"start": {"type": "string"}, "end": {"type": "string"}}, "required": ["start", "end"]})
+        "type": "object", "properties": {"start": {"type": "string"}, "end": {"type": "string"}}, "required": ["start", "end"]}, access="read")
     def mcp_events(user, args):
         return events(user, args["start"], args["end"])
 
@@ -820,7 +820,7 @@ def register(api):
     @api.mcp_tool("list_tasks", "The user's tasks (CalDAV VTODO) from every shown task list. status filters: "
                   "NEEDS-ACTION (to do), IN-PROCESS, ON-HOLD, COMPLETED or CANCELLED.", {
                       "type": "object", "properties": {"status": {"type": "string",
-                                                                  "enum": ["", *davlib.TODO_STATUSES]}}})
+                                                                  "enum": ["", *davlib.TODO_STATUSES]}}}, access="read")
     def mcp_tasks(user, args):
         data = all_tasks(user)
         want = (args.get("status") or "").upper()
@@ -851,7 +851,7 @@ def register(api):
         return save_task(user, args["account"], args["list"], {"status": args["status"]}, args["href"])
 
     @api.mcp_tool("search_contacts", "Search the user's contacts (CardDAV) by name, email, phone or company.", {
-        "type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]})
+        "type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, access="read")
     def mcp_contacts(user, args):
         return {"contacts": [{k: c[k] for k in ("fn", "emails", "phones", "org", "title")}
                              for c in contacts(user, args.get("query", ""))[:50]]}

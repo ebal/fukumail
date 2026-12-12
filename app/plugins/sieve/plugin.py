@@ -483,7 +483,7 @@ def register(api):
             raise HTTPException(400, str(exc)) from exc
 
     @api.mcp_tool("get_mail_filters", "Read the user's server-side mail filters and vacation reply.", {
-        "type": "object", "properties": {}})
+        "type": "object", "properties": {}}, access="read")
     def mcp_get(user, args):
         return read(user)
 
@@ -493,7 +493,7 @@ def register(api):
                       "type": "object", "properties": {
                           "enabled": {"type": "boolean"}, "subject": {"type": "string"}, "body": {"type": "string"},
                           "start": {"type": "string"}, "end": {"type": "string"}, "days": {"type": "integer"}},
-                      "required": ["enabled"]})
+                      "required": ["enabled"]}, access="send")
     def mcp_vacation(user, args):
         service.check_may_send(user, "change filters or the vacation reply")
         state = read(user)

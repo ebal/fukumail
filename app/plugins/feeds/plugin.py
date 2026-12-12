@@ -414,7 +414,7 @@ def register(api):
     # --- MCP --------------------------------------------------------------------------
 
     @api.mcp_tool("list_feeds", "List the RSS/Atom feeds you follow, with unread counts and folders.",
-                  {"type": "object", "properties": {}})
+                  {"type": "object", "properties": {}}, access="read")
     def t_list_feeds(user, args):
         data = feed_list(user)
         return {"unread": data["unread"], "feeds": [{k: f[k] for k in ("id", "title", "url", "folder", "unread", "error")}
@@ -427,7 +427,7 @@ def register(api):
                       "folder": {"type": "string"},
                       "view": {"type": "string", "enum": ["unread", "all", "starred"]},
                       "q": {"type": "string", "description": "Words to look for in titles and summaries"},
-                      "limit": {"type": "integer", "minimum": 1, "maximum": 100}}})
+                      "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}, access="read")
     def t_list_items(user, args):
         return list_items(user, args.get("feed"), args.get("folder"), args.get("view") or "unread", args.get("q") or "",
                           0, args.get("limit") or 20)

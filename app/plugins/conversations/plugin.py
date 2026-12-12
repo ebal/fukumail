@@ -45,7 +45,7 @@ def register(api):
                   "across folders including Sent. Use read_message for the text of each.",
                   {"type": "object", "properties": {"account": {"type": "integer"}, "folder": {"type": "string"},
                                                     "uid": {"type": "integer"}},
-                   "required": ["account", "folder", "uid"]})
+                   "required": ["account", "folder", "uid"]}, access="read")
     def get_conversation(user, args):
         items = thread_messages(user.id, args["account"], args["folder"], args["uid"])
         return [{"account": i["account"], "folder": i["folder"], "uid": i["uid"], "date": i["date"],
