@@ -150,6 +150,7 @@ def me(user: User = Depends(current_user)):
             "max_attachment_mb": config.get("app.max_attachment_mb", 25),
             "offline": config.get("offline"),
             "api_enabled": bool(config.get("api.enabled")),
+            "api_tokens": tokens.allowed_most(),       # None (off), "counts" or "send"
             "mcp_enabled": bool(config.get("mcp.enabled")),
             "base_url": config.get("app.base_url") or "",
             "identities": config.get("mail.identities") or {"enabled": True, "allowed_domains": []},

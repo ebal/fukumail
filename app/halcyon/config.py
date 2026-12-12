@@ -53,7 +53,7 @@ DEFAULTS = {
         "batch": 500,               # headers fetched per round trip
     },
     "search": {"engine": "sqlite"},
-    "api": {"enabled": True},
+    "api": {"enabled": True, "tokens": "all"},
     "mcp": {"enabled": True, "allow_send": False},
     "admin": {"enabled": True},
     "plugins": {},

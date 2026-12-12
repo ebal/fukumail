@@ -341,6 +341,22 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .theme-card .preview { height: 4.2rem; border-radius: 8px; display: grid; grid-template-columns: 1fr 2fr; overflow: hidden; margin-bottom: .45rem; border: 1px solid rgba(0,0,0,.06); }
 .theme-card .name { font-size: .85rem; font-weight: 600; }
 .theme-card .mode { font-size: .74rem; color: var(--text-3); }
+.tok-form { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin: 1rem 0 .4rem; }
+.tok-form #tok-name { flex: 1 1 14rem; min-width: 0; }
+.tok-field { display: flex; flex-direction: column; gap: .2rem; font-size: .78rem; color: var(--text-2); }
+.tok-row { align-items: flex-start; }
+.tok-main { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.tok-title { overflow-wrap: anywhere; }
+.tok-acts { display: flex; gap: .4rem; flex-shrink: 0; }
+.tok-soon { color: var(--warn); }
+@media (max-width: 760px) {
+  .tok-form #tok-name { flex-basis: 100%; }
+  .tok-field { flex: 1; }
+  .tok-field select { width: 100%; }
+  .tok-form .btn { flex-basis: 100%; justify-content: center; }
+  .tok-row { flex-wrap: wrap; }
+  .tok-acts { width: 100%; justify-content: flex-end; }
+}
 .token-new { background: var(--success-soft); color: var(--success); border-radius: var(--radius); padding: .8rem 1rem; font-size: .85rem; margin: .6rem 0 1rem; overflow-wrap: anywhere; }
 .code { font-family: var(--font-mono); font-size: .8rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); padding: .7rem .85rem; overflow-x: auto; white-space: pre; color: var(--text); }
 .list-rows { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }

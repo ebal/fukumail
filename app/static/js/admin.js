@@ -164,7 +164,9 @@ function pageGeneral() {
 function pageApi() {
   return `<h1>API &amp; MCP</h1><p class="lead">People create their own tokens in the app (Settings → API &amp; agents). Here you decide what tokens may do.</p>
     ${section({ id: 'api', title: 'REST API', iconName: 'code', resetSection: 'api',
-      fields: [{ key: 'api.enabled', label: 'Allow API tokens', type: 'bool', hint: 'Off: tokens stop working for the REST API and for AI agents (MCP). The web app itself keeps working.' }],
+      fields: [{ key: 'api.enabled', label: 'Allow API tokens', type: 'bool', hint: 'Off: tokens stop working for the REST API and for AI agents (MCP). The web app itself keeps working.' },
+        { key: 'api.tokens', label: 'What tokens may do', type: 'select', options: [['all', 'Any level people choose'], ['counts', 'Only unread counts (Counts only tokens)']],
+          hint: 'People choose a level for each token: Counts only, Read, Read and change, or Send. With “Only unread counts”, every token works as Counts only. Tokens never change settings, and each lasts at most 90 days.' }],
       extra: '<p class="hint">Reference: <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a></p>' })}
     ${section({ id: 'mcp', title: 'MCP for AI agents', iconName: 'zap', resetSection: 'mcp',
       fields: [{ key: 'mcp.enabled', label: 'Enable the MCP endpoint (/mcp)', type: 'bool' },

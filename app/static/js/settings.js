@@ -117,18 +117,38 @@ function render(app, tab, body) {
   } else if (tab === 'api') {
     const base = me.app.base_url || location.origin;
     html += `<h3>API &amp; agents</h3>
-      <p class="muted">Let scripts and local AI agents read, search, tag and draft mail as you. Each token works like your password: keep it private, revoke it when done.</p>
-      <p class="hint">A token can't send mail unless you allow it when you create it. Without that it can't send, schedule, forward with filters or set a vacation reply, only write drafts for you to send.</p>
-      ${me.app.api_enabled ? '' : '<div class="banner">The administrator turned API tokens off, so they don\'t work for scripts or agents right now.</div>'}
-      <div class="row" style="margin:1rem 0 .4rem"><input class="input grow" id="tok-name" placeholder="Token name, e.g. Claude on my laptop"><button class="btn btn-primary" data-new-token>${icon('key')}Create token</button></div>
-      <label class="check-line" style="margin-bottom:1rem"><input type="checkbox" id="tok-send"> Allow sending mail</label>
+      <p class="muted">Let scripts, dashboards and AI agents use your mail. Give each one its own token, with only the level it needs. Keep tokens private, and revoke one when you're done with it.</p>
+      ${me.app.api_tokens ? '' : '<div class="banner">The administrator turned API tokens off, so they don\'t work for scripts or agents right now.</div>'}
+      ${me.app.api_tokens === 'counts' ? '<div class="banner">Your administrator allows only “Counts only” tokens.</div>' : ''}
+      <div class="tok-form">
+        <input class="input" id="tok-name" placeholder="Name, e.g. Claude on my laptop" aria-label="Token name">
+        <label class="tok-field"><span>Level</span><select class="input" id="tok-level">${TOKEN_LEVELS.filter(([id]) => me.app.api_tokens !== 'counts' || id === 'counts')
+          .map(([id, label]) => `<option value="${id}"${id === (me.app.api_tokens === 'counts' ? 'counts' : 'change') ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+        <label class="tok-field"><span>Lasts</span><select class="input" id="tok-days"><option value="7">7 days</option><option value="30">30 days</option><option value="90" selected>90 days</option></select></label>
+        <button class="btn btn-primary" data-new-token ${me.app.api_tokens ? '' : 'disabled'}>${icon('key')}Create token</button>
+      </div>
+      <p class="hint" id="tok-level-hint">${esc(TOKEN_HINTS[me.app.api_tokens === 'counts' ? 'counts' : 'change'])}</p>
       <div id="tok-new"></div>
       <div class="list-rows" id="tok-list"><div class="faint">Loading…</div></div>
+      <p class="hint" style="margin-top:.6rem">No token can change your settings. Tokens stop working on their end date: renew one here to keep it.</p>
       <h4>Connect an AI agent (MCP)</h4>
-      ${me.app.mcp_enabled && me.app.api_enabled ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
+      ${me.app.mcp_enabled && me.app.api_tokens === 'send' ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
       <div class="code">claude mcp add --transport http ${esc(me.app.name.toLowerCase().replace(/\W+/g, '-'))} ${esc(base)}/mcp \\
   --header "Authorization: Bearer YOUR_TOKEN"</div>
-      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get tools to list, search, read, tag, move and draft. They can send only with a token that allows it, and only if your administrator lets agents send.</p>` : `<p class="muted">${me.app.mcp_enabled ? 'Agents sign in with an API token, and those are turned off.' : 'MCP is turned off by the administrator.'}</p>`}
+      <p class="hint" style="margin-top:.6rem">Other clients: server URL <code>${esc(base)}/mcp</code>, header <code>Authorization: Bearer YOUR_TOKEN</code>. Agents get only the tools their token's level allows: a Read token reads, a “Read and change” token also tags, moves and drafts. Sending needs a Send token, and your administrator must let agents send.</p>` : `<p class="muted">${!me.app.mcp_enabled ? 'MCP is turned off by the administrator.' : me.app.api_tokens ? 'Agents need a Read token or higher, and your administrator allows only “Counts only” tokens.' : 'Agents sign in with an API token, and those are turned off.'}</p>`}
+      <h4>Dashboard widget</h4>
+      <p class="hint">Show unread mail on a dashboard with a “Counts only” token. For <a href="https://gethomepage.dev" target="_blank" rel="noopener">Homepage</a>:</p>
+      <div class="code">- Mail:
+    widget:
+      type: customapi
+      url: ${esc(base)}/api/unread?folder=INBOX
+      headers:
+        Authorization: Bearer YOUR_TOKEN
+      mappings:
+        - field: { folders: INBOX }
+          label: Inbox
+        - field: total
+          label: Unread</div>
       <h4>REST API</h4>
       <div class="code">curl -H "Authorization: Bearer YOUR_TOKEN" ${esc(base)}/api/messages?folder=INBOX&amp;limit=5</div>
       <p class="hint" style="margin-top:.6rem">Every endpoint is described at <a href="/api/docs" target="_blank" rel="noopener">/api/docs</a>.</p>`;
@@ -494,13 +514,34 @@ async function loadSessions(body) {
   } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
 }
 
+const TOKEN_LEVELS = [['counts', 'Counts only'], ['read', 'Read'], ['change', 'Read and change'], ['send', 'Send']];
+const TOKEN_HINTS = {
+  counts: 'Counts only: unread counts for a dashboard (GET /api/unread), nothing else.',
+  read: 'Read: list, search and read mail, contacts and calendars. It can\'t change anything.',
+  change: 'Read and change: also tag, move, delete and draft mail, and add events and tasks. It can\'t send.',
+  send: 'Send: everything above, plus sending, scheduling, filters and the vacation reply.',
+};
+const longDate = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const SOON = 14 * 86400;
+
+function tokenRow(t) {
+  const now = Date.now() / 1000;
+  const ends = !t.expires_at ? '' : t.expired ? '<span class="pill bad">expired</span>'
+    : `<span class="${t.expires_at - now < SOON ? 'tok-soon' : ''}">ends ${esc(longDate(t.expires_at))}</span>`;
+  const renew = t.expired || t.migrated || (t.expires_at && t.expires_at - now < SOON);
+  return `<div class="tok-row">${icon('key')}<span class="grow tok-main"><span class="tok-title">${esc(t.name)} <span class="faint">${esc(t.prefix)}…</span>
+      <span class="pill${t.access === 'send' ? ' warn' : ''}">${esc(t.label)}</span></span>
+      <span class="hint">${ends}${ends ? ' · ' : ''}${t.last_used ? 'used ' + esc(shortDate(t.last_used)) : 'never used'}</span>
+      ${t.migrated ? '<span class="hint">Made before token levels: it keeps what it could do, for 90 days from the update. Renew it to keep it longer.</span>' : ''}</span>
+    <span class="tok-acts">${renew ? `<button class="btn btn-sm" data-renew="${t.id}">Renew</button>` : ''}
+      <button class="btn btn-sm btn-danger" data-revoke="${t.id}">Revoke</button></span></div>`;
+}
+
 async function loadTokens(body) {
   const host = $('#tok-list', body);
   try {
     const { tokens } = await api('/api/tokens');
-    host.innerHTML = tokens.length ? tokens.map((t) => `<div>${icon('key')}<span class="grow">${esc(t.name)} <span class="faint">${esc(t.prefix)}…</span>${t.can_send ? ' <span class="pill">can send</span>' : ''}</span>
-      <span class="hint">${t.last_used ? 'used ' + shortDate(t.last_used) : 'never used'}</span>
-      <button class="btn btn-sm btn-danger" data-revoke="${t.id}">Revoke</button></div>`).join('') : '<div class="faint">No tokens yet</div>';
+    host.innerHTML = tokens.length ? tokens.map(tokenRow).join('') : '<div class="faint">No tokens yet</div>';
   } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
 }
 
@@ -600,14 +641,24 @@ export function openSettings(app, tab) {
     if (e.target.closest('[data-new-token]')) {
       try {
         const name = $('#tok-name', dlg).value || 'API token';
-        const canSend = $('#tok-send', dlg).checked;
-        if (canSend && !confirm('This token will be able to send mail as you. Create it?')) return;
-        const { token } = await api('/api/tokens', { method: 'POST', body: { name, can_send: canSend } });
-        $('#tok-send', dlg).checked = false;
+        const access = $('#tok-level', dlg).value;
+        const days = Number($('#tok-days', dlg).value);
+        if (access === 'send' && !confirm('This token will be able to send mail as you. Create it?')) return;
+        const { token } = await api('/api/tokens', { method: 'POST', body: { name, access, days } });
+        $('#tok-name', dlg).value = '';
         $('#tok-new', dlg).innerHTML = `<div class="token-new"><strong>Copy this token now</strong>, it won't be shown again:<div class="code" style="margin-top:.5rem">${esc(token)}</div></div>`;
         navigator.clipboard?.writeText(token).then(() => toast('Token copied')).catch(() => {});
         loadTokens(body);
       } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
+    const rn = e.target.closest('[data-renew]');
+    if (rn) {
+      try {
+        const { expires_at: until } = await api(`/api/tokens/${rn.dataset.renew}/renew`, { method: 'POST', body: { days: 90 } });
+        toast(`Renewed until ${longDate(until)}`);
+      } catch (err) { toast(err.message, { error: true }); }
+      loadTokens(body);
       return;
     }
     const rv = e.target.closest('[data-revoke]');
@@ -653,6 +704,7 @@ export function openSettings(app, tab) {
   dlg.onchange = async (e) => {
     const t = e.target;
     if (await accountsChange(app, body, e)) return;
+    if (t.id === 'tok-level') { $('#tok-level-hint', dlg).textContent = TOKEN_HINTS[t.value]; return; }
     if (t.dataset.pref === 'mark_read_open') app.setPref('mark_read', t.checked ? 'open' : 'never');
     if (t.dataset.pref === 'confirm_delete') app.setPref('confirm_delete', t.checked);
     if (t.dataset.folderVis) {

@@ -62,6 +62,7 @@ search:
 
 api:
   enabled: true         # personal API tokens (Settings → API & agents), for the REST API and MCP
+  tokens: all           # all: every level people choose | counts: only "Counts only" tokens (GET /api/unread)
 
 mcp:
   enabled: true         # Model Context Protocol endpoint at /mcp for AI agents
