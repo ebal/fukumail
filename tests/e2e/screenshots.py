@@ -67,7 +67,8 @@ def compose(page, phone=False):
     c = page.locator('.compose').last
     c.locator('input[aria-label="To"]').fill('Iris Mendel <iris@greenhouse.example>,')
     c.locator('input[aria-label="Subject"]').fill('Seeds for the south bed')
-    c.locator('textarea').first.fill("Hi Iris,\n\nI ordered the yellow pear tomatoes and two kinds of beans. "
+    # The formatted editor by default, the plain text box otherwise.
+    c.locator('.ed-area:visible, textarea:visible').first.fill("Hi Iris,\n\nI ordered the yellow pear tomatoes and two kinds of beans. "
                                      "They arrive next week, just in time for Thursday.\n\nSam")
     page.wait_for_timeout(600)
 
