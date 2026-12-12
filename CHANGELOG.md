@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-12
+
 ### Changed
 
 - The Archive icon is blue and the Junk icon green, next to the red Delete: in the message toolbar, the selection bar, the row buttons and the menus.
@@ -27,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/halcyon.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.
+- **Breaking:** POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/halcyon.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.
 
 ## [0.30.0] - 2026-12-12
 
