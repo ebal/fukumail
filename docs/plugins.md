@@ -76,6 +76,29 @@ def register(api):
         return {"text": f"{api.settings['greeting']} {args['name']}"}
 ```
 
+### Who may call a route
+
+`current_user` lets in the web app and API tokens. An API token has a level, and FukuMail
+checks it before your route runs: a **Counts only** token reaches only `GET /api/unread`,
+a **Read** token only GET and HEAD, and **Read and change** and **Send** tokens everything
+else. So:
+
+- A GET route must only read. Never change anything in one, or a Read token could do it.
+- A route that changes a **setting** (a switch, a rule, an account, a subscription) uses
+  `browser_user` instead. It refuses every API token, so a leaked token can't change how
+  FukuMail behaves:
+
+```python
+from halcyon.security import browser_user
+
+@api.router.put("/me")
+def set_on(body: dict = Body(...), user=Depends(browser_user)):
+    ...
+```
+
+- Anything that makes mail go out calls `service.check_may_send(user)`, which only **Send**
+  tokens pass.
+
 ### Hooks
 
 | Hook | Arguments | Return |

@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 
 from halcyon import db, net, security
-from halcyon.security import current_user
+from halcyon.security import browser_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_push_subs (
@@ -195,7 +195,7 @@ def register(api):
             "SELECT id, label, created, last_ok, substr(endpoint, 1, 60) endpoint FROM plugin_push_subs WHERE user_id=? ORDER BY created", (user.id,))]}
 
     @api.router.post("/subscribe")
-    def subscribe(body: dict, user=Depends(current_user)):
+    def subscribe(body: dict, user=Depends(browser_user)):
         endpoint = check_endpoint(body.get("endpoint"))
         keys = body.get("keys") or {}
         try:
@@ -211,7 +211,7 @@ def register(api):
         return {"ok": True}
 
     @api.router.post("/unsubscribe")
-    def unsubscribe(body: dict, user=Depends(current_user)):
+    def unsubscribe(body: dict, user=Depends(browser_user)):
         if body.get("id"):
             db.run("DELETE FROM plugin_push_subs WHERE id=? AND user_id=?", (int(body["id"]), user.id))
         else:
@@ -219,7 +219,7 @@ def register(api):
         return {"ok": True}
 
     @api.router.post("/test")
-    def test(user=Depends(current_user)):
+    def test(user=Depends(browser_user)):
         results = send_all(user.id, {"title": "FukuMail", "body": "Notifications work on this device.", "tag": "halcyon-test"})
         if not results:
             raise HTTPException(400, "No device is set up yet")

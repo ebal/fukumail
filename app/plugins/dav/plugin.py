@@ -26,7 +26,7 @@ from urllib.parse import unquote
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon.security import current_user, decrypt, encrypt
+from halcyon.security import browser_user, current_user, decrypt, encrypt
 
 _spec = importlib.util.spec_from_file_location("halcyon_dav_lib", os.path.join(os.path.dirname(__file__), "davlib.py"))
 davlib = importlib.util.module_from_spec(_spec)
@@ -680,11 +680,11 @@ def register(api):
         return {"accounts": [public(a) for a in load(user)], "allow_private": bool(api.settings.get("allow_private"))}
 
     @r.post("/accounts")
-    def r_add(body: dict = Body(...), user=Depends(current_user)):
+    def r_add(body: dict = Body(...), user=Depends(browser_user)):
         return add_account(user, body.get("url"), body.get("username"), body.get("password"), body.get("label"))
 
     @r.put("/accounts/{acc_id}")
-    def r_edit(acc_id: str, body: dict = Body(...), user=Depends(current_user)):
+    def r_edit(acc_id: str, body: dict = Body(...), user=Depends(browser_user)):
         return refresh_account(user, acc_id, body)
 
     @r.post("/accounts/{acc_id}/refresh")
@@ -694,7 +694,7 @@ def register(api):
         return out
 
     @r.delete("/accounts/{acc_id}")
-    def r_remove(acc_id: str, user=Depends(current_user)):
+    def r_remove(acc_id: str, user=Depends(browser_user)):
         save(user, [a for a in load(user) if a["id"] != acc_id])
         st = store(user)
         st.delete(f"cards:{acc_id}")
@@ -703,7 +703,7 @@ def register(api):
         return {"ok": True}
 
     @r.put("/collections")
-    def r_collection(body: dict = Body(...), user=Depends(current_user)):
+    def r_collection(body: dict = Body(...), user=Depends(browser_user)):
         return set_collection(user, body.get("account"), body.get("href"), body.get("enabled"), body.get("colour"),
                               body.get("label"))
 

@@ -22,7 +22,7 @@ from halcyon import db
 from halcyon.mail import accounts, parse
 from halcyon.mail.sync import sync_and_notify
 from halcyon.plugins import Storage, plugins
-from halcyon.security import current_user
+from halcyon.security import browser_user, current_user
 
 log = logging.getLogger("halcyon.plugin.tracker-stats")
 
@@ -401,7 +401,7 @@ def register(api):
         return {**stats(user.id, period), **state(user)}
 
     @api.router.put("/scope")
-    def put_scope(body: dict = Body(...), user=Depends(current_user)):
+    def put_scope(body: dict = Body(...), user=Depends(browser_user)):
         if body.get("scope") not in SCOPES:
             raise HTTPException(400, "Scope is inbox or all")
         store(user.id).set("scope", body["scope"])

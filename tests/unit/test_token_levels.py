@@ -174,3 +174,30 @@ def test_counts_tokens_cant_use_agents(fresh, monkeypatch):
                    "headers": [(b"authorization", f"Bearer {token}".encode()), (b"content-type", b"application/json")]}, receive)
     reply = asyncio.run(mcp.mcp_post(req))
     assert reply.status_code == 403 and b"unread counts only" in reply.body
+
+
+SETTINGS_ROUTES = {         # settings: only the web app changes them, at every token level
+    "core": [("PUT", "/me/prefs"), ("PUT", "/accounts/{account_id}/password"), ("POST", "/me/sessions/sign-out-others"),
+             ("POST", "/tokens"), ("POST", "/tokens/{token_id}/renew"), ("DELETE", "/tokens/{token_id}")],
+    "screener": [("put", "/me")], "triage": [("put", "/me")], "tracker-stats": [("put", "/scope")],
+    "push": [("post", "/subscribe"), ("post", "/unsubscribe"), ("post", "/test")],
+    "remote-images": [("post", "/rules"), ("delete", "/rules")],
+    "dav": [("post", "/accounts"), ("put", "/accounts/{acc_id}"), ("delete", "/accounts/{acc_id}"), ("put", "/collections")],
+}
+
+
+def test_settings_routes_are_browser_only():
+    from halcyon import api
+    for method, path in SETTINGS_ROUTES["core"]:
+        route = next(r for r in api.router.routes if r.path == "/api" + path and method in r.methods)
+        calls = [d.call for d in route.dependant.dependencies]
+        assert security.browser_user in calls, (method, path)
+
+
+@pytest.mark.parametrize("plugin", [p for p in SETTINGS_ROUTES if p != "core"])
+def test_plugin_settings_routes_are_browser_only(plugin):
+    import re
+    src = open(os.path.join(os.environ.get("HALCYON_APP", "app"), "plugins", plugin, "plugin.py")).read()
+    for method, path in SETTINGS_ROUTES[plugin]:
+        m = re.search(rf'@(?:api\.router|r)\.{method}\("{re.escape(path)}"\)\s*\n\s*def [^\n]*', src)
+        assert m and "Depends(browser_user)" in m.group(0), (plugin, method, path)

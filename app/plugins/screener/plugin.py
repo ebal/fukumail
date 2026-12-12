@@ -27,7 +27,7 @@ from halcyon import db, service
 from halcyon.mail import accounts
 from halcyon.mail.sync import sync_and_notify
 from halcyon.plugins import Storage, plugins
-from halcyon.security import _load_user, current_user
+from halcyon.security import _load_user, browser_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_screener_senders (
@@ -454,7 +454,7 @@ def register(api):
         return state(user)
 
     @api.router.put("/me")
-    def put_me(body: dict = Body(...), user=Depends(current_user)):
+    def put_me(body: dict = Body(...), user=Depends(browser_user)):
         on = body.get("on")
         if not isinstance(on, bool):
             raise HTTPException(400, "Say on: true or false")

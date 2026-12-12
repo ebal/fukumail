@@ -204,7 +204,7 @@ def get_sending(account_id: int, user: User = Depends(current_user)):
 
 
 @router.put("/accounts/{account_id}/password")
-def put_password(account_id: int, body: PasswordBody, request: Request, user: User = Depends(current_user)):
+def put_password(account_id: int, body: PasswordBody, request: Request, user: User = Depends(browser_user)):
     """Store a new mail password, after the mail server accepted it. Signs out every other
     session (`sessions_ended`)."""
     return service.change_password(user, account_id, body.password, request.cookies.get(SESSION_COOKIE))
@@ -217,7 +217,7 @@ def my_sessions(request: Request, user: User = Depends(current_user)):
 
 
 @router.post("/me/sessions/sign-out-others")
-def sign_out_others(request: Request, user: User = Depends(current_user)):
+def sign_out_others(request: Request, user: User = Depends(browser_user)):
     """Sign out everywhere else. Returns how many sessions `ended`. API tokens stay."""
     return service.sign_out_others(user, request.cookies.get(SESSION_COOKIE))
 
@@ -271,7 +271,7 @@ PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "sig
 
 
 @router.put("/me/prefs")
-def update_prefs(body: dict, user: User = Depends(current_user)):
+def update_prefs(body: dict, user: User = Depends(browser_user)):
     prefs = dict(user.prefs)
     for key, value in body.items():
         if key in PREF_KEYS:

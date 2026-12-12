@@ -20,7 +20,7 @@ from fastapi import Body, Depends, HTTPException
 
 from halcyon import db, service
 from halcyon.mail import accounts, cache, parse
-from halcyon.security import User, current_user
+from halcyon.security import User, browser_user, current_user
 
 _spec = importlib.util.spec_from_file_location("halcyon_triage_lib", os.path.join(os.path.dirname(__file__), "triagelib.py"))
 lib = importlib.util.module_from_spec(_spec)
@@ -178,7 +178,7 @@ def register(api):
                 "waiting": sum(1 for k in list(waiting) if k[0] == user.id)}
 
     @r.put("/me")
-    def set_on(body: dict = Body(...), user=Depends(current_user)):
+    def set_on(body: dict = Body(...), user=Depends(browser_user)):
         store(user.id).set("on", bool(body.get("on")))
         return status(user)
 

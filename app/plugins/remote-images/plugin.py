@@ -6,7 +6,7 @@ so CSS backgrounds, srcset and fonts are blocked too, not just <img>.
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
-from halcyon.security import current_user
+from halcyon.security import browser_user, current_user
 
 KINDS = ("message", "sender", "domain")
 
@@ -40,7 +40,7 @@ def register(api):
         return rules(user.id)
 
     @api.router.post("/rules")
-    def add_rule(rule: Rule, user=Depends(current_user)):
+    def add_rule(rule: Rule, user=Depends(browser_user)):
         if rule.kind not in KINDS or not rule.value.strip():
             raise HTTPException(400, "kind must be message, sender or domain")
         r = rules(user.id)
@@ -52,7 +52,7 @@ def register(api):
         return r
 
     @api.router.delete("/rules")
-    def remove_rule(kind: str, value: str, user=Depends(current_user)):
+    def remove_rule(kind: str, value: str, user=Depends(browser_user)):
         r = rules(user.id)
         if kind in r and value in r[kind]:
             r[kind].remove(value)
