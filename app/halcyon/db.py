@@ -256,6 +256,16 @@ MIGRATIONS = [
     # 4: an API token may send mail (directly, scheduled, or through filters and the vacation
     # reply) only when it was created to. Tokens made before this can't.
     """ALTER TABLE api_tokens ADD COLUMN can_send INTEGER NOT NULL DEFAULT 0;""",
+    # 5: token levels (counts | read | change | send, see tokens.py) and lifetimes. Existing
+    # tokens keep what they could do (send if they could send, else change) and get 90 days
+    # from the upgrade; `migrated` marks them so the token list can say so. can_send stays
+    # in step with the level, for an older FukuMail on the same database.
+    """ALTER TABLE api_tokens ADD COLUMN access TEXT NOT NULL DEFAULT 'change';
+       UPDATE api_tokens SET access = 'send' WHERE can_send = 1;
+       ALTER TABLE api_tokens ADD COLUMN expires_at INTEGER;
+       UPDATE api_tokens SET expires_at = CAST(strftime('%s', 'now') AS INTEGER) + 90 * 86400;
+       ALTER TABLE api_tokens ADD COLUMN migrated INTEGER NOT NULL DEFAULT 0;
+       UPDATE api_tokens SET migrated = 1;""",
 ]
 
 

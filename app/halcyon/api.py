@@ -5,7 +5,6 @@ Interactive docs: /api/docs
 import asyncio
 import json
 import re
-import secrets
 import time
 from typing import List, Optional
 
@@ -14,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, db, service, themes
+from . import __version__, db, service, themes, tokens
 from .config import config
 from .mail import accounts
 from .mail import imap as imapmod
@@ -22,8 +21,8 @@ from .mail import smtp as smtpmod
 from .mail import sync
 from .mail.imap import MailError
 from .plugins import plugins
-from .security import (SESSION_COOKIE, User, client_ip, create_session, current_user, drop_session,
-                       login_check, login_failed, login_ok, set_cookie, token_hash)
+from .security import (SESSION_COOKIE, User, browser_user, client_ip, create_session, current_user, drop_session,
+                       login_check, login_failed, login_ok, set_cookie)
 
 router = APIRouter(prefix="/api")
 
@@ -572,31 +571,37 @@ def suggest(q: str = "", user: User = Depends(current_user)):
 
 class TokenBody(BaseModel):
     name: str = "API token"
-    # Off: the token reads, searches, tags, moves and drafts, but can't send mail in any way
-    # (sending, scheduling, filters that forward, the vacation reply).
+    # counts | read | change | send (see tokens.py). Without it, the older can_send picks
+    # send or change.
+    access: str | None = None
     can_send: bool = False
+    days: int = tokens.MAX_DAYS
+
+
+class RenewBody(BaseModel):
+    days: int = tokens.MAX_DAYS
 
 
 @router.get("/tokens")
-def tokens(user: User = Depends(current_user)):
-    rows = db.q("SELECT id, name, prefix, created_at, last_used, can_send FROM api_tokens WHERE user_id=? ORDER BY id",
-                (user.id,))
-    return {"tokens": [{**dict(r), "can_send": bool(r["can_send"])} for r in rows]}
+def list_tokens(user: User = Depends(current_user)):
+    """Your API tokens, without the tokens themselves: level, expiry and last use."""
+    return service.api_tokens(user)
 
 
 @router.post("/tokens")
-def new_token(body: TokenBody, user: User = Depends(current_user)):
-    """A new API token. `can_send` lets it send mail; without it, it can only draft."""
-    if user.via != "cookie":
-        raise HTTPException(403, "Create tokens from the web interface")
-    token = "hal_" + secrets.token_urlsafe(32)
-    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, can_send) VALUES(?,?,?,?,?,?)",
-           (user.id, body.name.strip()[:60] or "API token", token_hash(token), token[:10], int(time.time()), int(body.can_send)))
-    return {"token": token}
+def new_token(body: TokenBody, user: User = Depends(browser_user)):
+    """A new API token at a level, lasting `days` (at most 90). Only from the web app."""
+    return service.new_api_token(user, body.name, body.access or ("send" if body.can_send else tokens.DEFAULT_LEVEL), body.days)
+
+
+@router.post("/tokens/{token_id}/renew")
+def renew_token(token_id: int, body: RenewBody, user: User = Depends(browser_user)):
+    """Another `days` (at most 90) from today. Only from the web app."""
+    return service.renew_api_token(user, token_id, body.days)
 
 
 @router.delete("/tokens/{token_id}")
-def revoke_token(token_id: int, user: User = Depends(current_user)):
+def revoke_token(token_id: int, user: User = Depends(browser_user)):
     db.run("DELETE FROM api_tokens WHERE id=? AND user_id=?", (token_id, user.id))
     return {"ok": True}
 

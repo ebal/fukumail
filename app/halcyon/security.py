@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException, Request
 
-from . import db
+from . import db, tokens
 from .config import config
 
 SESSION_COOKIE = "halcyon_session"
@@ -90,6 +90,7 @@ class User:
     prefs: dict = field(default_factory=dict)
     via: str = "cookie"
     can_send: bool = True     # False for an API token that wasn't created to send
+    access: str | None = None  # an API token's level (tokens.LEVELS); None for browser sessions
 
 
 def _session_user_id(token, kind):
@@ -116,16 +117,22 @@ def bearer_user(request: Request):
     if not auth.lower().startswith("bearer "):
         return None
     token = auth[7:].strip()
-    row = db.one("SELECT id, user_id, last_used, can_send FROM api_tokens WHERE token_hash=?", (token_hash(token),))
+    row = db.one("SELECT * FROM api_tokens WHERE token_hash=?", (token_hash(token),))
     if not row:
         return None
-    # "Last used" is shown to the minute: an agent making many calls needn't write each time.
     now = int(time.time())
+    if row["expires_at"] and row["expires_at"] <= now:
+        raise HTTPException(401, "This token expired. Renew it or make a new one in Settings → API & agents.")
+    access = tokens.effective(tokens.level_of(row))
+    if access is None:
+        raise HTTPException(403, "API tokens are turned off by the administrator")
+    # "Last used" is shown to the minute: an agent making many calls needn't write each time.
     if not row["last_used"] or now - row["last_used"] >= LAST_USED_EVERY:
         db.run("UPDATE api_tokens SET last_used=? WHERE id=?", (now, row["id"]))
     user = _load_user(row["user_id"], "token")
     if user:
-        user.can_send = bool(row["can_send"])
+        user.access = access
+        user.can_send = access == "send"
     return user
 
 
@@ -158,6 +165,16 @@ def current_user(request: Request) -> User:
         user = bearer_user(request)
     if not user:
         raise HTTPException(401, "Not signed in")
+    return user
+
+
+def browser_user(request: Request) -> User:
+    """FastAPI dependency for settings: the signed-in user, from the web app only. API tokens
+    can't change settings at any level, so a leaked token can't widen what it, or a new
+    token, may do, or point mail somewhere else."""
+    user = current_user(request)
+    if user.via != "cookie":
+        raise HTTPException(403, "Change this in FukuMail's settings, in the web app: API tokens can't change settings")
     return user
 
 

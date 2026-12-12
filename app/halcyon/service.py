@@ -2,6 +2,7 @@
 import hmac
 import json
 import logging
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -9,12 +10,13 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from . import db, net
+from . import db, net, tokens
 from .config import config
 from .errors import BadInput
 from .mail import accounts, cache, imap, parse, query, smtp, sync
 from .mail.imap import MailError
 from .plugins import plugins
+from .security import token_hash
 
 log = logging.getLogger("halcyon.service")
 
@@ -945,6 +947,45 @@ def change_password(user, account_id, password, current_token=None):
     imap.pool.drop(acc.id)
     ended = end_sessions(user.id, keep_token=current_token if user.via == "cookie" else None)
     return {**sending(user, acc.id), "sessions_ended": ended}
+
+
+# --- API tokens ------------------------------------------------------------------
+
+def api_tokens(user):
+    """The person's API tokens, newest last, without the tokens themselves."""
+    now = int(time.time())
+    out = []
+    for r in db.q("SELECT * FROM api_tokens WHERE user_id=? ORDER BY id", (user.id,)):
+        level = tokens.level_of(r)
+        out.append({"id": r["id"], "name": r["name"], "prefix": r["prefix"], "created_at": r["created_at"],
+                    "last_used": r["last_used"], "access": level, "label": tokens.LABELS[level],
+                    "can_send": level == "send", "expires_at": r["expires_at"],
+                    "expired": bool(r["expires_at"] and r["expires_at"] <= now), "migrated": bool(r["migrated"])})
+    return {"tokens": out, "levels": [{"id": k, "label": tokens.LABELS[k]} for k in tokens.LEVELS],
+            "max_days": tokens.MAX_DAYS, "allowed": tokens.allowed_most()}
+
+
+def new_api_token(user, name, level, days):
+    level, expires = tokens.check_level(level), tokens.expires_in(days)
+    most = tokens.allowed_most()
+    if most is None:
+        raise HTTPException(403, "API tokens are turned off by the administrator")
+    if tokens.RANK[level] > tokens.RANK[most]:
+        raise HTTPException(400, "Your administrator allows only “Counts only” tokens")
+    token = "hal_" + secrets.token_urlsafe(32)
+    db.run("""INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, can_send, access, expires_at)
+              VALUES(?,?,?,?,?,?,?,?)""",
+           (user.id, str(name or "").strip()[:60] or "API token", token_hash(token), token[:10], int(time.time()),
+            int(level == "send"), level, expires))
+    return {"token": token, "access": level, "expires_at": expires}
+
+
+def renew_api_token(user, token_id, days):
+    expires = tokens.expires_in(days)
+    if not db.one("SELECT 1 FROM api_tokens WHERE id=? AND user_id=?", (int(token_id), user.id)):
+        raise HTTPException(404, "No such token")
+    db.run("UPDATE api_tokens SET expires_at=?, migrated=0 WHERE id=? AND user_id=?", (expires, int(token_id), user.id))
+    return {"ok": True, "expires_at": expires}
 
 
 def _browser_only(user):
