@@ -302,6 +302,32 @@ check("tokens show whether they may send", listed == {"t": False, "s": True}, li
 tok, plain = sender, tok
 check("a token made to send sees the vacation tool", "set_vacation_reply" in {t["name"] for t in mcp("tools/list")["result"]["tools"]})
 tok = plain
+
+# --- token levels and /api/unread
+def bearer_json(path, token):
+    req = urllib.request.Request(BASE + path, headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())
+
+
+counts = call("POST", "/api/tokens", {"name": "widget", "access": "counts", "days": 7})["token"]
+reader = call("POST", "/api/tokens", {"name": "reader", "access": "read", "days": 30})["token"]
+u = bearer_json("/api/unread?folder=INBOX&folder=Sent", counts)
+check("a Counts only token reads unread counts", set(u.get("folders", {})) == {"INBOX", "Sent"}
+      and u["total"] == sum(u["folders"].values()) and u["account"] == acc, u)
+check("the counts match the browser's", call("GET", "/api/unread?folder=INBOX")["folders"]["INBOX"] == u["folders"]["INBOX"])
+check("a Counts only token reaches nothing else", bearer("GET", "/api/folders", counts) == 403
+      and bearer("GET", "/api/messages?account=1&folder=INBOX", counts) == 403)
+check("a Counts only token can't use agents", bearer("POST", "/mcp", counts, {"jsonrpc": "2.0", "id": 1, "method": "ping"}) == 403)
+check("an unknown folder is refused", bearer("GET", "/api/unread?folder=Nope", counts) == 400)
+check("a Read token reads", bearer("GET", "/api/folders", reader) == 200)
+check("a Read token can't change mail", bearer("POST", "/api/tags", reader, {"name": "x"}) == 403)
+check("no token changes settings", bearer("PUT", "/api/me/prefs", sender, {"theme": "dark"}) == 403)
+check("no token makes or revokes tokens", bearer("POST", "/api/tokens", sender, {"name": "x"}) == 403
+      and bearer("DELETE", "/api/tokens/1", sender) == 403)
+levels = {t["name"]: (t["access"], t["expires_at"] is not None) for t in call("GET", "/api/tokens")["tokens"]}
+check("tokens show their level and end", levels == {"t": ("change", True), "s": ("send", True), "widget": ("counts", True),
+                                                    "reader": ("read", True)}, levels)
 sess = call("GET", "/api/me/sessions")["sessions"]
 check("sessions list this device", [s["current"] for s in sess].count(True) == 1 and all("token_hash" not in s for s in sess), sess)
 check("tokens can't list sessions", bearer("GET", "/api/me/sessions", tok) == 403)

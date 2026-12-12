@@ -8,7 +8,7 @@ import re
 import time
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -189,6 +189,15 @@ class SmtpBody(BaseModel):
 
 class DefaultSmtpBody(BaseModel):
     id: int = 0
+
+
+@router.get("/unread")
+def get_unread(folder: List[str] = Query(default=[]), account: Optional[str] = None, user: User = Depends(current_user)):
+    """Unread counts: `?folder=INBOX&folder=Work` (one per folder, at most 20; none = the Inbox),
+    `account=` id or address (default the first). The one route Counts only tokens reach."""
+    if user.access == "counts":
+        tokens.counts_limit.check(user.id)
+    return service.unread_counts(user, account, folder)
 
 
 @router.get("/accounts/{account_id}/quota")

@@ -886,6 +886,71 @@ def _checked(fn, *args, **kwargs):
         raise HTTPException(400, str(exc)) from exc
 
 
+# --- unread counts (GET /api/unread) ---------------------------------------------------
+
+UNREAD_TTL = 60             # seconds a folder's count is answered from memory
+NAMES_TTL = 600             # seconds the account's folder names are
+MAX_UNREAD_FOLDERS = 20
+_unread_cache = {}          # (account id, folder id) -> (time, unread)
+_names_cache = {}           # account id -> (time, {name or id: folder id})
+
+
+def _account_for(user, account):
+    """An account by id or address; the first one when none is named."""
+    mine = accounts.for_user(user.id)
+    if not mine:
+        raise HTTPException(400, "No mail account yet")
+    if account in (None, ""):
+        return mine[0]
+    text = str(account).strip()
+    found = next((a for a in mine if str(a.id) == text or a.email.lower() == text.lower()), None)
+    if not found:
+        raise HTTPException(400, f"No account {text}")
+    return found
+
+
+def _folder_names(acc, be, fresh=False):
+    hit = _names_cache.get(acc.id)
+    if hit and not fresh and time.time() - hit[0] < NAMES_TTL:
+        return hit[1]
+    names = {}
+    for f in be.folders():
+        names[f["id"]] = names[f["path"]] = names[f["path"].lower()] = f["id"]
+    _names_cache[acc.id] = (time.time(), names)
+    return names
+
+
+@mail_errors
+def unread_counts(user, account=None, folders=()):
+    """Unread mail in some folders of one account: {"account", "folders": {name: n}, "total"}.
+    Folders by name ("Work/Projects") or id; none means the Inbox. Each count is at most a
+    minute old, so a dashboard polling it doesn't load the mail server."""
+    wanted = list(dict.fromkeys(str(f).strip() for f in folders if str(f).strip())) or ["INBOX"]
+    if len(wanted) > MAX_UNREAD_FOLDERS:
+        raise HTTPException(400, f"Ask for at most {MAX_UNREAD_FOLDERS} folders")
+    acc = _account_for(user, account)
+    be = accounts.backend(acc)
+    out = {}
+    for name in wanted:
+        if name.upper() == "INBOX":
+            fid = "INBOX"
+        else:
+            names = _folder_names(acc, be)
+            fid = names.get(name) or names.get(name.lower())
+            if fid is None:             # made or renamed since: look once more
+                names = _folder_names(acc, be, fresh=True)
+                fid = names.get(name) or names.get(name.lower())
+            if fid is None:
+                raise HTTPException(400, f"No folder called {name}")
+        hit = _unread_cache.get((acc.id, fid))
+        if hit and time.time() - hit[0] < UNREAD_TTL:
+            out[name] = hit[1]
+        else:
+            out[name] = be.unread_count(fid)[0]
+            _unread_cache[(acc.id, fid)] = (time.time(), out[name])
+    return {"account": acc.id, "folders": out, "total": sum(out.values())}
+
+
 _quota_cache = {}
 QUOTA_TTL = 600             # seconds: the server is asked at most every 10 minutes per account
 

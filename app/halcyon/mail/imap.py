@@ -424,6 +424,11 @@ class ImapBackend:
                    "uidnext=NULL, modseq=NULL, exists_count=NULL, complete=0",
                    (self.account.id, folder, uidvalidity))
 
+    # -- counts --
+    def unread_count(self, folder):
+        """(unread, total) of one folder, by STATUS: no need to open it."""
+        return self.run(lambda conn: self._status(conn, folder))
+
     # -- quota --
     def quota(self):
         """(used, limit) in bytes of the storage quota the Inbox counts against, or None when

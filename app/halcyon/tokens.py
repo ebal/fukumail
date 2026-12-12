@@ -13,6 +13,7 @@ Tokens expire after at most MAX_DAYS and can be renewed from the browser.
 This lives in the core on purpose: the check runs on every request, and a plugin that is
 switched off or fails to load would leave tokens with full access.
 """
+import threading
 import time
 
 from fastapi import HTTPException
@@ -81,6 +82,32 @@ def may(user, level):
         return True
     have = getattr(user, "access", None) or ("send" if getattr(user, "can_send", False) else DEFAULT_LEVEL)
     return RANK.get(have, -1) >= RANK[level]
+
+
+class RequestLimit:
+    """At most `limit` requests a `window` per key (a Counts only token's owner): a widget
+    polls, but a leaked key shouldn't hammer the mail server."""
+
+    def __init__(self, limit=60, window=60, max_keys=10000):
+        self.limit, self.window, self.max_keys = limit, window, max_keys
+        self._hits = {}
+        self._lock = threading.Lock()
+
+    def check(self, key):
+        now = time.time()
+        with self._lock:
+            if len(self._hits) >= self.max_keys:
+                self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < self.window}
+            hits = [t for t in self._hits.get(key, []) if now - t < self.window]
+            if len(hits) >= self.limit:
+                self._hits[key] = hits
+                raise HTTPException(429, f"Too many requests: at most {self.limit} a minute",
+                                    headers={"Retry-After": str(int(self.window - (now - hits[0])) + 1)})
+            hits.append(now)
+            self._hits[key] = hits
+
+
+counts_limit = RequestLimit()
 
 
 def check_request(user, method, path):
