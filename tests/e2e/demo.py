@@ -136,6 +136,15 @@ mk('Jonas Berg <jonas@northwind.example>', 'Q4 report and budget',
            ('minutes.docx', 'application', 'vnd.openxmlformats-officedocument.wordprocessingml.document', tiny_docx()),
            ('budget.xlsx', 'application', 'vnd.openxmlformats-officedocument.spreadsheetml.sheet', tiny_xlsx())])
 
+# A canary for the browser checks: a script tag, an inline handler and a javascript: iframe
+# in the HTML. If any of it runs, the browser test fails.
+mk('Mallory <mallory@evil.example>', 'Canary: scripts stay scripts',
+   "This message carries a script tag and an image with an inline handler. None of it runs.",
+   ago=HOUR * 3, headers=auth('evil.example'),
+   html='<p>Ordinary text.</p><script>window.__canary = (window.__canary || 0) + 1;</script>'
+        '<img src="https://nowhere.invalid/x.png" onerror="window.__canary = (window.__canary || 0) + 100">'
+        '<iframe src="javascript:window.__canary = 999"></iframe>')
+
 # A newsletter with trackers and List-Unsubscribe (tracker blocker, unsubscribe).
 mk('The Weekly Loaf <hello@weeklyloaf.example>', 'This week: the 3-day sourdough',
    'Day one, feed the starter. Day two, mix and fold. Day three, bake.', ago=HOUR * 6,

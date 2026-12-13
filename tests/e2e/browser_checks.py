@@ -1,0 +1,185 @@
+"""The UI as a person sees it: the checks the HTTP end-to-end tests cannot make.
+
+Runs against a FukuMail filled by tests/e2e/demo.py inside the compose stack, in a real
+browser. Each check prints "ok <name>" or raises; the script exits 1 when any fails.
+Only=<comma,separated,names> runs a subset, for debugging.
+"""
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+BASE = os.environ.get("BASE", "http://halcyon:8780")
+ONLY = [x for x in os.environ.get("ONLY", "").split(",") if x]
+ME, PW = "me@example.com", "pw"
+
+
+def login(page):
+    page.goto(BASE + "/")
+    page.wait_for_selector("#email", timeout=20000)
+    page.fill("#email", ME)
+    page.fill("#password", PW)
+    page.click("#submit")
+    page.wait_for_selector("li.msg", timeout=20000)
+
+
+def open_message(page, subject):
+    page.get_by_text(subject, exact=False).first.click()
+    page.wait_for_selector(".body-frame", timeout=15000)
+
+
+def body_frame(page):
+    """The sandboxed frame the mail HTML lives in."""
+    return [f for f in page.frames if f is not page.main_frame][-1]
+
+
+def check_inbox_lists(page):
+    assert page.locator("li.msg").count() > 0, "no rows in the inbox"
+    assert page.get_by_text("Canary: scripts stay scripts").first.is_visible(), "the canary row is missing"
+
+
+def check_scripts_stay_inert(page):
+    open_message(page, "Canary: scripts stay scripts")
+    fr = body_frame(page)
+    assert fr.evaluate("() => window.__canary") is None, "something in the mail ran"
+    assert fr.locator("script").count() == 0, "a script tag survived sanitising"
+    assert fr.get_by_text("Ordinary text.").first.is_visible(), "the mail body is not shown"
+
+
+def check_rows_semantics(page):
+    assert page.locator('#list [role="option"]').count() == 0, "rows are still listbox options"
+    sel = page.locator('li.msg[aria-current="true"]')
+    assert sel.count() == 1, "the open row is not announced with aria-current"
+
+
+def check_focus_ring(page):
+    page.keyboard.press("Tab")
+    style = page.evaluate("() => getComputedStyle(document.activeElement).outlineStyle")
+    assert style == "solid", f"no focus ring after Tab (outline {style})"
+
+
+def check_dark_theme_darkens_mail(page):
+    page.click("#settings-btn")
+    page.wait_for_timeout(300)
+    assert page.get_by_text("Dark mail", exact=False).first.is_visible(), "no dark-mail settings tab"
+    page.locator('.theme-card[data-theme="tokyo-night"]').click()
+    page.wait_for_timeout(600)
+    page.click(".settings-body .close")
+    page.wait_for_timeout(300)
+    open_message(page, "This week: the 3-day sourdough")   # HTML mail: the frame to darken
+    try:
+        page.wait_for_selector(".body-frame.dark-mail-frame", timeout=10000)
+    except Exception as exc:  # noqa: BLE001 - report it as the check's failure
+        raise AssertionError("the message frame stayed light") from exc
+
+
+def check_settings_nav_scrolls(page):
+    page.set_viewport_size({"width": 1280, "height": 700})
+    page.click("#settings-btn")
+    page.wait_for_timeout(400)
+    m = page.evaluate("""() => {
+        const nav = document.querySelector('.settings-nav');
+        return {scroll: nav.scrollHeight, client: nav.clientHeight};
+    }""")
+    assert m["scroll"] > m["client"], "the settings nav does not scroll"
+    ok = page.evaluate("""() => {
+        const nav = document.querySelector('.settings-nav');
+        nav.scrollTop = nav.scrollHeight;
+        const items = nav.querySelectorAll('.nav-item');
+        const last = items[items.length - 1].getBoundingClientRect();
+        const box = nav.getBoundingClientRect();
+        return last.top >= box.top - 1 && last.bottom <= box.bottom + 1;
+    }""")
+    assert ok, "the last settings section is not reachable by scrolling"
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.click(".settings-body .close")
+    page.wait_for_timeout(300)
+
+
+def check_compose_send_sent(page):
+    page.click("#compose-btn")
+    page.wait_for_selector(".compose", timeout=8000)
+    page.fill('.compose input[aria-label="To"]', "iris@greenhouse.example,")
+    page.fill('.compose input[aria-label="Subject"]', "Browser test send")
+    area = page.locator(".compose .ed-area, .compose textarea").first
+    area.click()
+    page.keyboard.type("Sent by the browser checks.")
+    page.click('.compose [data-c="send"]')
+    # The composer closing is the send working; then Sent gets the message and the list loads it.
+    page.wait_for_selector(".compose", state="detached", timeout=20000)
+    page.get_by_text("Sent", exact=True).first.click()
+    page.wait_for_selector("text=Browser test send", timeout=20000)
+    assert page.get_by_text("Browser test send").first.is_visible(), "the sent message is not in Sent"
+
+
+def check_phone_nav_and_fab(page):
+    assert page.locator("#drawer-btn").is_visible(), "no drawer button on a phone"
+    assert page.locator("#fab-compose").is_visible(), "no compose button on a phone"
+    page.click("#drawer-btn")
+    page.wait_for_timeout(400)
+    assert page.locator(".sidebar").is_visible(), "the drawer does not open"
+
+
+CHECKS = [
+    ("inbox lists the demo mail", check_inbox_lists),
+    ("mail scripts stay inert", check_scripts_stay_inert),
+    ("rows carry list semantics, not options", check_rows_semantics),
+    ("a keyboard focus ring is visible", check_focus_ring),
+    ("a dark theme darkens the mail", check_dark_theme_darkens_mail),
+    ("the settings nav scrolls on its own", check_settings_nav_scrolls),
+    ("compose, send, and find it in Sent", check_compose_send_sent),
+]
+
+
+def close_settings(page):
+    """Leave the settings dialog closed after every check, so one failure cannot cascade."""
+    btn = page.locator(".settings-body .close")
+    if btn.count():
+        btn.first.click()
+        page.wait_for_timeout(200)
+
+
+def main():
+    failures = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        login(page)
+        for name, fn in CHECKS:
+            if ONLY and name not in ONLY:
+                continue
+            try:
+                fn(page)
+                print("ok  ", name)
+            except Exception as exc:  # noqa: BLE001 - a failing check is a result, not a crash
+                failures.append(name)
+                print("FAIL", name, "->", str(exc).splitlines()[0][:160])
+            finally:
+                try:
+                    close_settings(page)
+                except Exception:  # noqa: BLE001 - cleanup must not mask the failure
+                    pass
+        ctx.close()
+
+        mctx = browser.new_context(**p.devices["iPhone 14"])
+        mpage = mctx.new_page()
+        login(mpage)
+        if not ONLY or "phone: the drawer and the compose button" in ONLY:
+            try:
+                check_phone_nav_and_fab(mpage)
+                print("ok  ", "phone: the drawer and the compose button")
+            except Exception as exc:  # noqa: BLE001
+                failures.append("phone")
+                print("FAIL phone: the drawer and the compose button ->", str(exc).splitlines()[0][:160])
+        mctx.close()
+        browser.close()
+    if failures:
+        print("FAILED:", ", ".join(failures))
+        return 1
+    print("ALL GOOD")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
