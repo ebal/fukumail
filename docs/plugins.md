@@ -145,6 +145,9 @@ instead of keeping the dict. `sieve` exports `read(user, account)` (its state, w
 `available` and the filter `model`) and `write(user, model, account)`, which `screener` uses to
 add and remove its rules; `write` still refuses API tokens that may not send. `tracker-blocker` exports
 `report(html)` (`{pixels: [{host, company}], links}`), which `tracker-stats` counts with, and `rules()`, a short fingerprint that changes when its rules do.
+`phishing-check` exports `links(html)` (`[(href, text)]`) and `registered(host)` (`mail.example.co.uk` → `example.co.uk`),
+and `sender-trust` exports `auth(parsed)` (`{spf, dkim, dmarc}` as the receiving server reported them, `{}` when it
+didn't); `junk-stats` uses all three.
 
 Routes are only reachable while the plugin is enabled. MCP tools only appear while it is
 enabled.

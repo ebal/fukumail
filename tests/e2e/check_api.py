@@ -919,6 +919,54 @@ while time.time() < end:
     time.sleep(3)
 check("tracker stats: checked again, same findings", not s_["scanning"] and any(c["name"] == "Mailchimp" for c in s_["companies"]), s_)
 
+# --- junk report: scan Junk, read links, senders and servers, share without anything personal ---
+import email.utils  # noqa: E402
+import imaplib  # noqa: E402
+
+JS = "/api/plugins/junk-stats"
+check("junk report: waits for a scan", call("GET", f"{JS}/stats").get("started") is False)
+im = imaplib.IMAP4("greenmail", 3143)
+im.login("me@example.com", "pw")
+im.append(junk, None, None, (
+    "Received: from vps.cheaphost.example (vps.cheaphost.example [45.83.12.7]) by mx.example.com\r\n"
+    "Authentication-Results: mx.example.com; spf=fail; dkim=none; dmarc=fail (p=reject)\r\n"
+    "From: Bank <alert@bank-secure.example>\r\nTo: me@example.com\r\nSubject: Verify now\r\nMessage-ID: <spam-1@bank-secure.example>\r\n"
+    f"Date: {email.utils.formatdate()}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+    '<a href="https://login.bank-secure.example/v">Verify</a> <a href="mailto:x@example.com">mail</a>\r\n').encode())
+im.logout()
+check("junk report: scan starts", call("POST", f"{JS}/scan").get("started") is True)
+end = time.time() + 90
+while time.time() < end:
+    j_ = call("GET", f"{JS}/stats?period=7d")
+    if not j_["scanning"] and j_["junk"]:
+        break
+    time.sleep(3)
+check("junk report: the spam is counted", j_["junk"] >= 1 and j_["spoofed"] >= 1, j_)
+check("junk report: link domain, sender domain and server",
+      any(d["domain"] == "bank-secure.example" for d in j_["link_domains"])
+      and any(d["domain"] == "bank-secure.example" and d["failed"] for d in j_["sender_domains"])
+      and any(x["server"] == "cheaphost.example" for x in j_["relays"]), j_)
+check("junk report: refuses an unknown period", call("GET", f"{JS}/stats?period=forever", expect=400) is not None)
+md = call("GET", f"{JS}/share?period=7d&format=md", raw=True)
+check("junk report: shared text has the spam, defanged, and nothing of mine",
+      "bank-secure[.]example" in md and "me@example.com" not in md and "Verify now" not in md, md[:300])
+check("junk report: blocklist", "bank-secure.example" in call("GET", f"{JS}/share?period=7d&format=txt", raw=True))
+check("junk report: refuses an unknown format", call("GET", f"{JS}/share?format=exe", expect=400) is not None)
+link = call("POST", f"{JS}/shared", {"period": "7d"})
+check("junk report: public link made", bool(link.get("token")) and len(link.get("links", [])) == 1, link)
+with urllib.request.urlopen(BASE + f"{JS}/public/{link['token']}", timeout=30) as r:      # no cookies: anyone
+    page_, csp = r.read().decode(), r.headers.get("Content-Security-Policy", "")
+check("junk report: anyone with the link sees it, locked down",
+      "bank-secure[.]example" in page_ and "me@example.com" not in page_ and "default-src 'none'" in csp, csp)
+call("DELETE", f"{JS}/shared/{link['token']}")
+try:
+    urllib.request.urlopen(BASE + f"{JS}/public/{link['token']}", timeout=30)
+    gone_ = 200
+except urllib.error.HTTPError as e:
+    gone_ = e.code
+check("junk report: a revoked link is gone", gone_ == 404, gone_)
+check("junk report: MCP tool", "junk_stats" in [t["name"] for t in mcp("tools/list")["result"]["tools"]])
+
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
 with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:

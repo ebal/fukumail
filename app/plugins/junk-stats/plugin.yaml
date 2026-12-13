@@ -1,0 +1,24 @@
+id: junk-stats
+name: Junk report
+description: >-
+  What lands in your Junk folder and where it comes from: a Junk report page under Apps
+  with the domains spam links point to, the sending domains that fail SPF, DKIM or DMARC,
+  the servers that delivered it, Junk per day or month, and good mail that may have been
+  filed as Junk by mistake. Each person starts it with "Scan my Junk"; new Junk is checked
+  as it arrives, and the numbers stay after Junk is emptied. The report can be shared
+  without anything personal in it: as text, CSV, JSON, a blocklist file or a public link.
+  Links are never opened. Uses the Phishing check's link reading and Sender trust's
+  authentication results when those plugins are on.
+version: 0.1.0
+author: FukuMail
+category: privacy
+enabled_by_default: true
+settings:
+  - key: keep_months
+    type: number
+    label: Keep records for (months; 0 keeps them all)
+    default: 0
+  - key: public_links
+    type: boolean
+    label: Let people share their report as a public link
+    default: true
