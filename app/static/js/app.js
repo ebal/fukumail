@@ -2059,6 +2059,7 @@ const appApi = {
   focusSearch: () => { el.search.focus(); el.search.select(); },
   openSettings: (tab) => openSettings(appApi, tab),
   addReaderAction(a) { readerActions.push(a); renderReaderBar(); },
+  renderReaderBar: () => renderReaderBar(),     // redraw the reader toolbar (an action's label or icon changed)
   addView(v) {
     const at = v.after ? views.findIndex((x) => x.id === v.after) : -1;   // `after`: place it below that view
     if (at >= 0) views.splice(at + 1, 0, v); else views.push(v);

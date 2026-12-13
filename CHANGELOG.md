@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Dark mail plugin: in a dark theme, HTML mail takes the theme's colours instead of glaring white paper. Light backgrounds turn dark in the same colour (white becomes the theme's surface), dark text turns light, and pictures and parts that have their own dark background or a background picture stay as they are. **Original colours** in the reader's toolbar shows a message as it was sent and is remembered per sender. It follows the moon/sun switch while a message is open. Runs in the browser; the mail isn't changed.
+- Plugins can redraw the reader toolbar with `app.renderReaderBar()`; a reader action's `label` and `icon` may be getters.
+
 - Junk report plugin (first version): a **Junk report** page under Apps. **Scan my Junk** reads your Junk folder in the background, without marking anything read or opening any link, and shows the domains spam links point to, the sending domains and how many failed SPF, DKIM or DMARC, the servers that delivered it, and a bar per day or month, for the last 7 or 30 days, 12 months or all time. The numbers stay after Junk is emptied. Messages over 2 MB are skipped. Agents get the `junk_stats` MCP tool.
 - Junk report: **Maybe not spam** lists senders still in Junk who passed DKIM or DMARC and whom you know (you wrote to them, or have their mail outside Junk), with **Not junk**.
 - Junk report: share it to help others block the same spam, as text to paste, CSV, JSON, a blocklist of link domains, or a public link that shows the report as it was when made, and that you can revoke. Shared copies leave out your addresses and domains, names, subjects and all mail from people you know, and write domains as `example[.]com`. Admins can turn public links off (Admin → Plugins → Junk report).

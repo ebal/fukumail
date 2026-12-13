@@ -1,0 +1,2 @@
+/* Dark mail: the frame around a darkened message takes the theme's surface. */
+.body-frame.dark-mail-frame { background: var(--surface); border-color: var(--border); }

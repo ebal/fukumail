@@ -1,0 +1,17 @@
+id: dark-mail
+name: Dark mail
+description: >-
+  In a dark theme, HTML mail follows the theme instead of glaring white paper: light
+  backgrounds turn dark in the same colour, dark text turns light, and pictures and
+  parts with their own dark background stay as they are. "Original colours" in the
+  reader's toolbar shows a message as it was sent, and is remembered per sender. Runs in
+  the browser; the mail itself isn't changed.
+version: 0.1.0
+author: FukuMail
+category: reading
+enabled_by_default: true
+settings:
+  - key: max_elements
+    type: number
+    label: Messages with more parts than this keep their original colours (slow devices)
+    default: 6000

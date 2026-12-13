@@ -171,6 +171,8 @@ Halcyon.plugin('hello', (app, settings) => {
   // A button in the reader toolbar
   app.addReaderAction({ id: 'hello', label: 'Say hello', icon: 'zap',
     onClick: (msg) => app.toast(`Hello, ${msg.from.name}`) });
+  // label and icon are read on every redraw (getters work); app.renderReaderBar() redraws
+  // the toolbar, and `when: (msg) => bool` hides the button for some messages (see dark-mail)
 
   // A full page in the sidebar under “Apps” (calendar, contacts, stats…)
   app.addView({ id: 'hello', label: 'Hello', icon: 'grid',
