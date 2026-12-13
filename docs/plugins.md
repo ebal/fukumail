@@ -1,6 +1,6 @@
 # Writing plugins
 
-Everything beyond the basics in FukuMail is a plugin. The 28 built-in ones (in
+Everything beyond the basics in FukuMail is a plugin. The built-in ones (in
 `app/plugins/`) are good worked examples: start from the one closest to what you want.
 A minimal plugin is in [`examples/plugins/hello/`](../examples/plugins/hello/), and
 [`plugin.schema.json`](plugin.schema.json) describes `plugin.yaml` for editors and agents.
