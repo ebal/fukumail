@@ -6,6 +6,7 @@ Every person, company and address here is made up; domains end in .example (RFC 
 """
 import datetime as dt
 import http.cookiejar
+import imaplib
 import json
 import math
 import struct
@@ -424,4 +425,40 @@ for _ in range(60):                       # a page sync, as a browser would; the
 else:
     sys.exit('demo: the screener did not hold the new senders')
 
-print(f'demo: {len(msgs)} messages, folders, tags, filters, calendars, contacts and feeds ready')
+# Spam in Junk, for the Junk report: a few campaigns, most with a faked sender, and one real
+# message from Jonas that the spam filter got wrong. Straight into Junk over IMAP, with the
+# headers a receiving server adds.
+CAMPAIGNS = [   # From, SPF/DKIM/DMARC, delivering server, its address, link hosts, subject, how many
+    ('PayPaI Security <alert@paypa1-secure.example>', 'spf=fail; dkim=none; dmarc=fail (p=reject)', 'vps-301.cheaphost.example',
+     '45.83.12.7', ['login.paypa1-secure.example'], 'Your account is limited', 9),
+    ('Parcel Service <noreply@track-parcel.example>', 'spf=softfail; dkim=none; dmarc=fail (p=quarantine)', '', '185.220.101.4',
+     ['track-parcel-now.example'], 'Your parcel is waiting: pay 1.99 EUR', 6),
+    ('Crypto Gains <win@moonbag.example>', 'spf=pass; dkim=pass; dmarc=pass', 'mail.moonbag.example', '91.92.109.20',
+     ['moonbag.example', 'bit.example'], 'Turn 100 into 10,000', 4),
+    ('Pharmacy <sales@cheap-meds.example>', 'spf=none; dkim=none; dmarc=none', 'smtp.bulk-sender.example', '103.155.81.2',
+     ['cheap-meds.example', 'bit.example'], 'Discount pills, no prescription', 3),
+    ('Bank <it@northbank.example>', 'spf=fail; dkim=fail; dmarc=fail (p=reject)', 'vps-302.cheaphost.example', '45.83.12.9',
+     ['northbank-verify.example'], 'Confirm your details today', 5),
+]
+im = imaplib.IMAP4('greenmail', 3143)
+im.login(ME, 'pw')
+n = 0
+for frm, auth, host, ip, hosts, subject, count in CAMPAIGNS:
+    for k in range(count):
+        when = NOW - ((n * 7919) % 27 + 0.3) * DAY
+        n += 1
+        links = ' '.join(f'<a href="https://{h}/{k}">Click here</a>' for h in hosts)
+        raw = (f'Received: from {host or "unknown"} ({host} [{ip}]) by mx.example.com\r\n'
+               f'Authentication-Results: mx.example.com; {auth}\r\nFrom: {frm}\r\nTo: {ME}\r\nSubject: {subject}\r\n'
+               f'Date: {formatdate(when, localtime=True)}\r\nMessage-ID: {make_msgid("spam")}\r\nMIME-Version: 1.0\r\n'
+               f'Content-Type: text/html; charset=utf-8\r\n\r\n<p>{subject}</p>{links}\r\n')
+        im.append(path['Junk'], None, imaplib.Time2Internaldate(when), raw.encode())
+raw = ('Received: from mail.northwind.example (mail.northwind.example [52.97.1.10]) by mx.example.com\r\n'
+       'Authentication-Results: mx.example.com; spf=pass; dkim=pass; dmarc=pass\r\n'
+       f'From: Jonas Weber <jonas@northwind.example>\r\nTo: {ME}\r\nSubject: Slides for Thursday\r\n'
+       f'Date: {formatdate(NOW - 2 * HOUR, localtime=True)}\r\nMessage-ID: {make_msgid("jonas")}\r\nMIME-Version: 1.0\r\n'
+       'Content-Type: text/plain; charset=utf-8\r\n\r\nHere are the slides for Thursday.\r\n')
+im.append(path['Junk'], None, imaplib.Time2Internaldate(NOW - 2 * HOUR), raw.encode())
+im.logout()
+
+print(f'demo: {len(msgs)} messages, folders, tags, filters, calendars, contacts, feeds and junk ready')

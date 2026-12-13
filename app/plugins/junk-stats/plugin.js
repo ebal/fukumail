@@ -42,7 +42,7 @@ Halcyon.plugin('junk-stats', (app) => {
       <div class="jk-col" title="${esc(m.name)}: ${n(m.junk)} junk, ${n(m.failed)} with a faked sender">
         <div class="jk-stack"><span class="jk-all" style="height:${(100 * m.junk) / max}%"><span class="jk-failed" style="height:${m.junk ? (100 * m.failed) / m.junk : 0}%"></span></span></div>
         <span class="jk-label">${many && i % 5 ? '' : esc(m.name)}</span></div>`).join('')}</div>
-      <p class="jk-legend"><span class="jk-key all"></span>Junk <span class="jk-key failed"></span>Faked sender (failed SPF, DKIM or DMARC)</p>`;
+      <p class="jk-legend"><span class="jk-key all"></span>Junk <span class="jk-key failed"></span>Faked sender (failed SPF and DKIM, or DMARC)</p>`;
   }
 
   function maybe(list) {

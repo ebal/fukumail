@@ -219,6 +219,20 @@ def screener(b):
     ctx.close()
 
 
+
+def junk(b):
+    ctx, page = context(b)
+    open_view(page, 'junk-stats')
+    if page.locator('[data-jk="scan"]').count():
+        page.locator('[data-jk="scan"]').click()
+    page.wait_for_selector('.jk-cards', timeout=90000)
+    page.wait_for_function("!document.querySelector('.jk-progress')", timeout=90000)
+    page.wait_for_timeout(800)
+    page.evaluate("for (const e of document.querySelectorAll('#nav, #nav *')) if (e.scrollTop) e.scrollTop = 0")
+    shot(page, 'junk')
+    ctx.close()
+
+
 # --- iPhone 14 ----------------------------------------------------------------------------
 
 def phone(b):
@@ -262,7 +276,7 @@ def phone_screener(b):
 
 SHOTS = {'inbox': inbox, 'dark': dark, 'compose': composer, 'search': search, 'attachment-preview': attachments,
          'phishing': phishing, 'newsletter': newsletter, 'invitation': invitation, 'calendar': calendar,
-         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'tokens': tokens, 'screener': screener, 'trackers': trackers,
+         'contacts': contacts, 'feeds': feeds, 'later': later, 'filters': filters, 'tokens': tokens, 'junk': junk, 'screener': screener, 'trackers': trackers,
          'phone': phone, 'phone-screener': phone_screener, 'phone-trackers': phone_trackers}
 
 with sync_playwright() as pw:
