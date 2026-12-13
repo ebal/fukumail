@@ -12,6 +12,30 @@ from playwright.sync_api import sync_playwright
 BASE = os.environ.get("BASE", "http://halcyon:8780")
 ONLY = [x for x in os.environ.get("ONLY", "").split(",") if x]
 ME, PW = "me@example.com", "pw"
+AXE_CDN = "https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js"
+
+
+def check_a11y(page):
+    """axe-core finds no serious or critical violation on the list and on a mail open."""
+    try:
+        src = page.request.get(AXE_CDN, timeout=15000).text()
+    except Exception:  # noqa: BLE001 - an offline runner says so and moves on
+        print("     (accessibility check skipped: no network for axe-core)")
+        return
+    page.evaluate(src)
+    # Steady-state styles: the fade-in animations make elements briefly translucent, and
+    # axe would measure that opacity as a contrast failure that is not there at rest.
+    page.add_style_tag(content="*, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }")
+    page.wait_for_timeout(300)
+    run = """async () => {
+        const r = await axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}});
+        return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+                           .map((v) => v.id + ": " + v.help);
+    }"""
+    bad = page.evaluate(run)
+    open_message(page, "This week: the 3-day sourdough")
+    bad += page.evaluate(run)
+    assert not bad, f"axe found serious or critical violations: {bad[:5]}"
 
 
 def login(page):
@@ -121,6 +145,7 @@ def check_phone_nav_and_fab(page):
 
 
 CHECKS = [
+    ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
     ("mail scripts stay inert", check_scripts_stay_inert),
     ("rows carry list semantics, not options", check_rows_semantics),
