@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Accessibility: a keyboard focus ring in the theme's colour on every control (the composer and the search field no longer hide it); message rows no longer nest their buttons inside a listbox option, the open row is announced with `aria-current`; error text on its soft red background and the sender-trust pill reach WCAG AA contrast in every theme.
 - Themes: the accent and the danger colour now pass WCAG AA as text on every surface in all 17 themes. `scripts/make_theme.py` fails instead of shipping a theme that would not, and `tests/unit/test_themes.py` checks every shipped theme on every test run.
+- Settings: on a computer the section list scrolls on its own, next to the scrolling section, instead of cutting off when there are many sections. The phone already worked this way.
 
 ## [0.32.0] - 2026-12-13
 

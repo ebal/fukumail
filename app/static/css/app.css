@@ -316,8 +316,8 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 
 /* ---------- settings ---------- */
 .settings { width: min(52rem, calc(100vw - 2rem)); height: min(40rem, calc(100dvh - 2rem)); }
-.settings-wrap { display: grid; grid-template-columns: 12.5rem 1fr; height: 100%; }
-.settings-nav { background: var(--sidebar); padding: 1rem .6rem; border-right: 1px solid var(--border); display: grid; align-content: start; gap: 1px; }
+.settings-wrap { display: grid; grid-template-columns: 12.5rem 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; }
+.settings-nav { background: var(--sidebar); padding: 1rem .6rem; border-right: 1px solid var(--border); display: grid; align-content: start; gap: 1px; overflow-y: auto; }
 .settings-nav h2 { font-size: 1.05rem; padding: .2rem .65rem 1rem; }
 .settings-nav-head { display: flex; align-items: flex-start; justify-content: space-between; }
 .settings-back { display: none; }
