@@ -111,6 +111,7 @@ Halcyon.plugin('dark-mail', (app, settings) => {
 
   // --- original colours, remembered per sender -------------------------------------------
   const mine = () => app.prefs?.plugin_prefs?.[ID] || {};
+  const off = () => !!mine().off;
   const sender = (msg) => (msg?.from?.email || '').toLowerCase();
   const original = (msg) => (mine().original || []).includes(sender(msg));
   function setOriginal(msg, on) {
@@ -123,7 +124,7 @@ Halcyon.plugin('dark-mail', (app, settings) => {
 
   app.on('body', ({ msg, mode, doc, frame }) => {
     wasDark = isDark();
-    if (mode !== 'html' || !frame || !doc?.body || !wasDark || original(msg)) return;
+    if (off() || mode !== 'html' || !frame || !doc?.body || !wasDark || original(msg)) return;
     try {
       darken(doc, frame);
     } catch (err) { console.warn('Dark mail:', err); }
@@ -133,13 +134,28 @@ Halcyon.plugin('dark-mail', (app, settings) => {
     id: ID,
     get label() { return current && original(current) ? 'Dark colours (for this sender)' : 'Original colours (for this sender)'; },
     get icon() { return current && original(current) ? 'moon' : 'sun'; },
-    when: (msg) => msg.has_html && isDark(),
+    when: (msg) => msg.has_html && isDark() && !off(),
     onClick: (msg) => {
       const on = !original(msg);
       setOriginal(msg, on);
       app.toast(on ? `Mail from ${sender(msg) || 'this sender'} shows its original colours` : 'Back to dark colours');
       if (reload) reload();
       app.renderReaderBar();
+    },
+  });
+
+  // A per-person switch: keep every message as it was sent, in every theme.
+  app.addSettingsTab({
+    id: ID, label: 'Dark mail', icon: 'moon',
+    render(el) {
+      el.insertAdjacentHTML('beforeend', `<h3>Dark mail</h3>
+        <p class="muted">In a dark theme, HTML mail takes the theme's colours instead of glaring white paper.</p>
+        <div class="setting"><div class="text"><div>Darken HTML mail</div><div class="hint">Off: mail keeps its own colours in every theme, and the reader's button goes away</div></div>
+        <label class="switch"><input type="checkbox" id="dm-on" ${off() ? '' : 'checked'}><span class="track"></span></label></div>`);
+      el.querySelector('#dm-on').onchange = (e) => {
+        app.setPref('plugin_prefs', { ...(app.prefs.plugin_prefs || {}), [ID]: { ...mine(), off: !e.target.checked } });
+        app.toast(e.target.checked ? 'HTML mail will follow the theme again' : 'HTML mail keeps its own colours');
+      };
     },
   });
 

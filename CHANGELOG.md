@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Dark mail: a switch in Settings → Dark mail keeps every message as it was sent, in every theme, for people who prefer their mail untouched.
+
 ## [0.33.1] - 2026-12-13
 
 ### Fixed
