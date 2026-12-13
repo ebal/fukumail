@@ -1,6 +1,7 @@
 """IMAP backend (SSL, STARTTLS or plain) with a small per-account connection pool."""
 import base64
 import imaplib
+import ipaddress
 import logging
 import re
 import socket
@@ -32,6 +33,21 @@ ROLE_ORDER = {"inbox": 0, "drafts": 1, "sent": 2, "archive": 3, None: 4, "junk":
 
 class MailError(Exception):
     pass
+
+
+def cert_name_hint(host, exc):
+    """A mail server typed as an IP address, with a certificate for a name, fails with a raw
+    SSL error. Say what to do about it instead; empty for everything else."""
+    if not isinstance(exc, ssl.SSLError):
+        return ""
+    try:
+        ipaddress.ip_address(host or "")
+    except ValueError:
+        return ""
+    text = str(exc).lower()
+    if "hostname mismatch" in text or "not valid for" in text:
+        return f"The certificate is for a name, not for an address: enter the server's name instead of {host}."
+    return ""
 
 
 # --- modified UTF-7 (RFC 3501 folder names) ------------------------------------
@@ -152,7 +168,8 @@ def open_connection(server: dict, verify=True, timeout=20):
             if sec == "starttls":
                 conn.starttls(ssl_context=tls_context(verify))
     except (OSError, imaplib.IMAP4.error) as exc:
-        raise MailError(f"Can't reach IMAP server {host}:{port} ({exc})") from exc
+        hint = cert_name_hint(host, exc)
+        raise MailError(f"Can't reach IMAP server {host}:{port} ({exc})" + (f" {hint}" if hint else "")) from exc
     return conn
 
 

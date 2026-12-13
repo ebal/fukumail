@@ -6,7 +6,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
 from ..net import blocked
-from .imap import MailError, server_pin, tls_context
+from .imap import MailError, cert_name_hint, server_pin, tls_context
 
 
 class _Pinned:
@@ -68,7 +68,8 @@ def _open(server, verify=True, timeout=30, pin=None):
                 conn.starttls(context=tls_context(verify))
                 conn.ehlo()
     except (OSError, smtplib.SMTPException) as exc:
-        raise MailError(f"Can't reach SMTP server {host}:{port} ({exc})") from exc
+        hint = cert_name_hint(host, exc)
+        raise MailError(f"Can't reach SMTP server {host}:{port} ({exc})" + (f" {hint}" if hint else "")) from exc
     return conn
 
 
