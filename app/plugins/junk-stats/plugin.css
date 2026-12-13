@@ -35,6 +35,8 @@
 .jk-wide { grid-column: 1 / -1; }
 .jk-bars { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
 .jk-bars li { display: grid; grid-template-columns: 1.6rem minmax(0, 15rem) 1fr auto; align-items: center; gap: .6rem; font-size: .86rem; }
+.jk-bars.acts li { grid-template-columns: 1.6rem minmax(0, 15rem) 1fr auto auto; }
+.jk-more { width: 1.8rem; height: 1.8rem; }
 .jk-aa { color: var(--text-3); font-size: .78rem; text-align: right; font-variant-numeric: tabular-nums; }
 .jk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono, ui-monospace, monospace); font-size: .82rem; }
 .jk-name .pill, .jk-name .faint { font-family: inherit; font-size: .7rem; padding: 0 .4rem; }
@@ -61,7 +63,15 @@
   .jk-head { align-items: flex-start; }
   .jk-cards { grid-template-columns: 1fr 1fr; }
   .jk-card-big { font-size: 1.5rem; }
-  .jk-bars li { grid-template-columns: 1.2rem minmax(0, 9.5rem) 1fr auto; gap: .45rem; }
+  /* a name on its own line, its bar, count and menu below */
+  .jk-bars { gap: .55rem; }
+  .jk-bars li, .jk-bars.acts li { grid-template-columns: 1.2rem minmax(0, 1fr) auto auto; gap: .1rem .5rem; }
+  .jk-aa { grid-row: 1; }
+  .jk-name { grid-column: 2 / -1; white-space: normal; overflow-wrap: anywhere; }
+  .jk-bar { grid-column: 2; grid-row: 2; }
+  .jk-n { grid-column: 3; grid-row: 2; }
+  .jk-bars:not(.acts) .jk-n { grid-column: 3 / -1; }
+  .jk-more { grid-column: 4; grid-row: 2; }
   .jk-col { flex-basis: 2rem; }
   .jk-people li, .jk-linklist li { flex-wrap: wrap; }
   .jk-people .jk-who, .jk-linklist .jk-who { flex-basis: calc(100% - 3rem); }

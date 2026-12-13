@@ -965,6 +965,9 @@ try:
 except urllib.error.HTTPError as e:
     gone_ = e.code
 check("junk report: a revoked link is gone", gone_ == 404, gone_)
+check("junk report: no filter for a domain spammers only pretend to be",
+      "pretend" in str(call("POST", f"{JS}/rule", {"domain": "bank-secure.example"}, expect=400)))
+check("junk report: my address gets spam", any(a["address"] == "me@example.com" for a in j_["addresses"]), j_.get("addresses"))
 check("junk report: MCP tool", "junk_stats" in [t["name"] for t in mcp("tools/list")["result"]["tools"]])
 
 # --- signing out (last: it ends the session) -------------------------------------

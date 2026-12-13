@@ -371,7 +371,8 @@ def stats(user_id, period="30d", top=TOP, leave_out=()):
         for i in range(7 if period == "7d" else 30):
             day = time.strftime("%Y-%m-%d", time.localtime(start + i * 86400 + 43200))
             days[day] = {"day": day, "junk": 0, "failed": 0}
-    linked = spoofed = dmarc_fail = spf_fail = dkim_fail = reported = 0
+    linked = spoofed = dmarc_fail = spf_fail = dkim_fail = reported = not_to_you = 0
+    addresses = Counter()
     for r in rows:
         bad = failed(r["dmarc"]) or (failed(r["spf"]) and failed(r["dkim"]))
         month = time.strftime("%Y-%m", time.localtime(r["date"] or 0))
@@ -392,10 +393,14 @@ def stats(user_id, period="30d", top=TOP, leave_out=()):
         if domains:
             linked += 1
             links.update(domains)
+        to = json.loads(r["to_mine"] or "[]")
+        addresses.update(to)
+        not_to_you += not to
         if r["sender_domain"]:
-            s = senders.setdefault(r["sender_domain"], {"domain": r["sender_domain"], "messages": 0, "failed": 0})
+            s = senders.setdefault(r["sender_domain"], {"domain": r["sender_domain"], "messages": 0, "failed": 0, "verified": 0})
             s["messages"] += 1
             s["failed"] += bad
+            s["verified"] += r["dkim"] == "pass" or r["dmarc"] == "pass"
         if r["relay_ip"]:
             key = registered(r["relay_host"]) if r["relay_host"] else r["relay_ip"]
             if key not in mine:
@@ -414,6 +419,9 @@ def stats(user_id, period="30d", top=TOP, leave_out=()):
                            sorted(senders.values(), key=lambda s: (-s["messages"], s["domain"]))[:top]],
         "relays": [dict(x, share=_share(x["messages"], total)) for x in
                    sorted(relays.values(), key=lambda x: (-x["messages"], x["server"]))[:top]],
+        "addresses": [{"address": k, "messages": v, "share": _share(v, total)} for k, v in addresses.most_common(top)],
+        "not_to_you": not_to_you,
+        "rules": sorted(store(user_id).get("rules") or {}),
         "months": [months[k] for k in sorted(months)][-24:],
         "days": [days[k] for k in sorted(days)],
     }
@@ -461,6 +469,106 @@ def known(user_id, email, own, junk):
                                       AND m.to_addrs LIKE ? ESCAPE '\\' LIMIT 1""", (user_id, *mine, pattern)))
 
 
+# --- for the Phishing check: links to sites your spam links to ---------------------------
+
+MIN_SPAM = 2              # a domain counts once this many junk messages linked to it
+SPAM_TTL = 600
+_spam_cache = {}
+
+
+def common_domains():
+    fn = plugins.exported("phishing-check").get("common")
+    return fn() if fn else set()
+
+
+def spam_domains(user_id):
+    """{domain: junk messages that linked to it}, left out: your own domains, those of people
+    you know and well-known services (spam links to real sites too). Ten minutes old at most."""
+    hit = _spam_cache.get(user_id)
+    if hit and time.time() - hit[0] < SPAM_TTL:
+        return hit[1]
+    counts = Counter()
+    for r in db.q("SELECT link_domains FROM plugin_junk_stats WHERE user_id=? AND skipped=0 AND date>=?", (user_id, oldest())):
+        counts.update(json.loads(r["link_domains"] or "[]"))
+    skip = own_domains(user_id) | {registered(e.rsplit("@", 1)[-1]) for e in people_you_know(user_id) if "@" in e} | common_domains()
+    out = {d: n for d, n in counts.items() if n >= MIN_SPAM and d not in skip}
+    _spam_cache[user_id] = (time.time(), out)
+    return out
+
+
+def spam_links(user_id, account_id, folder, domains):
+    """Which of these registrable domains your junk linked to: [(domain, messages)], most first.
+    Nothing for mail in Junk itself, or before the person started the Junk report."""
+    st = store(user_id)
+    if not st.get("started") or folder in (st.get(f"junk:{account_id}") or []):
+        return []
+    known = spam_domains(user_id)
+    return sorted(((d, known[d]) for d in set(domains) if d in known), key=lambda x: -x[1])
+
+
+# --- a server filter for a sending domain --------------------------------------------------
+
+def check_rule_domain(user_id, domain):
+    """A domain we may send to Junk: its spam really came from it (passed DKIM or DMARC), and
+    it isn't yours, a mail provider's or that of someone you know."""
+    domain = (domain or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", domain):
+        raise HTTPException(400, "That isn't a domain")
+    row = db.one("""SELECT COUNT(*) n, SUM(dkim='pass' OR dmarc='pass') ok FROM plugin_junk_stats
+                    WHERE user_id=? AND sender_domain=?""", (user_id, domain))
+    if not row["n"]:
+        raise HTTPException(400, f"No junk from {domain}")
+    if not row["ok"]:
+        raise HTTPException(400, f"Spammers only pretend to be {domain}: a filter would send its real mail to Junk too")
+    fn = plugins.exported("phishing-check").get("free_mail")
+    if domain in own_domains(user_id) or (fn and domain in fn()):
+        raise HTTPException(400, f"Everyone at {domain} would go to Junk: block single senders instead")
+    if domain in {registered(e.rsplit("@", 1)[-1]) for e in people_you_know(user_id) if "@" in e}:
+        raise HTTPException(400, f"You know people at {domain}: their mail would go to Junk too")
+    return domain
+
+
+def rule_id(domain):
+    return "junk-report-" + re.sub(r"[^a-z0-9]+", "-", domain)
+
+
+def set_rule(user, domain, on):
+    """Add or remove the "{domain} to Junk" filter on each account that got junk from it."""
+    sieve = plugins.exported("sieve")
+    if not sieve:
+        raise HTTPException(400, "Turn on the Filters plugin first: the rule lives on your mail server")
+    accs = {a.id: a for a in accounts.for_user(user.id)}
+    ids = [r["account_id"] for r in db.q("SELECT DISTINCT account_id FROM plugin_junk_stats WHERE user_id=? AND sender_domain=?",
+                                         (user.id, domain))] if on else list(accs)
+    done = 0
+    for acc_id in ids:
+        acc, junk = accs.get(acc_id), (store(user.id).get(f"junk:{acc_id}") or [None])[0]
+        if not acc or not junk:
+            continue
+        state = sieve["read"](user, acc_id)
+        if not state.get("available"):
+            if on:
+                raise HTTPException(400, "Your mail server has no filters")
+            continue
+        model = state["model"]
+        rules = [r for r in model["rules"] if r.get("id") != rule_id(domain)]
+        if on:
+            rules.append({"id": rule_id(domain), "name": f"Junk report: mail from {domain} to Junk", "enabled": True, "match": "all",
+                          "conditions": [{"field": "from", "op": "contains", "value": "@" + domain}],
+                          "actions": [{"type": "move", "folder": junk}], "stop": True})
+        if on or len(rules) != len(model["rules"]):
+            sieve["write"](user, {"rules": rules, "vacation": model["vacation"]}, acc_id)
+            done += 1
+    st = store(user.id)
+    kept = dict(st.get("rules") or {})
+    if on:
+        kept[domain] = int(time.time())
+    else:
+        kept.pop(domain, None)
+    st.set("rules", kept)
+    return done
+
+
 # --- sharing ------------------------------------------------------------------------------
 
 def people_you_know(user_id):
@@ -490,7 +598,8 @@ def share(user_id, period="30d", top=TOP):
         "junk": s["junk"], "with_links": s["linked"], "checked_by_server": s["reported"],
         "failed_checks": s["spoofed"], "failed_share": s["spoofed_share"],
         "link_domains": [{k: d[k] for k in ("domain", "messages", "share")} for d in s["link_domains"] if not d["yours"]],
-        "sender_domains": [d for d in s["sender_domains"] if d["domain"] not in own_domains(user_id)],
+        "sender_domains": [{k: d[k] for k in ("domain", "messages", "failed", "share")} for d in s["sender_domains"]
+                           if d["domain"] not in own_domains(user_id)],
         "relays": s["relays"],
         "days": s["days"], "months": s["months"],
     }
@@ -660,6 +769,20 @@ def register(api):
         out = service.junk(user, account, folder, [uid], False)      # checks the account is theirs
         cache.forget(account, folder, [uid])
         return out
+
+    @api.router.post("/rule")
+    def add_rule(body: dict = Body(...), user=Depends(browser_user)):
+        """A server filter: mail from this domain goes straight to Junk."""
+        domain = check_rule_domain(user.id, body.get("domain"))
+        set_rule(user, domain, True)
+        return {"ok": True, "domain": domain, "rules": sorted(store(user.id).get("rules") or {})}
+
+    @api.router.delete("/rule/{domain}")
+    def remove_rule(domain: str, user=Depends(browser_user)):
+        set_rule(user, domain.strip().lower(), False)
+        return {"ok": True, "rules": sorted(store(user.id).get("rules") or {})}
+
+    api.export(spam_links=spam_links)          # for the Phishing check
 
     @api.router.get("/share")
     def get_share(period: str = "30d", format: str = "json", user=Depends(current_user)):

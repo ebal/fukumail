@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from halcyon import db
 from halcyon.mail import accounts
+from halcyon.plugins import plugins
 
 # Often imitated. Matching works on the name before the TLD, so paypal.com also covers paypal.de.
 BRANDS = """paypal.com apple.com icloud.com microsoft.com office.com outlook.com live.com google.com gmail.com
@@ -275,7 +276,8 @@ def summary(warnings):
 def register(api):
     cache, lock, running = {}, threading.Lock(), set()
     # For other plugins (junk-stats): the links of an HTML body, and a host's registrable domain.
-    api.export(links=links, registered=registered)
+    api.export(links=links, registered=registered, free_mail=lambda: FREE_MAIL,
+               common=lambda: {registered(d) for d in BRANDS} | FREE_MAIL | TRACKERS)
 
     def frequent(user_id):
         """Domains this person often gets mail from (5+ messages). Counting them reads the whole
@@ -313,6 +315,29 @@ def register(api):
         known.discard("")
         return known
 
+    def junk_links(user_id, msg, parsed, known):
+        """Links to sites that the spam in your Junk links to (the Junk report's records)."""
+        fn = plugins.exported("junk-stats").get("spam_links")
+        html = parsed.get("html") or ""
+        if not fn or not html:
+            return []
+        domains = set()
+        for href, _text in links(html):
+            try:
+                host = urlsplit(href.strip()).hostname
+            except ValueError:
+                host = None
+            if host and "." in host:
+                domains.add(registered(host))
+        try:
+            hits = [(d, n) for d, n in fn(user_id, msg.get("account"), msg.get("folder"), domains - set(known))]
+        except Exception:  # noqa: BLE001 - the Junk report is optional
+            api.log.exception("Phishing check: junk links not checked")
+            return []
+        return [{"kind": "junk-link", "level": "warn", "real": d,
+                 "text": f"A link goes to {d}. Links in {n} messages in your Junk went there."} for d, n in hits[:2]]
+
     @api.hook("message_view")
     def view(ctx, parsed, msg):
-        return summary(check(parsed, known_for(ctx.user.id)))
+        known = known_for(ctx.user.id)
+        return summary(check(parsed, known) + junk_links(ctx.user.id, msg, parsed, known))

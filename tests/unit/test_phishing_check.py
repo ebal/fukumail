@@ -1,4 +1,6 @@
 """Phishing warnings: look-alike domains, spoofed names, free-mail Reply-To, deceptive links."""
+import types
+
 from conftest import load_plugin
 
 ph = load_plugin("phishing-check")
@@ -76,7 +78,7 @@ def test_summary():
 def test_message_view_never_waits_for_the_sender_count(monkeypatch):
     import threading
     import time
-    import types
+
     hooks = {}
     api = types.SimpleNamespace(settings={"learn_senders": True, "known_domains": []}, log=types.SimpleNamespace(exception=print),
                                 hook=lambda name: (lambda fn: hooks.setdefault(name, fn)), export=lambda **fns: None)
@@ -100,3 +102,23 @@ def test_message_view_never_waits_for_the_sender_count(monkeypatch):
         time.sleep(0.05)
     out = hooks["message_view"](ctx, fake, {})
     assert out and out["warnings"][0]["like"] == "mybank.example"
+
+
+def test_links_to_sites_your_junk_links_to(monkeypatch):
+    hooks, api = {}, None
+    api = types.SimpleNamespace(settings={"learn_senders": False, "known_domains": []}, log=types.SimpleNamespace(exception=print),
+                                hook=lambda name: (lambda fn: hooks.setdefault(name, fn)), export=lambda **fns: None)
+    asked = []
+
+    def spam_links(user_id, account, folder, domains):
+        asked.append((account, folder, sorted(domains)))
+        return [("prize-now.top", 7)] if "prize-now.top" in domains else []
+
+    monkeypatch.setattr(ph.plugins, "exported", lambda pid: {"spam_links": spam_links} if pid == "junk-stats" else {})
+    ph.register(api)
+    ctx = types.SimpleNamespace(user=types.SimpleNamespace(id=1))
+    parsed = {"from": {"email": "a@shop.example"}, "html": '<a href="https://win.prize-now.top/x">Win</a>'}
+    out = hooks["message_view"](ctx, parsed, {"account": 1, "folder": "INBOX"})
+    assert out["warnings"][-1]["kind"] == "junk-link" and "7 messages in your Junk" in out["warnings"][-1]["text"]
+    assert asked[-1] == (1, "INBOX", ["prize-now.top"])
+    assert hooks["message_view"](ctx, {"from": {"email": "a@shop.example"}, "html": "<p>Hi</p>"}, {"account": 1, "folder": "INBOX"}) is None

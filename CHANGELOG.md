@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Junk report plugin (first version): a **Junk report** page under Apps. **Scan my Junk** reads your Junk folder in the background, without marking anything read or opening any link, and shows the domains spam links point to, the sending domains and how many failed SPF, DKIM or DMARC, the servers that delivered it, and a bar per day or month, for the last 7 or 30 days, 12 months or all time. The numbers stay after Junk is emptied. Messages over 2 MB are skipped. Agents get the `junk_stats` MCP tool.
 - Junk report: **Maybe not spam** lists senders still in Junk who passed DKIM or DMARC and whom you know (you wrote to them, or have their mail outside Junk), with **Not junk**.
 - Junk report: share it to help others block the same spam, as text to paste, CSV, JSON, a blocklist of link domains, or a public link that shows the report as it was when made, and that you can revoke. Shared copies leave out your addresses and domains, names, subjects and all mail from people you know, and write domains as `example[.]com`. Admins can turn public links off (Admin → Plugins → Junk report).
-- The Phishing check exports `links()` and `registered()`, and Sender trust exports `auth()`, for other plugins.
+- Junk report: **Your addresses that get spam**, to spot who leaked an address you gave only one site (only you see it, never shared).
+- Junk report: a menu on each domain. **Always send mail from it to Junk** adds a filter on your mail server, with Undo; it is offered only for domains whose spam passed DKIM or DMARC, never for domains spammers only pretend to be, mail providers, your own or those of people you know.
+- Phishing check: a message outside Junk that links to a site the spam in your Junk links to gets a warning ("Links in 6 messages in your Junk went there"). Your own domains, those of people you know and well-known services are left out.
+- The Phishing check exports `links()`, `registered()`, `free_mail()` and `common()`, Sender trust exports `auth()` and the Junk report exports `spam_links()`, for other plugins.
 
 ## [0.32.0] - 2026-12-13
 

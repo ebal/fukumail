@@ -118,7 +118,7 @@ def test_scan_records_junk_once_and_keeps_it_after_junk_is_emptied(fresh):
     assert s["junk"] == 1 and s["spoofed"] == 1 and s["spoofed_share"] == 100
     assert [d["domain"] for d in s["link_domains"]][:1] in (["example.ru"], ["home.example"], ["prize-now.top"])
     assert {d["domain"]: d["yours"] for d in s["link_domains"]}["home.example"] is True
-    assert s["sender_domains"] == [{"domain": "bank-secure.example", "messages": 1, "failed": 1, "share": 100}]
+    assert s["sender_domains"] == [{"domain": "bank-secure.example", "messages": 1, "failed": 1, "verified": 0, "share": 100}]
     assert s["relays"][0]["server"] == "host.example" and s["relays"][0]["ips"] == ["45.83.1.7"]
     assert len(s["days"]) == 7 and s["days"][-1]["junk"] == 1
 
@@ -189,3 +189,54 @@ def test_share_leaves_out_people_you_know(fresh):
     assert js.stats(1, "7d")["junk"] == 2                                              # you still see it
     r = js.share(1, "7d")
     assert r["junk"] == 1 and "friend.example" not in json.dumps(r)                    # others don't
+
+
+def test_addresses_that_get_spam(fresh):
+    put(1, "a@spam.example")
+    put(2, "b@spam.example")
+    bodies = {1: raw(sender="a@spam.example", to="me@home.example"), 2: raw(sender="b@spam.example", to="list@lists.example")}
+    js.scan_batch(1, ACC, FakeBackend(bodies), pause=0, folders=["Junk"])
+    s = js.stats(1, "7d")
+    assert s["addresses"] == [{"address": "me@home.example", "messages": 1, "share": 50}] and s["not_to_you"] == 1
+    assert "me@home.example" not in json.dumps(js.share(1, "7d"))
+
+
+def test_spam_links_for_the_phishing_check(fresh, monkeypatch):
+    js._spam_cache.clear()
+    for uid in (1, 2):
+        put(uid, f"x{uid}@spam.example")
+    js.scan_batch(1, ACC, FakeBackend({1: raw(), 2: raw()}), pause=0, folders=["Junk"])
+    assert js.spam_links(1, 5, "INBOX", {"prize-now.top"}) == []                      # not started yet
+    js.store(1).set("started", 1)
+    js._spam_cache.clear()
+    assert js.spam_links(1, 5, "INBOX", {"prize-now.top", "home.example", "ok.example"}) == [("prize-now.top", 2)]   # yours left out
+    assert js.spam_links(1, 5, "Junk", {"prize-now.top"}) == []                       # nothing to warn about in Junk itself
+
+
+def test_rule_only_for_domains_that_really_sent_the_spam(fresh, monkeypatch):
+    put(1, "alerts@bank-secure.example")
+    put(2, "win@moonbag.example")
+    put(3, "anna@friend.example")
+    put(10, "anna@friend.example", folder="INBOX")
+    passed = "mx.home.example; spf=pass; dkim=pass; dmarc=pass"
+    js.scan_batch(1, ACC, FakeBackend({1: raw(), 2: raw(sender="win@moonbag.example", auth=passed),
+                                        3: raw(sender="anna@friend.example", auth=passed)}), pause=0, folders=["Junk"])
+    for domain, why in (("bank-secure.example", "pretend"), ("friend.example", "know people"), ("nothing.example", "No junk"),
+                        ("not a domain", "isn't a domain")):
+        with pytest.raises(HTTPException) as err:
+            js.check_rule_domain(1, domain)
+        assert why in err.value.detail
+    assert js.check_rule_domain(1, " Moonbag.example ") == "moonbag.example"
+    written = []
+    sieve = {"read": lambda user, acc: {"available": True, "model": {"rules": [{"id": "mine"}], "vacation": {}}},
+             "write": lambda user, model, acc: written.append(model)}
+    monkeypatch.setattr(js.plugins, "exported", lambda pid: sieve if pid == "sieve" else {})
+    user = types.SimpleNamespace(id=1)
+    assert js.set_rule(user, "moonbag.example", True) == 1
+    rule = written[-1]["rules"][-1]
+    assert written[-1]["rules"][0] == {"id": "mine"}                                   # other filters kept
+    assert rule["conditions"] == [{"field": "from", "op": "contains", "value": "@moonbag.example"}]
+    assert rule["actions"] == [{"type": "move", "folder": "Junk"}]
+    assert js.stats(1, "7d")["rules"] == ["moonbag.example"]
+    js.set_rule(user, "moonbag.example", False)
+    assert js.stats(1, "7d")["rules"] == []

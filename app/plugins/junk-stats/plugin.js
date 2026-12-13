@@ -6,6 +6,7 @@ Halcyon.plugin('junk-stats', (app) => {
   const P = '/api/plugins/junk-stats';
   let period = '30d';
   let timer = null;
+  let last = null;
   const n = (x) => Number(x || 0).toLocaleString();
   const plural = (k, one, many) => `${n(k)} ${k === 1 ? one : many}`;
   const monthName = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
@@ -13,12 +14,23 @@ Halcyon.plugin('junk-stats', (app) => {
   const publicUrl = (t) => `${location.origin}${P}/public/${encodeURIComponent(t)}`;
 
   // A numbered list of names with a bar each. Names are plain text: spam domains are never links.
-  function bars(list, name, extra = () => '') {
+  // `kind` (link or sender) adds a menu button to each row.
+  function bars(list, name, extra = () => '', kind = '') {
     const max = Math.max(1, ...list.map((x) => x.messages));
-    return `<ol class="jk-bars">${list.map((x, i) => `<li><span class="jk-aa">${i + 1}</span>
+    return `<ol class="jk-bars${kind ? ' acts' : ''}">${list.map((x, i) => `<li><span class="jk-aa">${i + 1}</span>
       <span class="jk-name" title="${esc(name(x))}">${esc(name(x))}${extra(x)}</span>
       <span class="jk-bar"><span style="width:${Math.max(2, (100 * x.messages) / max)}%"></span></span>
-      <span class="jk-n">${n(x.messages)}</span></li>`).join('')}</ol>`;
+      <span class="jk-n">${n(x.messages)}</span>${kind ? `<button class="icon-btn jk-more" data-jk-domain="${esc(name(x))}" data-kind="${kind}"
+        data-verified="${x.verified || 0}" aria-label="Actions for ${esc(name(x))}">${icon('more')}</button>` : ''}</li>`).join('')}</ol>`;
+  }
+
+  function addresses(s) {
+    if (!s.addresses.length) return '';
+    const max = Math.max(1, ...s.addresses.map((x) => x.messages));
+    return `<section class="jk-wide"><h2>Your addresses that get spam</h2><ol class="jk-bars">${s.addresses.map((x, i) => `<li><span class="jk-aa">${i + 1}</span>
+      <span class="jk-name" title="${esc(x.address)}">${esc(x.address)}</span>
+      <span class="jk-bar"><span style="width:${Math.max(2, (100 * x.messages) / max)}%"></span></span><span class="jk-n">${n(x.messages)}</span></li>`).join('')}</ol>
+      <p class="hint">An address you gave only one shop or site that gets spam tells you who leaked it.${s.not_to_you ? ` ${plural(s.not_to_you, 'message wasn\'t', 'messages weren\'t')} addressed to you at all (Bcc or a list).` : ''} Only you see this: it is never shared.</p></section>`;
   }
 
   function chart(s) {
@@ -90,9 +102,10 @@ Halcyon.plugin('junk-stats', (app) => {
       </div>
       ${chart(s)}
       <div class="jk-grid">
-        <section><h2>Where the links point</h2>${s.link_domains.length ? bars(s.link_domains, (d) => d.domain, (d) => (d.yours ? ' <span class="pill">yours</span>' : '')) + '<p class="hint">Read from the messages, never opened. Don\'t visit these.</p>' : '<p class="faint">No links.</p>'}</section>
-        <section><h2>Sending domains</h2>${s.sender_domains.length ? bars(s.sender_domains, (d) => d.domain, (d) => (d.failed ? ` <span class="pill warn" title="${n(d.failed)} failed SPF, DKIM or DMARC">${n(d.failed)} faked</span>` : '')) + '<p class="hint">As the From address claims. Faked ones failed the checks.</p>' : '<p class="faint">None.</p>'}</section>
+        <section><h2>Where the links point</h2>${s.link_domains.length ? bars(s.link_domains, (d) => d.domain, (d) => (d.yours ? ' <span class="pill">yours</span>' : ''), 'link') + '<p class="hint">Read from the messages, never opened. Don\'t visit these.</p>' : '<p class="faint">No links.</p>'}</section>
+        <section><h2>Sending domains</h2>${s.sender_domains.length ? bars(s.sender_domains, (d) => d.domain, (d) => (s.rules.includes(d.domain) ? ' <span class="pill ok">to Junk</span>' : '') + (d.failed ? ` <span class="pill warn" title="${n(d.failed)} failed SPF, DKIM or DMARC">${n(d.failed)} faked</span>` : ''), 'sender') + '<p class="hint">As the From address claims. Faked ones failed the checks.</p>' : '<p class="faint">None.</p>'}</section>
         <section class="jk-wide"><h2>Servers that delivered it</h2>${s.relays.length ? bars(s.relays, (x) => x.server, (x) => (x.ips.join() === x.server ? '' : ` <span class="faint">${esc(x.ips.join(', '))}</span>`)) + '<p class="hint">The last server outside your mail provider, by name when it had one.</p>' : '<p class="faint">None found in the headers.</p>'}</section>
+        ${addresses(s)}
       </div>
       ${sharePanel(s)}`;
     el.innerHTML = `<div class="reader-inner jk-page">${head}${noFolder}${scanning}${maybe(s.maybe_not_spam)}${noAuth}${body}</div>`;
@@ -108,6 +121,7 @@ Halcyon.plugin('junk-stats', (app) => {
     let s;
     try { s = await api(`${P}/stats?period=${period}`); } catch (err) { el.innerHTML = `<div class="reader-inner jk-page"><p class="faint">${esc(err.message)}</p></div>`; return; }
     if (!el.isConnected) return;
+    last = s;
     draw(el, s);
     if (s.scanning || s.refreshing) timer = setTimeout(() => { if (el.isConnected && el.querySelector('.jk-page')) load(el); }, 4000);
   }
@@ -131,8 +145,35 @@ Halcyon.plugin('junk-stats', (app) => {
     }
   }
 
+  async function rule(el, domain, on) {
+    try {
+      if (on) await api(`${P}/rule`, { method: 'POST', body: { domain } });
+      else await api(`${P}/rule/${encodeURIComponent(domain)}`, { method: 'DELETE' });
+    } catch (err) { toast(err.message, { error: true }); return; }
+    toast(on ? `Mail from ${domain} now goes straight to Junk` : `Mail from ${domain} is filtered as before`,
+      on ? { action: 'Undo', onAction: () => rule(el, domain, false) } : {});
+    load(el);
+  }
+
+  function domainMenu(el, btn) {
+    const domain = btn.dataset.jkDomain;
+    const items = [{ label: 'Copy the domain', icon: 'text', onClick: () => copy(domain, 'Copied') }];
+    if (btn.dataset.kind === 'sender') {
+      const on = last?.rules.includes(domain);
+      if (on) items.push({ label: 'Stop sending its mail to Junk', icon: 'undo', onClick: () => rule(el, domain, false) });
+      else if (Number(btn.dataset.verified)) {
+        items.push({ label: `Always send mail from ${domain} to Junk`, icon: 'junk', onClick: () => {
+          if (window.confirm(`Add a filter on your mail server that sends all mail from ${domain} to Junk? You can remove it here or in Settings → Filters.`)) rule(el, domain, true);
+        } });
+      } else items.push({ label: 'Spammers only pretend to be this domain', icon: 'info', onClick: () => toast(`Its spam failed the checks, so a filter would send ${domain}'s real mail to Junk too`) });
+    }
+    app.menu(btn, items);
+  }
+
   async function click(e, el) {
     const t = e.target;
+    const more = t.closest('[data-jk-domain]');
+    if (more) { domainMenu(el, more); return; }
     const per = t.closest('[data-period]');
     if (per) { period = per.dataset.period; load(el); return; }
     const open = t.closest('[data-jk-open]');
