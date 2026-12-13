@@ -8,8 +8,22 @@ from fastapi import HTTPException
 from .. import db
 from ..config import config
 from ..errors import BadInput
+from .. import security
 from ..security import decrypt, encrypt  # noqa: F401  (decrypt is used by service.py too)
 from .imap import ImapBackend
+
+# Where stored secrets live, so read_secret knows what it may rewrite.
+_SECRET_SLOTS = {("accounts", "secret"), ("accounts", "smtp_secret"), ("smtp_servers", "secret")}
+
+
+def read_secret(table, row_id, column, value):
+    """The text of a stored secret. Blobs from before the HKDF key are decrypted with the
+    old one and rewritten to the new one here, on first read, so the migration finishes
+    without a sweep over every table. table and column come from call sites, never input."""
+    text, legacy = security.decrypt_legacy(value)
+    if legacy and (table, column) in _SECRET_SLOTS:
+        db.run(f"UPDATE {table} SET {column}=? WHERE id=?", (security.encrypt(text), row_id))
+    return text
 
 
 @dataclass
@@ -30,7 +44,7 @@ class Account:
     @property
     def password(self):
         if self._password is None:
-            self._password = decrypt(self.secret)
+            self._password = read_secret("accounts", self.id, "secret", self.secret)
         return self._password
 
     # A server typed at sign-in comes back marked "_custom": connections to it get the
@@ -91,10 +105,10 @@ def outgoing(acc: "Account", server_id=None):
     if not row:
         server = acc.smtp
         username = acc.smtp_username or server.get("username") or acc.username
-        password = decrypt(acc.smtp_secret) if acc.smtp_secret else acc.password
+        password = read_secret("accounts", acc.id, "smtp_secret", acc.smtp_secret) if acc.smtp_secret else acc.password
         return server, username, password, False
     server = {"host": row["host"], "port": row["port"], "security": row["security"], "auth": bool(row["auth"])}
-    password = decrypt(row["secret"]) if row["secret"] else acc.password
+    password = read_secret("smtp_servers", row["id"], "secret", row["secret"]) if row["secret"] else acc.password
     return server, row["username"] or acc.username, password, True
 
 

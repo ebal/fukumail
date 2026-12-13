@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dark mail: a switch in Settings → Dark mail keeps every message as it was sent, in every theme, for people who prefer their mail untouched.
 - Make a task: a due date and a priority read from the words of the mail ("by friday", "tomorrow", "urgent") go on the new card, announced in the toast and editable on the board; nothing is invented when the mail says nothing.
 
+### Changed
+
+- Stored mail passwords use an HKDF-SHA256 key derived from `APP_SECRET` instead of a single SHA-256 round. Blobs stored with the old derivation still decrypt and are rewritten to the new key on first read; the dav, totp and push stores keep reading old blobs until they are next written.
+
 ## [0.33.1] - 2026-12-13
 
 ### Fixed

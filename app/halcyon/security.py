@@ -10,6 +10,8 @@ import time
 from dataclasses import dataclass, field
 
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException, Request
 
 from . import db, tokens
@@ -21,6 +23,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 LAST_USED_EVERY = 60      # seconds between updates of an API token's "last used"
 
 _fernet = None
+_fernet_v1 = None
 
 
 def app_secret() -> str:
@@ -36,20 +39,48 @@ def app_secret() -> str:
 def fernet() -> Fernet:
     global _fernet
     if _fernet is None:
-        digest = hashlib.sha256(b"halcyon-v1:" + app_secret().encode()).digest()
-        _fernet = Fernet(base64.urlsafe_b64encode(digest))
+        _fernet = _fernet_v2(app_secret())
     return _fernet
+
+
+def _fernet_v2(secret: str) -> Fernet:
+    """The key for everything stored from now on: HKDF-SHA256 over APP_SECRET. The old
+    single SHA-256 round (_legacy_fernet) still decrypts what it made, so an upgrade never
+    locks anyone out; stored blobs are rewritten to the new key on first read."""
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=b"fukumail-hkdf-v2:",
+               info=b"halcyon-fernet").derive(secret.encode())
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _legacy_fernet() -> Fernet:
+    """The pre-HKDF key, for blobs stored before the migration. Nothing new is made with it."""
+    global _fernet_v1
+    if _fernet_v1 is None:
+        digest = hashlib.sha256(b"halcyon-v1:" + app_secret().encode()).digest()
+        _fernet_v1 = Fernet(base64.urlsafe_b64encode(digest))
+    return _fernet_v1
 
 
 def encrypt(text: str) -> bytes:
     return fernet().encrypt(text.encode())
 
 
-def decrypt(blob: bytes) -> str:
+def decrypt_legacy(blob: bytes):
+    """(text, legacy): legacy is True for a blob made with the old key; the caller stores
+    encrypt(text) instead, so the migration finishes on first read instead of a sweep."""
+    data = bytes(blob)
     try:
-        return fernet().decrypt(bytes(blob)).decode()
+        return fernet().decrypt(data).decode(), False
+    except InvalidToken:
+        pass
+    try:
+        return _legacy_fernet().decrypt(data).decode(), True
     except InvalidToken as exc:
         raise HTTPException(401, "Stored credentials can't be read (was APP_SECRET changed?). Sign in again.") from exc
+
+
+def decrypt(blob: bytes) -> str:
+    return decrypt_legacy(blob)[0]
 
 
 def token_hash(token: str) -> str:
