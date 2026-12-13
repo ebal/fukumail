@@ -6,6 +6,7 @@ Halcyon.plugin('junk-stats', (app) => {
   const P = '/api/plugins/junk-stats';
   let period = '30d';
   let timer = null;
+  let kicked = false;          // a refresh scan was asked for and not finished yet
   let last = null;
   const n = (x) => Number(x || 0).toLocaleString();
   const plural = (k, one, many) => `${n(k)} ${k === 1 ? one : many}`;
@@ -123,6 +124,13 @@ Halcyon.plugin('junk-stats', (app) => {
     if (!el.isConnected) return;
     last = s;
     draw(el, s);
+    // The numbers may be stale: reading them doesn't refresh (GET routes only read), so ask
+    // for a scan with a POST, once until it finishes.
+    if (s.refreshing) {
+      if (!kicked) { kicked = true; api(`${P}/scan`, { method: 'POST' }).catch(() => { kicked = false; }); }
+    } else {
+      kicked = false;
+    }
     if (s.scanning || s.refreshing) timer = setTimeout(() => { if (el.isConnected && el.querySelector('.jk-page')) load(el); }, 4000);
   }
 

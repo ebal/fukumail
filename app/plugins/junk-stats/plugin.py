@@ -723,10 +723,9 @@ def register(api):
         accs = [a for a in accounts.for_user(user.id) if a.protocol == "imap" and junk_folders(user.id, a)]
         has_junk = bool(accs)
         first = started and any(not store(user.id).get(f"synced:{a.id}") for a in accs)   # Junk not read yet
+        # Stale numbers are not refreshed here: this state is served to GET routes and to
+        # read-level agent tools, which must stay read-only. The web app posts /scan for that.
         stale = started and any(time.time() - (store(user.id).get(f"synced:{a.id}") or 0) > FRESH for a in accs)
-        if stale:
-            scanner.start()
-            scanner.wake.set()                       # someone is looking: read Junk again now
         return {"started": started, "progress": p, "scanning": started and (first or p["done"] < p["total"]), "refreshing": stale,
                 "junk_folder": has_junk or not started, "auth_known": bool(plugins.exported("sender-trust").get("auth")),
                 "public_links": public_on(), "periods": PERIODS}
