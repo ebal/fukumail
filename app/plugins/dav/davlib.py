@@ -627,6 +627,41 @@ def _due(value):
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
+WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+_URGR = re.compile(r"\b(urgent|asap|as soon as possible|high priority|top priority)\b")
+_ISO = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_PRE = re.compile(r"\b(?:by|due|before|until)\s+(today|tomorrow|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
+_REL = re.compile(r"\b(today|tomorrow|next week)\b")
+
+
+def suggest_todo(subject, text="", today=None):
+    """(due, priority) read from the words of a mail, as suggestions for a card from it:
+    due is a 'YYYY-MM-DD' string or None, priority is 1 (High) when the mail says urgent,
+    else None. Only what the words say; the card stays editable, so a guess costs nothing."""
+    today = today or dt.date.today()
+    hay = f"{subject or ''}\n{text or ''}".lower()
+    due = None
+    m = _ISO.search(hay)
+    if m:
+        try:
+            due = dt.date.fromisoformat(m.group(1)).isoformat()
+        except ValueError:
+            due = None
+    if due is None:
+        m = _PRE.search(hay) or _REL.search(hay)
+        if m:
+            word = m.group(1)
+            if word == "today":
+                due = today.isoformat()
+            elif word == "tomorrow":
+                due = (today + dt.timedelta(days=1)).isoformat()
+            elif word == "next week":
+                due = (today + dt.timedelta(days=7)).isoformat()
+            else:
+                due = (today + dt.timedelta(days=(WEEKDAYS[word] - today.weekday()) % 7)).isoformat()
+    return due, (1 if _URGR.search(hay) else None)
+
+
 def build_todo(fields, existing=None):
     """(ics, uid) for a new task, or `existing` with the board's fields changed. Every
     property FukuMail doesn't edit (alarms, subtasks, other apps' own fields) is kept."""

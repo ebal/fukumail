@@ -482,8 +482,15 @@ def register(api):
         notes = "\n".join(x for x in (f"From: {who}" if who else "", f"Date: {when}" if when else "") if x)
         if text:
             notes += "\n\n" + (text[:1200] + "…" if len(text) > 1200 else text)
-        out = save_task(user, acc["id"], col["href"], {"title": msg.get("subject") or "(no subject)", "notes": notes,
-                                                      "message_id": msg.get("msgid") or ""})
+        # What the words of the mail suggest, as fields on the card: announced in the toast
+        # and editable on the board, never silent.
+        due, prio = davlib.suggest_todo(msg.get("subject") or "", text)
+        fields = {"title": msg.get("subject") or "(no subject)", "notes": notes, "message_id": msg.get("msgid") or ""}
+        if due:
+            fields["due"] = due
+        if prio:
+            fields["priority"] = prio
+        out = save_task(user, acc["id"], col["href"], fields)
         store(user).set("last_tasklist", [acc["id"], col["href"]])
         return out
 

@@ -943,7 +943,10 @@ Halcyon.plugin('dav', (app) => {
     onClick: async (msg) => {
       try {
         const t = await api(`${P}/task/from-mail`, { method: 'POST', body: { mail_account: msg.account, folder: msg.folder, uid: msg.uid } });
-        toast(`Task added: ${t.title}`, { action: 'Open tasks', onAction: () => app.openView('dav-tasks') });
+        let note = `Task added: ${t.title}`;
+        if (t.due) note += ` · due ${t.due}`;
+        if (t.priority) note += ' · high priority';
+        toast(note, { action: 'Open tasks', onAction: () => app.openView('dav-tasks') });
       } catch (err) {
         toast(err.message, { error: true });
         if (/no task list/i.test(err.message)) app.openSettings('dav');

@@ -440,3 +440,13 @@ def test_a_wrong_calendar_password_is_not_a_fukumail_sign_out():
         assert e.value.status_code == 400 and "calendar server" in e.value.detail and "Settings" in e.value.detail
     finally:
         srv.shutdown()
+
+
+def test_suggest_todo_reads_due_and_priority():
+    today = dt.date(2026, 12, 13)                                    # a Sunday
+    assert dl.suggest_todo("Report by friday", today=today) == ("2026-12-18", None)
+    assert dl.suggest_todo("Quick one", "can you look tomorrow?", today=today) == ("2026-12-14", None)
+    assert dl.suggest_todo("Book for 2027-01-31", today=today) == ("2027-01-31", None)
+    assert dl.suggest_todo("by next week", today=today) == ("2026-12-20", None)
+    assert dl.suggest_todo("URGENT: fix the build", today=today) == (None, 1)
+    assert dl.suggest_todo("Nice weather", "enjoy the sun", today=today) == (None, None)
