@@ -274,6 +274,8 @@ def summary(warnings):
 
 def register(api):
     cache, lock, running = {}, threading.Lock(), set()
+    # For other plugins (junk-stats): the links of an HTML body, and a host's registrable domain.
+    api.export(links=links, registered=registered)
 
     def frequent(user_id):
         """Domains this person often gets mail from (5+ messages). Counting them reads the whole

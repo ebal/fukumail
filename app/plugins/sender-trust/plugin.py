@@ -130,6 +130,17 @@ def level(score):
 
 
 def register(api):
+    def read_auth(parsed):
+        """SPF, DKIM and DMARC as the receiving server found them ({} when it didn't say),
+        from the Authentication-Results header of a server the administrator trusts."""
+        trusted = [t.lower() for t in api.settings.get("trusted_authserv") or []]
+        auth = _auth_results(parsed.get("auth_results") or [], trusted) or {}
+        if "spf" not in auth and parsed.get("received_spf"):
+            auth["spf"] = parsed["received_spf"][0].split()[0].lower()
+        return auth
+
+    api.export(auth=read_auth)              # for other plugins (junk-stats)
+
     def cached_domain(domain):
         store = api.storage(GLOBAL)
         key = f"domain:{domain}"
@@ -153,10 +164,7 @@ def register(api):
 
     @api.hook("message_view")
     def view(ctx, parsed, msg):
-        trusted = [t.lower() for t in api.settings.get("trusted_authserv") or []]
-        auth = _auth_results(parsed.get("auth_results") or [], trusted) or {}
-        if "spf" not in auth and parsed.get("received_spf"):
-            auth["spf"] = parsed["received_spf"][0].split()[0].lower()
+        auth = read_auth(parsed)
         score = auth_score(auth)
         out = {"auth": auth, "auth_score": score, "auth_level": level(score)}
         sender = (parsed.get("from") or {}).get("email", "")

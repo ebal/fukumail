@@ -79,7 +79,7 @@ def test_message_view_never_waits_for_the_sender_count(monkeypatch):
     import types
     hooks = {}
     api = types.SimpleNamespace(settings={"learn_senders": True, "known_domains": []}, log=types.SimpleNamespace(exception=print),
-                                hook=lambda name: (lambda fn: hooks.setdefault(name, fn)))
+                                hook=lambda name: (lambda fn: hooks.setdefault(name, fn)), export=lambda **fns: None)
     release = threading.Event()
 
     def slow_q(sql, params=()):
