@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-13
+
 ### Added
 
 - API tokens have a level, chosen when you make one: **Counts only** (unread counts for a dashboard), **Read**, **Read and change** or **Send**. Every request, and every agent tool, is limited to the token's level.
