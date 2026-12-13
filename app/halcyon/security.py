@@ -276,6 +276,7 @@ class RateLimiter:
             return
         self._fails = {k: v for k, v in self._fails.items() if v and now - v[-1] < self.window}
         if len(self._fails) >= self.max_keys:
+            # Keep the newest max_keys - 1: fail() is about to add one more, so the dict ends at max_keys.
             newest = sorted(self._fails.items(), key=lambda kv: kv[1][-1])[len(self._fails) - self.max_keys + 1:]
             self._fails = dict(newest)
 
