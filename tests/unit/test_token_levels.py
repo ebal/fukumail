@@ -205,7 +205,15 @@ def test_plugin_settings_routes_are_browser_only(plugin):
 
 def test_get_routes_only_read():
     """Read tokens may call every GET route, so none may change anything. A rough scan for
-    writes in their code (helpers they call are covered by their own tests)."""
+    writes in the route bodies; helpers they call are covered by their own tests.
+
+    Mechanising this further (following helpers, or a runtime write guard) was tried and
+    rejected: GET routes legitimately rebuild caches (the header cache upserts on
+    GET /api/messages; dav syncs accounts and contacts on GET; junk-stats prunes old
+    records), so a guard that refuses writes on GET would enforce a rule the project
+    does not want. The rule that matters - a GET changes no user-visible state and sends
+    no mail - stays a review convention, with the junk-stats scanner start (fixed in
+    b091593) as the instance that taught it."""
     import ast
     import glob
     import re
