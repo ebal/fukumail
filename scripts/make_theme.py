@@ -179,9 +179,15 @@ PALETTES = {
 def build(pid, p):
     dark = p["mode"] == "dark"
     bg = p["bg"]
+    edge = "#ffffff" if dark else "#000000"
+    soft = lambda c: mix(c, p["surface"], 0.18 if dark else 0.14)  # noqa: E731
     # Text on accent-coloured buttons must be readable: deepen the accent toward accent_strong.
     contrast = p["bg"] if dark else "#ffffff"
-    accent = readable(p["accent"], [contrast], p["accent_strong"], "#ffffff" if dark else "#000000")
+    accent = readable(p["accent"], [contrast], p["accent_strong"], edge)
+    # Accent is link text on surfaces too, and danger is error text on its soft background:
+    # both have to read on what they sit on, not only under a button label.
+    accent = readable(accent, [p["surface"], p["sidebar"], bg], p["accent_strong"], edge)
+    danger = readable(p["danger"], [p["surface"], bg], edge)
     if dark:
         accent_soft = mix(accent, p["surface"], 0.2)
         surface3 = mix(accent, p["surface"], 0.16)
@@ -190,7 +196,6 @@ def build(pid, p):
         shadow2 = "0 24px 50px -18px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3)"
         scrim = "rgba(5, 4, 10, 0.55)"
         paper = "#f4f2ee"
-        soft = lambda c: mix(c, p["surface"], 0.18)  # noqa: E731
         blobs = [mix(p["tags"][0], bg, 0.25), mix(p["tags"][5], bg, 0.22), mix(p["tags"][1], bg, 0.2)]
     else:
         accent_soft = mix(accent, p["surface"], 0.14)
@@ -200,7 +205,6 @@ def build(pid, p):
         shadow2 = f"0 18px 40px -16px {rgba(p['text'], 0.22)}, 0 2px 6px {rgba(p['text'], 0.05)}"
         scrim = rgba(p["text"], 0.28)
         paper = "#ffffff"
-        soft = lambda c: mix(c, p["surface"], 0.14)  # noqa: E731
         blobs = [mix(p["tags"][0], bg, 0.22), mix(p["tags"][2], bg, 0.2), mix(p["tags"][1], bg, 0.2)]
     # Secondary and faint text (dates, hints) must be readable on every surface they sit
     # on, selected and checked rows included: move them toward the main text colour.
@@ -243,8 +247,8 @@ def build(pid, p):
         f"  --accent-soft: {accent_soft};",
         f"  --accent-contrast: {contrast};",
         "",
-        f"  --danger: {p['danger']};",
-        f"  --danger-soft: {soft(p['danger'])};",
+        f"  --danger: {danger};",
+        f"  --danger-soft: {soft(danger)};",
         f"  --success: {p['success']};",
         f"  --success-soft: {soft(p['success'])};",
         f"  --warn: {p['warn']};",
@@ -262,6 +266,16 @@ def build(pid, p):
     for i, (b, f) in enumerate(pairs):
         lines.append(f"  --p{i}-bg: {b}; --p{i}-fg: {f};")
     lines += ["", f"  --blob-1: {blobs[0]};", f"  --blob-2: {blobs[1]};", f"  --blob-3: {blobs[2]};", "}", ""]
+    # Generation fails loudly rather than ship a theme with AA-failing text pairs.
+    fails = []
+    for name, fg, bgs in [("--text", p["text"], surfaces), ("--text-2", text2, surfaces),
+                          ("--text-3", text3, surfaces), ("--accent", accent, [p["surface"], p["sidebar"], bg]),
+                          ("--accent-contrast", contrast, [accent]), ("--danger", danger, [p["surface"], bg])]:
+        for b in bgs:
+            if ratio(fg, b) < AA:
+                fails.append(f"{name} on {b}: {ratio(fg, b):.2f}")
+    if fails:
+        raise RuntimeError(f"{pid}: theme fails WCAG AA (" + ", ".join(fails) + ")")
     return "\n".join(lines)
 
 
