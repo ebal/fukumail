@@ -7,7 +7,7 @@
 .lvl-e { --lvl: var(--danger); }
 .lvl-none { --lvl: var(--text-3); }
 
-.pill[class*="lvl-"] { color: var(--lvl); background: color-mix(in srgb, var(--lvl) 15%, var(--surface)); }
+.pill[class*="lvl-"] { color: color-mix(in srgb, var(--lvl) 70%, var(--text)); background: color-mix(in srgb, var(--lvl) 15%, var(--surface)); }
 .trust-pill { border: 0; cursor: pointer; gap: .3rem; }
 .trust-pill:hover { background: color-mix(in srgb, var(--lvl) 24%, var(--surface)); }
 .trust-grade { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; margin-left: .25rem; border-radius: 6px;

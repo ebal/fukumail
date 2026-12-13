@@ -24,7 +24,7 @@
 .fd-add { display: grid; gap: .45rem; padding: .6rem; margin: 0 .2rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .fd-add .input { height: 2.2rem; font-size: .88rem; }
 .fd-add .hint { margin: 0; font-size: .78rem; }
-.fd-error { background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-s); padding: .45rem .6rem; font-size: .84rem; }
+.fd-error { background: var(--danger-soft); color: color-mix(in srgb, var(--danger) 60%, var(--text)); border-radius: var(--radius-s); padding: .45rem .6rem; font-size: .84rem; }
 .fd-error.small { padding: .2rem .45rem; font-size: .78rem; margin-top: .2rem; }
 
 /* items */

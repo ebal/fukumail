@@ -476,7 +476,7 @@ function rowHtml(i) {
   const who = isSent && i.to?.length ? { name: 'To: ' + i.to.map(displayName).join(', '), email: i.to[0].email } : i.from;
   const tags = (i.tags || []).map((id) => S.tags.find((t) => t.id === id)).filter(Boolean);
   const cls = ['msg', i.seen ? '' : 'unread', S.open?.key === key ? 'selected' : '', S.checked.has(key) ? 'checked' : ''].join(' ');
-  return `<li class="${cls}" data-key="${esc(key)}" draggable="true" role="option" aria-selected="${S.open?.key === key}">
+  return `<li class="${cls}" data-key="${esc(key)}" draggable="true"${S.open?.key === key ? ' aria-current="true"' : ''}>
     ${avatar(who)}
     <div class="line1"><span class="from">${esc(displayName(who) || '(no sender)')}</span>${i.members?.length > 1 ? `<span class="thread-count" title="${i.members.length} messages in this conversation">${i.members.length}</span>` : ''}${i.flagged ? `<span class="flag">${icon('star')}</span>` : ''}<span class="date">${esc(shortDate(i.date))}</span></div>
     ${rowActionsHtml(i)}
@@ -1064,7 +1064,7 @@ async function openMessage(item, { focusList = false } = {}) {
   for (const li of $$('.msg', el.list)) {
     const sel = li.dataset.key === key;
     li.classList.toggle('selected', sel);
-    li.setAttribute('aria-selected', sel);
+    if (sel) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current');
     if (sel && !focusList) li.scrollIntoView({ block: 'nearest' });
   }
   el.empty.hidden = true;

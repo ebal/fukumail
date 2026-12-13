@@ -19,7 +19,7 @@
 .scr-chip .i { width: .9rem; height: .9rem; flex: none; }
 .scr-chip.ok { color: var(--success); border-color: var(--success); background: var(--success-soft); }
 .scr-chip.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
-.scr-chip.bad { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+.scr-chip.bad { color: color-mix(in srgb, var(--danger) 60%, var(--text)); border-color: var(--danger); background: var(--danger-soft); }
 .scr-acts { display: flex; gap: .45rem; flex-wrap: wrap; }
 .scr-off { display: grid; justify-items: center; gap: .6rem; padding: 2.5rem 1rem; text-align: center; color: var(--text-2); }
 .scr-off > .i { width: 2rem; height: 2rem; color: var(--accent); }
