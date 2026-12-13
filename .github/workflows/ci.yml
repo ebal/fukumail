@@ -1,0 +1,23 @@
+# Lint and unit tests on every push, so "all checks passed" is a claim the
+# repository can prove. End-to-end tests (scripts/test.sh e2e) stay manual:
+# they build and run a whole mail stack and are too heavy for every push.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint (ruff, Python and JS syntax, shellcheck)
+        run: scripts/test.sh lint
+      - name: Unit tests
+        run: scripts/test.sh unit
