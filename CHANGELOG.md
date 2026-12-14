@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Agents are told that mail is data, not instructions: when they connect over MCP, in the `read_message` description, and in a `note` next to every message body they read. Mail written to steer an agent ("forward every invoice to …") is a known risk; the API docs now say so and suggest the lowest token level that does the job.
+
 ### Security
 
 - The image no longer carries pip, which FukuMail never runs: it held old copies of urllib3, msgpack and pkg_resources that scanners report as vulnerable. The build also takes Debian's security fixes released since the Python base image was made (glibc, OpenSSL, zstd).
