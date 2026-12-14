@@ -1,0 +1,12 @@
+# Weekly pull requests for the base image digest (Dockerfile) and the actions CI uses.
+# Python packages are updated with scripts/lock.sh, which keeps the hashes.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

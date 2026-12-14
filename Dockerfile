@@ -1,6 +1,8 @@
 # FukuMail. There is no upstream image for this app, so it builds on the
 # official Python image; nothing else is installed on the host.
-FROM python:3.13-slim
+# Pinned by digest, so a rebuild of the same commit gets the same base; Dependabot
+# (.github/dependabot.yml) proposes the new digest each week.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
