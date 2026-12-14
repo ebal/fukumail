@@ -238,3 +238,30 @@ def test_pop3_is_gone(env):
         accounts.backend(acc)
     assert not accounts.signs_in_elsewhere("dora@elsewhere.org", "imap", {"host": "mail.elsewhere.org", "port": 993})
     assert accounts.signs_in_elsewhere("dora@elsewhere.org", "imap", {"host": "imap.other.org", "port": 993})
+
+
+# ---- no passwords in the clear to a server someone typed --------------------------------
+
+def test_typed_server_security_must_be_known(env):
+    body = api.LoginBody(email="bob@elsewhere.org", password="pw",
+                         incoming=api.Server(host="imap.elsewhere.org", port=993, security="SSL/TLS"))
+    request = Request({"type": "http", "method": "POST", "path": "/api/login", "headers": [], "client": ("198.51.100.7", 1)})
+    with pytest.raises(HTTPException) as e:
+        api.login(body, request, Response())
+    assert e.value.status_code == 400 and env.tried == []
+    assert imap.security_of({"security": " SSL "}, "starttls") == "ssl"
+    with pytest.raises(MailError, match="must be ssl, starttls or none"):
+        imap.security_of({"host": "x", "security": "tls"}, "ssl")
+
+
+@pytest.mark.parametrize("mod", ["imap", "smtp"])
+def test_typed_server_without_tls_on_the_internet_is_refused(env, monkeypatch, mod):
+    from halcyon.mail import smtp
+    monkeypatch.setattr(net, "resolve", lambda host, port, allow_private=False: "93.184.216.34")
+    monkeypatch.setattr(net.socket, "create_connection", lambda *a, **k: pytest.fail("connected"))
+    server = {"host": "mail.elsewhere.org", "port": 143 if mod == "imap" else 25, "security": "none", "_custom": True}
+    with pytest.raises(MailError, match="unencrypted over the internet. Choose SSL/TLS or STARTTLS"):
+        if mod == "imap":
+            imap.open_connection(server)
+        else:
+            smtp.check(server, "me", "pw", extra=False)

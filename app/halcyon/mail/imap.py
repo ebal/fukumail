@@ -117,6 +117,18 @@ def tls_context(verify=True):
     return ctx
 
 
+SECURITY = ("ssl", "starttls", "none")
+
+
+def security_of(server: dict, default: str) -> str:
+    """The connection's security: ssl, starttls or none. Anything else is refused, so a typo
+    such as "SSL/TLS" can't quietly mean a connection without encryption."""
+    sec = str(server.get("security") or default).strip().lower()
+    if sec not in SECURITY:
+        raise MailError(f"The security setting for {server.get('host')} is {sec!r}: it must be ssl, starttls or none")
+    return sec
+
+
 def server_pin(server: dict, port: int):
     """The address to connect to for a server someone typed at sign-in (marked "_custom"
     by accounts.Account and the sign-in route), checked like any address a person chooses:
@@ -156,10 +168,12 @@ class _PinnedIMAPSSL(imaplib.IMAP4_SSL):
 
 
 def open_connection(server: dict, verify=True, timeout=20):
-    host, port, sec = server.get("host"), int(server.get("port") or 993), server.get("security", "ssl")
+    host, port, sec = server.get("host"), int(server.get("port") or 993), security_of(server, "ssl")
     if not host:
         raise MailError("No IMAP server configured. Ask your administrator to finish setup.")
     pin = server_pin(server, port)
+    if server.get("_custom") and sec == "none" and pin and not net.blocked(pin):
+        raise MailError(f"{host} would get your password unencrypted over the internet. Choose SSL/TLS or STARTTLS.")
     try:
         if sec == "ssl":
             conn = _PinnedIMAPSSL(host, port, pin, tls_context(verify), timeout)

@@ -61,6 +61,9 @@ def login(body: LoginBody, request: Request, response: Response):
     protocol = "imap"
     incoming, smtp_cfg = {}, {}
     if config.get("mail.allow_custom_servers") and body.incoming and body.incoming.host:
+        for typed in (body.incoming, body.smtp):
+            if typed and typed.host and typed.security.strip().lower() not in imapmod.SECURITY:
+                raise HTTPException(400, "Security must be SSL/TLS, STARTTLS or none")
         incoming = body.incoming.model_dump()
         smtp_cfg = body.smtp.model_dump() if body.smtp and body.smtp.host else {}
         # FukuMail knows people by address: a server the visitor chose must not sign them in
