@@ -1030,6 +1030,43 @@ def api_tokens(user):
             "max_days": tokens.MAX_DAYS, "allowed": tokens.allowed_most()}
 
 
+# --- what agents did --------------------------------------------------------------
+ACTIVITY_DAYS = 90
+_SKIP_ARGS = {"body", "html", "text"}      # never stored: what an agent writes stays out of the log
+_pruned = {"at": 0}
+
+
+def record_activity(user, kind, action, target="", ok=True, detail=""):
+    """One line of the activity log: an MCP tool call or a change made with an API token.
+    Never raises: the log must not break what it records."""
+    if not getattr(user, "token_id", None):
+        return
+    now = int(time.time())
+    try:
+        db.run("""INSERT INTO agent_activity(user_id, token_id, token_name, at, kind, action, target, ok, detail)
+                  VALUES(?,?,?,?,?,?,?,?,?)""",
+               (user.id, user.token_id, user.token_name[:60], now, kind, str(action)[:120], str(target)[:300],
+                int(bool(ok)), str(detail)[:300]))
+        if now - _pruned["at"] > 3600:          # an hour between clean-ups
+            _pruned["at"] = now
+            db.run("DELETE FROM agent_activity WHERE at < ?", (now - ACTIVITY_DAYS * 86400,))
+    except Exception:  # noqa: BLE001
+        log.exception("Activity log write failed")
+
+
+def tool_target(args):
+    """A short, content-free summary of an MCP call's arguments for the activity log."""
+    keep = {k: v for k, v in (args or {}).items() if k not in _SKIP_ARGS}
+    return json.dumps(keep, ensure_ascii=False, default=str, separators=(",", ":"))[:300] if keep else ""
+
+
+def agent_activity(user, limit=100):
+    """The newest lines of the activity log, for Settings → API & agents."""
+    rows = db.q("""SELECT token_id, token_name, at, kind, action, target, ok, detail FROM agent_activity
+                   WHERE user_id=? ORDER BY at DESC, id DESC LIMIT ?""", (user.id, max(1, min(int(limit), 500))))
+    return {"items": [dict(r, ok=bool(r["ok"])) for r in rows], "days": ACTIVITY_DAYS}
+
+
 def new_api_token(user, name, level, days):
     level, expires = tokens.check_level(level), tokens.expires_in(days)
     most = tokens.allowed_most()

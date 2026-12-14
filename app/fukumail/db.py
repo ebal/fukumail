@@ -271,6 +271,21 @@ MIGRATIONS = [
     # 6: the made-up Message-ID of mail without one moves to FukuMail's name, in every
     # table that keeps one (plugin tables too). Built when it runs: see legacy.msgid_sql.
     legacy.msgid_sql,
+    # 7: what agents and scripts did with API tokens (service.record_activity), shown in
+    # Settings → API & agents. The token's name is copied, so a revoked token's rows still read.
+    """CREATE TABLE IF NOT EXISTS agent_activity (
+           id INTEGER PRIMARY KEY,
+           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           token_id INTEGER,
+           token_name TEXT NOT NULL DEFAULT '',
+           at INTEGER NOT NULL,
+           kind TEXT NOT NULL,
+           action TEXT NOT NULL,
+           target TEXT NOT NULL DEFAULT '',
+           ok INTEGER NOT NULL,
+           detail TEXT NOT NULL DEFAULT '');
+       CREATE INDEX IF NOT EXISTS agent_activity_user ON agent_activity(user_id, at);
+       CREATE INDEX IF NOT EXISTS agent_activity_at ON agent_activity(at);""",
 ]
 
 

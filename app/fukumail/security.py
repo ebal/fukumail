@@ -117,6 +117,8 @@ class User:
     via: str = "cookie"
     can_send: bool = True     # False for an API token that wasn't created to send
     access: str | None = None  # an API token's level (tokens.LEVELS); None for browser sessions
+    token_id: int | None = None    # the API token, for the activity log
+    token_name: str = ""
 
 
 def _session_user_id(token, kind):
@@ -159,6 +161,10 @@ def bearer_user(request: Request):
     if user:
         user.access = access
         user.can_send = access == "send"
+        user.token_id, user.token_name = row["id"], row["name"]
+        state = getattr(request, "state", None)
+        if state is not None:
+            state.token_user = user       # main.py logs what this token changes
     return user
 
 

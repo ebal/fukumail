@@ -77,7 +77,7 @@ def test_an_old_install_upgrades(data):
     db.run("INSERT INTO message_tags(user_id, tag_id, msgid) VALUES(1, 1, ?)", (made_up,))
     db.run("CREATE TABLE plugin_x(msgid TEXT)")
     db.run("INSERT INTO plugin_x VALUES(?)", (made_up,))
-    db.run(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")       # as the version before
+    db.run(f"PRAGMA user_version = {db.MIGRATIONS.index(legacy.msgid_sql)}")    # as the version before the rename
     db._local.conn.close()
     db._local.conn = None
     os.rename(data / "fukumail.db", data / f"{OLD}.db")

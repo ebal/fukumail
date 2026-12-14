@@ -307,6 +307,16 @@ tok, plain = sender, tok
 check("a token made to send sees the vacation tool", "set_vacation_reply" in {t["name"] for t in mcp("tools/list")["result"]["tools"]})
 tok = plain
 
+# The activity log: what token "t" did above, refusals included, seen only from the browser.
+mcp("tools/call", {"name": "list_folders", "arguments": {}})
+act = call("GET", "/api/tokens/activity")["items"]
+seen = {(a["token_name"], a["action"], a["ok"]) for a in act}
+check("activity: an MCP tool call is logged", ("t", "list_folders", True) in seen, act[:5])
+check("activity: a refused send is logged", ("t", "POST /api/send", False) in seen, act[:5])
+check("activity: a refused filter change is logged", ("t", "PUT /api/plugins/sieve/state", False) in seen, act[:5])
+check("activity: no message text is kept", all('"body"' not in a["target"] and '"text"' not in a["target"] for a in act), act[:5])
+check("activity: tokens can't read it", bearer("GET", "/api/tokens/activity", tok) == 403)
+
 # --- token levels and /api/unread
 def bearer_json(path, token):
     req = urllib.request.Request(BASE + path, headers={"Authorization": f"Bearer {token}"})

@@ -26,6 +26,11 @@ A request the level doesn't cover gets 403 with the reason. Whatever the level:
 - **Tokens expire.** Each lasts 1 to 90 days (`days`, default 90). An expired token gets 401
   "This token expired"; renew it in Settings (`POST /api/tokens/{id}/renew`, browser only).
 - Opening a message with a token doesn't mark it read.
+- **What tokens do is logged.** Every MCP tool call, and every change made through the API
+  (anything but GET), goes into an activity log with the token's name, the action, a short
+  target (folder, message numbers, recipients and subject, never message text) and whether it
+  worked. It's kept 90 days and shown in Settings → API & agents (`GET /api/tokens/activity`,
+  browser only). Reads through the API aren't logged.
 
 Tokens made before levels keep what they could do (Send if they could send, otherwise Read
 and change) and last 90 days from the update; the token list says so and offers Renew.

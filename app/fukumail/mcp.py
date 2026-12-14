@@ -325,25 +325,34 @@ def _handle(user, msg):
         return _result(rid, {"tools": _tool_list(user)})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
-        try:
-            data = _call_tool(user, name, args)
-            return _result(rid, {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, default=str)}],
-                                 "structuredContent": data if isinstance(data, dict) else {"result": data}})
-        except UnknownTool:
-            return _error(rid, -32602, f"Unknown tool: {name}")
-        except KeyError as exc:
-            return _result(rid, {"content": [{"type": "text", "text": f"Missing argument: {exc}"}], "isError": True})
-        except HTTPException as exc:
-            return _result(rid, {"content": [{"type": "text", "text": str(exc.detail)}], "isError": True})
-        except BadInput as exc:
-            return _result(rid, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
-        except Exception as exc:
-            log.exception("MCP tool %s failed", name)
-            return _result(rid, {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}],
-                                 "isError": True})
+        reply = _tool_call(user, rid, name, args)
+        failed = "error" in reply or reply.get("result", {}).get("isError")
+        detail = reply["error"]["message"] if "error" in reply else (
+            reply["result"]["content"][0]["text"] if failed else "")
+        service.record_activity(user, "mcp", name, service.tool_target(args), not failed, detail)
+        return reply
     if method in ("resources/list", "prompts/list"):
         return _result(rid, {method.split("/")[0]: []})
     return _error(rid, -32601, f"Method not found: {method}")
+
+
+def _tool_call(user, rid, name, args):
+    try:
+        data = _call_tool(user, name, args)
+        return _result(rid, {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, default=str)}],
+                             "structuredContent": data if isinstance(data, dict) else {"result": data}})
+    except UnknownTool:
+        return _error(rid, -32602, f"Unknown tool: {name}")
+    except KeyError as exc:
+        return _result(rid, {"content": [{"type": "text", "text": f"Missing argument: {exc}"}], "isError": True})
+    except HTTPException as exc:
+        return _result(rid, {"content": [{"type": "text", "text": str(exc.detail)}], "isError": True})
+    except BadInput as exc:
+        return _result(rid, {"content": [{"type": "text", "text": str(exc)}], "isError": True})
+    except Exception as exc:
+        log.exception("MCP tool %s failed", name)
+        return _result(rid, {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}],
+                             "isError": True})
 
 
 @router.post("/mcp")

@@ -352,6 +352,12 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .tok-title { overflow-wrap: anywhere; }
 .tok-acts { display: flex; gap: .4rem; flex-shrink: 0; }
 .tok-soon { color: var(--warn); }
+.act-list { max-height: 24rem; overflow-y: auto; }
+.act-list > .act-row { align-items: flex-start; }
+.act-main { display: flex; flex-direction: column; gap: .1rem; }
+.act-what, .act-target, .act-why { overflow-wrap: anywhere; }
+.act-target { font-family: var(--font-mono); font-size: .75rem; }
+.act-when { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 760px) {
   .tok-form #tok-name { flex-basis: 100%; }
   .tok-field { flex: 1; }

@@ -612,6 +612,13 @@ def list_tokens(user: User = Depends(current_user)):
     return service.api_tokens(user)
 
 
+@router.get("/tokens/activity")
+def token_activity(limit: int = 100, user: User = Depends(browser_user)):
+    """What agents and scripts did with your tokens: every MCP tool call and every change made
+    over the API, newest first, for the last 90 days. Only from the web app."""
+    return service.agent_activity(user, limit)
+
+
 @router.post("/tokens")
 def new_token(body: TokenBody, user: User = Depends(browser_user)):
     """A new API token at a level, lasting `days` (at most 90). Only from the web app."""

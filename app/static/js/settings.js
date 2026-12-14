@@ -131,6 +131,9 @@ function render(app, tab, body) {
       <div id="tok-new"></div>
       <div class="list-rows" id="tok-list"><div class="faint">Loading…</div></div>
       <p class="hint" style="margin-top:.6rem">No token can change your settings. Tokens stop working on their end date: renew one here to keep it.</p>
+      <h4>Recent activity</h4>
+      <p class="hint">Every tool an agent used, and every change a token made through the API, for 90 days. Message text isn't kept.</p>
+      <div class="list-rows act-list" id="tok-activity"><div class="faint">Loading…</div></div>
       <h4>Connect an AI agent (MCP)</h4>
       ${me.app.mcp_enabled && me.app.api_tokens === 'send' ? `<p class="hint">Model Context Protocol over HTTP. For Claude Code:</p>
       <div class="code">claude mcp add --transport http ${esc(me.app.name.toLowerCase().replace(/\W+/g, '-'))} ${esc(base)}/mcp \\
@@ -542,6 +545,24 @@ async function loadTokens(body) {
   try {
     const { tokens } = await api('/api/tokens');
     host.innerHTML = tokens.length ? tokens.map(tokenRow).join('') : '<div class="faint">No tokens yet</div>';
+  } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
+  loadActivity(body);
+}
+
+function activityRow(a) {
+  return `<div class="act-row">
+    <span class="grow act-main"><span class="act-what"><b>${esc(a.action)}</b> <span class="faint">${esc(a.token_name)}</span>${a.ok ? '' : ' <span class="pill bad">refused</span>'}</span>
+      ${a.target ? `<span class="hint act-target">${esc(a.target)}</span>` : ''}
+      ${!a.ok && a.detail ? `<span class="hint act-why">${esc(a.detail)}</span>` : ''}</span>
+    <span class="hint act-when">${esc(shortDate(a.at))}</span></div>`;
+}
+
+async function loadActivity(body) {
+  const host = $('#tok-activity', body);
+  if (!host) return;
+  try {
+    const { items } = await api('/api/tokens/activity?limit=50');
+    host.innerHTML = items.length ? items.map(activityRow).join('') : '<div class="faint">Nothing yet</div>';
   } catch (e) { host.innerHTML = `<div class="faint">${esc(e.message)}</div>`; }
 }
 

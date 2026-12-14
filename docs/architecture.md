@@ -81,6 +81,7 @@ without what can be rebuilt from the mail server (the `backup_copy` hook: the lo
 | `folder_state` | Per folder: UIDVALIDITY, and what the last sync saw (UIDNEXT, HIGHESTMODSEQ, message count, `complete`) |
 | `tags`, `message_tags` | Tags, keyed by Message-ID so they follow a message between folders |
 | `local_messages` | Only on installs from before 0.31: mail downloaded over POP3. Nothing reads or writes it any more |
+| `agent_activity` | What API tokens did: each MCP tool call and each change through the API, with the token's name (kept after it's revoked), action, a short target without message text, and the outcome. `service.record_activity` writes it and drops lines older than 90 days |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
 | `plugin_*` | Plugins' own tables: `plugin_bodies` and the word index `plugin_bodies_words` (local-index; words only, no copy of the text, and left out of backups), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
 | `kv` | Admin overrides on top of `config.yaml` |
