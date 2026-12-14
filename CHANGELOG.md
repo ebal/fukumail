@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-14
+
 ### Added
 
 - Backups can go to a folder of your choice, such as another disk mounted into the container: Admin → Plugins → Backup → folder (`docker-compose.yml` shows how to mount one). A folder FukuMail can't write to is refused with the fix. Each compressed backup is now read back after it's written, and a test restores a backup the way the README says and checks everything comes back.
