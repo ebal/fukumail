@@ -1,11 +1,10 @@
 """SMTP sending (SSL, STARTTLS or plain) and building outgoing messages."""
 import smtplib
-import socket
 import time
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
-from ..net import blocked
+from ..net import BlockedAddress, blocked, resolve
 from .imap import MailError, cert_name_hint, security_of, server_pin, tls_context
 
 
@@ -30,13 +29,10 @@ def public_address(host, port, allow_private=False):
     on private networks (unless the administrator allows them), so the form can't be used
     to reach machines next to FukuMail."""
     try:
-        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    except OSError as exc:
-        raise MailError(f"Can't find the server {host} ({exc.strerror or exc})") from exc
-    for info in infos:
-        if not allow_private and blocked(info[4][0]):
-            raise MailError(f"{host} is on a private network, which your administrator doesn't allow for your own servers")
-    return infos[0][4][0]
+        return resolve(host, port, allow_private)
+    except BlockedAddress as exc:
+        raise MailError(f"{exc}, which your administrator doesn't allow for your own servers" if "private" in str(exc)
+                        else f"Can't find the server {host}") from exc
 
 
 def refuse_plaintext_password(server, pin):

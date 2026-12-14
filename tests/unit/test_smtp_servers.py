@@ -199,7 +199,8 @@ def test_no_unencrypted_sign_in_over_the_internet(env, monkeypatch):
 
 
 def _public_dns(monkeypatch, ip="93.184.216.34"):
-    monkeypatch.setattr(smtp.socket, "getaddrinfo", lambda host, port, **kw: [(2, 1, 6, "", (ip, port))])
+    from halcyon import net
+    monkeypatch.setattr(net.socket, "getaddrinfo", lambda host, port, **kw: [(2, 1, 6, "", (ip, port))])
 
 
 def test_a_name_that_changes_its_answer_cant_get_the_password(env, monkeypatch):

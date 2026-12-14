@@ -16,7 +16,6 @@ import datetime as dt
 import hashlib
 import http.client
 import re
-import socket
 import ssl
 import uuid
 import xml.etree.ElementTree as ET
@@ -114,12 +113,10 @@ class Client:
         if not host:
             raise DavError("That server address isn't valid")
         try:
-            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-        except OSError as exc:
-            raise DavError(f"Can't find the server {host}") from exc
-        ip = infos[0][4][0]
-        if not self.allow_private and any(net.blocked(i[4][0]) for i in infos):
-            raise DavError(f"{host} is on a private network. Ask your administrator to allow private servers.")
+            ip = net.resolve(host, port, self.allow_private)
+        except net.BlockedAddress as exc:
+            raise DavError(f"{exc}. Ask your administrator to allow private servers." if "private" in str(exc)
+                           else f"Can't find the server {host}") from exc
         if parts.scheme == "https":
             return net.PinnedHTTPSConnection(host, port, ip, self.timeout, self.ctx)
         return net.PinnedHTTPConnection(host, port, ip, self.timeout)

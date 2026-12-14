@@ -13,7 +13,6 @@ import hashlib
 import html
 import http.client
 import re
-import socket
 import ssl
 import time
 import zlib
@@ -61,13 +60,9 @@ def normalise_url(url):
 
 def _address(host, port, allow_private):
     try:
-        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    except OSError as exc:
-        raise FeedError(f"Can't find {host}") from exc
-    for info in infos:
-        if not allow_private and net.blocked(info[4][0]):
-            raise FeedError(f"{host} is on a private network, which isn't allowed for feeds")
-    return infos[0][4][0]
+        return net.resolve(host, port, allow_private)
+    except net.BlockedAddress as exc:
+        raise FeedError(f"{exc}, which isn't allowed for feeds" if "private" in str(exc) else str(exc)) from exc
 
 
 def fetch(url, etag=None, modified=None, allow_private=False, verify=True):

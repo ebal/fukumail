@@ -122,6 +122,11 @@ def test_private_addresses_refused():
         lib.fetch("http://127.0.0.1:9/feed")
 
 
+def test_malformed_host_is_refused_not_a_500():
+    with pytest.raises(lib.FeedError, match="Can't find"):
+        lib.fetch("https://a..example/feed")
+
+
 def test_gzip_bomb_stopped():
     bomb = gzip.compress(b"\0" * (lib.MAX_BYTES * 5))
     with pytest.raises(lib.FeedError, match="too large"):

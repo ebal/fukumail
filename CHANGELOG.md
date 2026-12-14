@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A message or feed item opened at its own address, outside the reader, keeps the reader frame's sandbox: its Content-Security-Policy now says `sandbox` too.
 - The admin sign-in also stops after 100 wrong tries an hour from all visitors together, so guesses spread over many addresses meet a limit too. Restarting FukuMail clears it.
 
+### Fixed
+
+- A feed, calendar or sending-server address with a malformed host name (such as an empty label) is refused with a message instead of failing with a server error.
+
 ## [0.34.0] - 2026-12-13
 
 ### Added
