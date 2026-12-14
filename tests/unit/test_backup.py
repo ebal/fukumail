@@ -79,3 +79,71 @@ def test_backup_trim_drops_rebuildable_data(tmp_path):
     assert copy.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500
     assert writer.execute("SELECT COUNT(*) FROM big").fetchone()[0] == 500     # the live database untouched
     writer.close()
+
+
+def test_a_backup_restores_with_the_same_secret(tmp_path, monkeypatch):
+    """The whole round trip, as the README says to restore: gunzip the newest backup over
+    data/fukumail.db in an empty data folder, start, and everything is back. Stored secrets
+    open with the same APP_SECRET, and with no other."""
+    import pytest
+    from fastapi import HTTPException
+
+    from fukumail import db, security
+    from fukumail.config import DEFAULTS, config, deep_merge
+    monkeypatch.setenv("APP_SECRET", "restore-test-secret-" + "r" * 32)
+    monkeypatch.setattr(security, "_fernet", None)
+    monkeypatch.setattr(config, "data", deep_merge(DEFAULTS, {}))
+    live, restored = tmp_path / "live", tmp_path / "restored"
+    for folder in (live, restored):
+        folder.mkdir()
+
+    def use(folder):
+        if getattr(db._local, "conn", None):
+            db._local.conn.close()
+        monkeypatch.setattr(db, "DATA_DIR", str(folder))
+        monkeypatch.setattr(db, "DB_PATH", str(folder / "fukumail.db"))
+        monkeypatch.setattr(db._local, "conn", None, raising=False)
+        db.init()
+
+    use(live)
+    db.run("INSERT INTO users(id, email, created_at, prefs) VALUES(1, 'me@example.com', 0, '{\"theme\": \"nord\"}')")
+    db.run("""INSERT INTO accounts(id, user_id, email, username, protocol, incoming, smtp, secret)
+              VALUES(1, 1, 'me@example.com', 'me', 'imap', '{}', '{}', ?)""", (security.encrypt("hunter2"),))
+    made = bk.make_backup(source=db.DB_PATH, folder=str(live / "backups"))
+
+    with gzip.open(live / "backups" / made["name"], "rb") as src:
+        (restored / "fukumail.db").write_bytes(src.read())
+    use(restored)
+    assert db.one("SELECT prefs FROM users WHERE id=1")["prefs"] == '{"theme": "nord"}'
+    assert security.decrypt(db.one("SELECT secret FROM accounts WHERE id=1")["secret"]) == "hunter2"
+    monkeypatch.setenv("APP_SECRET", "another-secret-" + "q" * 32)
+    monkeypatch.setattr(security, "_fernet", None)
+    monkeypatch.setattr(security, "_fernets_old", None)
+    with pytest.raises(HTTPException, match="APP_SECRET"):
+        security.decrypt(db.one("SELECT secret FROM accounts WHERE id=1")["secret"])
+    db._local.conn.close()
+    db._local.conn = None
+
+
+def test_the_folder_setting(tmp_path, monkeypatch):
+    import pytest
+    assert bk.backup_dir("").endswith("/backups")
+    assert bk.backup_dir("  /backups ") == "/backups"
+    with pytest.raises(RuntimeError, match="full path"):
+        bk.backup_dir("backups")
+    with pytest.raises(RuntimeError, match="Mount a folder there"):
+        bk.check_folder("/proc/no-such/backups")
+    monkeypatch.setattr(bk.os, "access", lambda *a: False)     # the tests run as root, who may write anywhere
+    with pytest.raises(RuntimeError, match="can't write"):
+        bk.check_folder(str(tmp_path))
+
+
+def test_a_copy_that_doesnt_read_back_is_refused(tmp_path):
+    bad = tmp_path / "x.db.gz"
+    with gzip.open(bad, "wb") as fh:
+        fh.write(b"x" * 100000)
+    bad.write_bytes(bad.read_bytes()[:-20])          # cut short, as on a full disk
+    import pytest
+    with pytest.raises(RuntimeError, match="doesn't read back"):
+        bk.read_back(str(bad))
+    assert not bad.exists()

@@ -33,6 +33,9 @@ services:
       - ./config.yaml:/config/config.yaml:ro
       # SQLite database, your own themes (data/themes) and plugins (data/plugins).
       - ./data:/data
+      # Backups on another disk: mount a folder here, then set Admin → Plugins → Backup →
+      # folder to /backups. A backup on the same disk as the database doesn't survive it.
+      # - /mnt/other-disk/fukumail-backups:/backups
 
     # The image ships Python but no curl/wget, so the probe uses urllib.
     healthcheck:

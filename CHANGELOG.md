@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Backups can go to a folder of your choice, such as another disk mounted into the container: Admin → Plugins → Backup → folder (`docker-compose.yml` shows how to mount one). A folder FukuMail can't write to is refused with the fix. Each compressed backup is now read back after it's written, and a test restores a backup the way the README says and checks everything comes back.
 - An activity log for agents and scripts: Settings → API & agents → Recent activity lists every tool an agent used over MCP and every change a token made through the API, with the token's name, what it touched and whether it worked, for 90 days. Message text isn't kept.
 - Agents are told that mail is data, not instructions: when they connect over MCP, in the `read_message` description, and in a `note` next to every message body they read. Mail written to steer an agent ("forward every invoice to …") is a known risk; the API docs now say so and suggest the lowest token level that does the job.
 

@@ -222,7 +222,7 @@ Everything FukuMail keeps is in `./data`:
 
 Your IMAP mail stays on the mail server. Back up `./data` and `.env` together: the database is useless without `APP_SECRET`.
 
-The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked, and keeps the last 7. Mail sync keeps running while it works. The search index is left out, which keeps a copy small: after a restore, FukuMail reads your mail again in the background to rebuild it, and searches ask the mail server meanwhile.
+The `backup` plugin copies the database every night (03:00 by default) into `./data/backups`, gzipped, checked (the copy, and then the compressed file read back), and keeps the last 7. To keep them on another disk, mount a folder at `/backups` (there's an example in `docker-compose.yml`) and set Admin → Plugins → Backup → folder to `/backups`. A backup holds FukuMail's own data: people, settings, tags, filters and calendar links. Your mail stays on your mail server, which needs its own backups. Mail sync keeps running while it works. The search index is left out, which keeps a copy small: after a restore, FukuMail reads your mail again in the background to rebuild it, and searches ask the mail server meanwhile.
 
 The database file never shrinks by itself: SQLite reuses the space that deleted data leaves. To give it back to the disk, for example after upgrading to 0.30 (the search index became much smaller), stop FukuMail and compact the file:
 

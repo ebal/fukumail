@@ -793,6 +793,14 @@ check("backup: made and checked", b.get("ok") and b["backup"]["name"].endswith("
 lb = call("GET", "/api/plugins/backup/")
 # The nightly one may be there too: the plugin makes it a minute after start-up when it's past its hour.
 check("backup: listed, newest first", lb["backups"] and lb["backups"][0]["name"] == b["backup"]["name"], lb)
+call("PUT", "/api/admin/plugins/backup", {"settings": {"folder": "/tmp/elsewhere"}})
+b2 = call("POST", "/api/plugins/backup/run")
+lb = call("GET", "/api/plugins/backup/")
+check("backup: into a folder of the admin's choice", lb["folder"] == "/tmp/elsewhere" and lb["backups"][0]["name"] == b2["backup"]["name"], lb)
+call("PUT", "/api/admin/plugins/backup", {"settings": {"folder": "/not-mounted"}})
+bad = call("POST", "/api/plugins/backup/run", expect=400)
+check("backup: a folder that isn't mounted is refused with the fix", "Mount a folder there" in str(bad), bad)
+call("PUT", "/api/admin/plugins/backup", {"settings": {"folder": ""}})
 
 # --- loading fast: caching, versioned modules, compression --------------------------
 release = call("GET", "/api/public-config")["version"]

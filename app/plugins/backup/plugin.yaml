@@ -2,7 +2,8 @@ id: backup
 name: Backup
 description: >-
   Copies FukuMail's database every night (settings, accounts, tags, filters, calendar
-  links and the search index) into data/backups, compressed, and keeps the last few.
+  links and the search index) into data/backups or a folder you choose, compressed and
+  checked, and keeps the last few.
   Mail itself stays on your mail server. Restoring needs the same APP_SECRET.
 version: 1.0.0
 author: FukuMail
@@ -17,6 +18,12 @@ settings:
     type: number
     label: Backups to keep
     default: 7
+  - key: folder
+    type: string
+    label: >-
+      Folder for backups, inside the container (empty: data/backups). To keep them on
+      another disk, mount it in docker-compose.yml, for example at /backups, and name it here
+    default: ""
   - key: compress
     type: boolean
     label: Compress backups (gzip)

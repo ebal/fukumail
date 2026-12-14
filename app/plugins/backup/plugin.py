@@ -31,8 +31,28 @@ NAME_RE = re.compile(r"^fukumail-(\d{8}-\d{6})\.db(\.gz)?$")
 CHECK_EVERY = 300          # seconds between "is it time yet?" checks
 
 
-def backup_dir():
-    return os.path.join(db.DATA_DIR, "backups")
+def backup_dir(setting=""):
+    """Where backups go: the `folder` setting, or data/backups. A backup on the same disk as
+    the database doesn't survive that disk, so the setting can name another one, mounted into
+    the container (see docker-compose.yml)."""
+    folder = (setting or "").strip()
+    if not folder:
+        return os.path.join(db.DATA_DIR, "backups")
+    if not os.path.isabs(folder):
+        raise RuntimeError(f"The backup folder must be a full path inside the container, like /backups, not {folder!r}")
+    return folder
+
+
+def check_folder(folder):
+    """Refuse, with the fix, a folder FukuMail can't write: usually one that isn't mounted."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"Can't make the backup folder {folder}: {exc.strerror}. Mount a folder there in "
+                           "docker-compose.yml, or clear the setting to use data/backups.") from exc
+    if not os.access(folder, os.W_OK | os.X_OK):
+        raise RuntimeError(f"FukuMail can't write to the backup folder {folder}: it runs as {os.getuid()}:{os.getgid()}, "
+                           "so give that user the folder on the host.")
 
 
 def list_backups(folder=None):
@@ -54,7 +74,7 @@ def make_backup(source=None, folder=None, compress=True, now=None, trim=None):
     may drop rebuildable data from the copy before it is compacted and saved."""
     source = source or db.DB_PATH
     folder = folder or backup_dir()
-    os.makedirs(folder, exist_ok=True)
+    check_folder(folder)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now or time.time()))
     final = os.path.join(folder, f"fukumail-{stamp}.db")
     part = final + ".part"
@@ -88,9 +108,22 @@ def make_backup(source=None, folder=None, compress=True, now=None, trim=None):
             shutil.copyfileobj(src, dst, 1024 * 1024)
         os.remove(part)
         final, part = final + ".gz", part + ".gz"
+        read_back(part)
     os.replace(part, final)
     os.chmod(final, 0o600)
     return next(b for b in list_backups(folder) if b["name"] == os.path.basename(final))
+
+
+def read_back(path):
+    """Read a compressed copy to its end, which checks gzip's CRC: what went to the disk (a
+    full or failing one, a network share) reads back as written."""
+    try:
+        with gzip.open(path, "rb") as fh:
+            while fh.read(1024 * 1024):
+                pass
+    except (OSError, EOFError) as exc:
+        os.remove(path)
+        raise RuntimeError(f"The compressed copy doesn't read back: {exc}") from exc
 
 
 def prune(keep, folder=None):
@@ -123,9 +156,10 @@ def register(api):
         state["running"] = True
         try:
             start = time.time()
-            made = make_backup(compress=bool(api.settings.get("compress", True)),
+            folder = backup_dir(api.settings.get("folder"))
+            made = make_backup(folder=folder, compress=bool(api.settings.get("compress", True)),
                                trim=lambda c: plugins.call("backup_copy", c))
-            removed = prune(int(api.settings.get("keep") or 7))
+            removed = prune(int(api.settings.get("keep") or 7), folder)
             api.log.info("Backup %s made in %.0fs (%.1f MB)%s", made["name"], time.time() - start, made["size"] / 1048576,
                          f", removed {len(removed)} old" if removed else "")
             state.update(last_error=None, last_run=int(time.time()))
@@ -143,7 +177,7 @@ def register(api):
         while True:
             try:
                 if api.enabled:
-                    newest = list_backups()
+                    newest = list_backups(backup_dir(api.settings.get("folder")))
                     if due(newest[0]["created"] if newest else 0, api.settings.get("hour", 3)):
                         run()
             except Exception:
@@ -156,7 +190,11 @@ def register(api):
 
     @api.router.get("/", dependencies=[Depends(current_admin)])      # → GET /api/plugins/backup/
     def overview():
-        return {"folder": backup_dir(), "backups": list_backups(), **state}
+        try:
+            folder = backup_dir(api.settings.get("folder"))
+        except RuntimeError as exc:
+            return {"folder": api.settings.get("folder"), "backups": [], **state, "last_error": str(exc)}
+        return {"folder": folder, "backups": list_backups(folder), **state}
 
     @api.router.post("/run", dependencies=[Depends(current_admin)])
     def run_now():
@@ -164,5 +202,7 @@ def register(api):
             return {"ok": True, "backup": run()}
         except HTTPException:
             raise
+        except RuntimeError as exc:      # a folder that isn't mounted, a copy that failed its check: say which
+            raise HTTPException(400, f"Backup failed: {exc}") from exc
         except Exception as exc:
             raise HTTPException(500, f"Backup failed: {exc}") from exc
