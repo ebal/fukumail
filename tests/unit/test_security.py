@@ -91,14 +91,14 @@ def test_token_last_used_is_written_once_a_minute(tmp_path, monkeypatch):
     db.init()
     try:
         db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0)")
-        db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1, 't', ?, 'hal_x', 0)",
-               (security.token_hash("hal_secret"),))
+        db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1, 't', ?, 'fukumail_x', 0)",
+               (security.token_hash("fukumail_secret"),))
         writes = []
         real_run = db.run
         monkeypatch.setattr(db, "run", lambda sql, params=(): (writes.append(sql), real_run(sql, params))[1])
         clock = [1_000_000.0]
         monkeypatch.setattr(security.time, "time", lambda: clock[0])
-        req = SimpleNamespace(headers={"authorization": "Bearer hal_secret"})
+        req = SimpleNamespace(headers={"authorization": "Bearer fukumail_secret"})
         for step in (0, 10, 30, 59):                   # first use, then three within the minute
             clock[0] = 1_000_000 + step
             assert security.bearer_user(req).email == "me@example.com"

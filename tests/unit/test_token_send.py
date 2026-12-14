@@ -65,15 +65,15 @@ def refused(fn):
 def test_token_carries_its_permission(fresh):
     for name, can in (("reader", 0), ("sender", 1)):
         db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, can_send) VALUES(1,?,?,?,0,?)",
-               (name, security.token_hash(f"hal_{name}"), "hal_x", can))
-    get = lambda t: security.bearer_user(SimpleNamespace(headers={"authorization": f"Bearer hal_{t}"}))  # noqa: E731
+               (name, security.token_hash(f"fukumail_{name}"), "fukumail_x", can))
+    get = lambda t: security.bearer_user(SimpleNamespace(headers={"authorization": f"Bearer fukumail_{t}"}))  # noqa: E731
     assert get("reader").can_send is False and get("sender").can_send is True
     assert security.User(1, "me@example.com", "").can_send is True        # sessions and FukuMail itself
 
 
 def test_tokens_made_before_can_not_send(fresh):
     """The migration adds the column with 0: existing tokens lose sending, nothing gains it."""
-    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1,'old','h','hal_x',0)")
+    db.run("INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at) VALUES(1,'old','h','fukumail_x',0)")
     assert db.one("SELECT can_send FROM api_tokens")["can_send"] == 0
 
 

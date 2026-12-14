@@ -4,7 +4,7 @@ Lets a local AI agent read, search, tag and organise mail, and write drafts.
 Sending is off unless the administrator sets mcp.allow_send: true.
 
     claude mcp add --transport http fukumail https://mail.example.com/mcp \
-        --header "Authorization: Bearer hal_..."
+        --header "Authorization: Bearer fukumail_..."
 """
 import json
 import logging

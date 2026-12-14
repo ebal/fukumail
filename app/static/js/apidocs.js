@@ -98,7 +98,7 @@ function render() {
     <main class="ad-main">
       <header class="ad-intro"><h1>API reference</h1>
         <p>Every request needs you signed in. From a script, send a personal token (make one in Settings → API &amp; agents):</p>
-        <pre class="ad-code">curl -H "Authorization: Bearer hal_…" ${esc(location.origin)}/api/folders</pre>
+        <pre class="ad-code">curl -H "Authorization: Bearer fukumail_…" ${esc(location.origin)}/api/folders</pre>
         <p class="hint">Requests from a browser that change something also need the header <code>X-FukuMail: 1</code>; “Try it” below sends it. AI agents can use the MCP endpoint <code>${esc(location.origin)}/mcp</code> instead.</p></header>
       ${names.map((n) => `<section class="ad-group" id="g-${slug(n)}" data-group="${esc(n)}"><h2>${esc(n)}</h2>
         ${groups.get(n).map(({ path, method, op }) => opHtml(path, method, op, `${method}-${slug(path)}`)).join('')}</section>`).join('')}

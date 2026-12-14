@@ -169,3 +169,26 @@ def test_the_app_signs_in_with_an_old_cookie_and_renames_it():
     cookies = [v.decode() for k, v in response.raw_headers if k == b"set-cookie"]
     assert any(c.startswith("fukumail_session=tok1;") and "HttpOnly" in c and "Secure" in c for c in cookies)
     assert any(c.startswith(f"{OLD}_session=") and "Max-Age=0" in c for c in cookies)
+
+
+def test_tokens_with_the_old_prefix_still_sign_in(data):
+    from types import SimpleNamespace
+
+    from fukumail import security
+    db.init()
+    db.run("INSERT INTO users(id, email, created_at) VALUES(1, 'me@example.com', 0)")
+    old = legacy.TOKEN_PREFIX + "s3cret"
+    db.run("""INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, access)
+              VALUES(1, 'old', ?, ?, 0, 'read')""", (security.token_hash(old), old[:10]))
+    assert security.bearer_user(SimpleNamespace(headers={"authorization": f"Bearer {old}"})).email == "me@example.com"
+
+
+def test_new_tokens_use_the_new_name(data, monkeypatch):
+    from fukumail import service, tokens
+    monkeypatch.setattr(tokens, "allowed_most", lambda: "send")
+    db.init()
+    db.run("INSERT INTO users(id, email, created_at) VALUES(1, 'me@example.com', 0)")
+    user = type("U", (), {"id": 1, "token": None})()
+    made = service.new_api_token(user, "agent", "read", 30)
+    assert made["token"].startswith("fukumail_")
+    assert db.one("SELECT prefix FROM api_tokens")["prefix"] == made["token"][:13]

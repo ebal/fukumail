@@ -1,5 +1,5 @@
 """REST API used by the web UI. Also usable by scripts with an API token:
-    Authorization: Bearer hal_...
+    Authorization: Bearer fukumail_...
 Interactive docs: /api/docs
 """
 import asyncio

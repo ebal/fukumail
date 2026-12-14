@@ -25,6 +25,9 @@ SIEVE_SCRIPT = OLD
 SIEVE_MARK = f"# {OLD}:v1 "
 _OLD_MSGID = f"@{OLD}.local>"
 _ENV = ("CONFIG", "DATA")
+# API tokens made before 0.36 start with this. Tokens are found by their hash, never by the
+# prefix, so they keep working; the token list shows the prefix it was made with.
+TOKEN_PREFIX = OLD[:3] + "_"
 
 
 def environment():

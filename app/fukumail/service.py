@@ -1037,10 +1037,10 @@ def new_api_token(user, name, level, days):
         raise HTTPException(403, "API tokens are turned off by the administrator")
     if tokens.RANK[level] > tokens.RANK[most]:
         raise HTTPException(400, "Your administrator allows only “Counts only” tokens")
-    token = "hal_" + secrets.token_urlsafe(32)
+    token = "fukumail_" + secrets.token_urlsafe(32)   # older prefixes still work: see legacy.TOKEN_PREFIX
     db.run("""INSERT INTO api_tokens(user_id, name, token_hash, prefix, created_at, can_send, access, expires_at)
               VALUES(?,?,?,?,?,?,?,?)""",
-           (user.id, str(name or "").strip()[:60] or "API token", token_hash(token), token[:10], int(time.time()),
+           (user.id, str(name or "").strip()[:60] or "API token", token_hash(token), token[:13], int(time.time()),
             int(level == "send"), level, expires))
     return {"token": token, "access": level, "expires_at": expires}
 

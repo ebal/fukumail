@@ -5,7 +5,7 @@
 Create a personal token in the app: **Settings → API & agents → Create token**. Send it as:
 
 ```
-Authorization: Bearer hal_…
+Authorization: Bearer fukumail_…
 ```
 
 A token acts as you, at the level you choose when you make it:
@@ -53,7 +53,7 @@ For [Homepage](https://gethomepage.dev):
       type: customapi
       url: https://mail.example.com/api/unread?folder=INBOX
       headers:
-        Authorization: Bearer hal_…
+        Authorization: Bearer fukumail_…
       mappings:
         - field: { folders: INBOX }
           label: Inbox
@@ -180,7 +180,7 @@ Endpoint: `POST /mcp` (MCP streamable HTTP; replies are plain JSON). Same bearer
 
 ```bash
 claude mcp add --transport http fukumail https://mail.example.com/mcp \
-  --header "Authorization: Bearer hal_…"
+  --header "Authorization: Bearer fukumail_…"
 ```
 
 | Tool | Does |

@@ -187,7 +187,7 @@ In the app: **Settings → API & agents → Create token**, with the level the a
 
 ```bash
 claude mcp add --transport http fukumail https://mail.example.com/mcp \
-  --header "Authorization: Bearer hal_…"
+  --header "Authorization: Bearer fukumail_…"
 ```
 
 Agents get only the tools their token's level allows: `list_folders`, `mailbox_quota`, `list_messages`, `search_messages`, `read_message`, `set_flags`, `move_messages`, `archive_messages`, `junk_messages`, `empty_folder`, `create_folder`, `rename_folder`, `delete_folder`, `list_tags`, `tag_messages`, `list_identities`, `create_draft`, plus plugin tools such as `check_sender_domain`, `get_conversation` and `mail_stats`. `send_message` only appears with a Send token and `mcp.allow_send: true`. See [docs/api.md](docs/api.md).
@@ -195,7 +195,7 @@ Agents get only the tools their token's level allows: `list_folders`, `mailbox_q
 ### REST API
 
 ```bash
-curl -H "Authorization: Bearer hal_…" "http://localhost:8780/api/messages?folder=INBOX&limit=5"
+curl -H "Authorization: Bearer fukumail_…" "http://localhost:8780/api/messages?folder=INBOX&limit=5"
 ```
 
 Interactive reference: `http://<host>:8780/api/docs`.

@@ -23,7 +23,7 @@ def post(monkeypatch, settings, user=None):
     async def receive():
         return {"type": "http.request", "body": body, "more_body": False}
     req = Request({"type": "http", "method": "POST", "path": "/mcp",
-                   "headers": [(b"authorization", b"Bearer hal_x"), (b"content-type", b"application/json")]}, receive)
+                   "headers": [(b"authorization", b"Bearer fukumail_x"), (b"content-type", b"application/json")]}, receive)
     return asyncio.run(mcp.mcp_post(req)), looked_up
 
 
