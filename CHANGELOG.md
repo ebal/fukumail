@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Servers typed at sign-in (`mail.allow_custom_servers`): someone could sign in as an address that hadn't used FukuMail yet through a server of their own that takes any password, make an API token, and keep it after the real owner signed in through the configured server. That sign-in now starts the owner afresh: the earlier user, with its tokens, sending servers, push devices and second step, is removed first.
 - Removing a person (Admin → Users) now also clears the local search index of their accounts, which a later account given the same id could otherwise have matched. Plugins get a new `user_removed` hook for data they keep per account.
+- API tokens can no longer remove a sending server or change which one is the default. Like the rest of the sending-server settings, these now change only in the web app, as the API documentation already said.
 
 ## [0.34.0] - 2026-12-13
 

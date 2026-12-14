@@ -244,31 +244,31 @@ def sign_out_others(request: Request, user: User = Depends(browser_user)):
 
 
 @router.put("/accounts/{account_id}/smtp/0")
-def put_own_smtp(account_id: int, body: OwnSmtpBody, user: User = Depends(current_user)):
+def put_own_smtp(account_id: int, body: OwnSmtpBody, user: User = Depends(browser_user)):
     """The account's own SMTP server: same password as for reading mail, or its own."""
     return service.set_own_smtp(user, account_id, body.model_dump())
 
 
 @router.post("/accounts/{account_id}/smtp")
-def post_smtp(account_id: int, body: SmtpBody, user: User = Depends(current_user)):
+def post_smtp(account_id: int, body: SmtpBody, user: User = Depends(browser_user)):
     """Add a sending server. FukuMail signs in to it once before saving. Signing in needs SSL/TLS
     or STARTTLS, and `same_password` needs `current_password`. Not with an API token."""
     return service.add_smtp(user, account_id, body.model_dump())
 
 
 @router.put("/accounts/{account_id}/smtp/{server_id}")
-def put_smtp(account_id: int, server_id: int, body: SmtpBody, user: User = Depends(current_user)):
+def put_smtp(account_id: int, server_id: int, body: SmtpBody, user: User = Depends(browser_user)):
     """Change a sending server. A blank password keeps the stored one."""
     return service.update_smtp(user, account_id, server_id, body.model_dump())
 
 
 @router.delete("/accounts/{account_id}/smtp/{server_id}")
-def delete_smtp(account_id: int, server_id: int, user: User = Depends(current_user)):
+def delete_smtp(account_id: int, server_id: int, user: User = Depends(browser_user)):
     return service.delete_smtp(user, account_id, server_id)
 
 
 @router.put("/accounts/{account_id}/smtp-default")
-def put_smtp_default(account_id: int, body: DefaultSmtpBody, user: User = Depends(current_user)):
+def put_smtp_default(account_id: int, body: DefaultSmtpBody, user: User = Depends(browser_user)):
     """Which sending server new mail uses (0 = the account's own)."""
     return service.default_smtp(user, account_id, body.id)
 

@@ -1172,12 +1172,14 @@ def update_smtp(user, account_id, server_id, body):
 
 
 def delete_smtp(user, account_id, server_id):
+    _browser_only(user)
     acc = accounts.get(user.id, int(account_id))
     accounts.delete_smtp(acc, int(server_id))
     return sending(user, acc.id)
 
 
 def default_smtp(user, account_id, server_id):
+    _browser_only(user)
     acc = accounts.get(user.id, int(account_id))
     accounts.set_default_smtp(acc, int(server_id or 0))
     return sending(user, acc.id)

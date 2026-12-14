@@ -180,7 +180,9 @@ def test_api_tokens_cant_change_sending_servers(env):
     token_user = SimpleNamespace(**{**vars(env.user), "via": "token"})
     for call in (lambda: env.svc.add_smtp(token_user, env.acc_id, relay_body(env)),
                  lambda: env.svc.update_smtp(token_user, env.acc_id, 1, relay_body(env)),
-                 lambda: env.svc.set_own_smtp(token_user, env.acc_id, {"username": "x", "same_password": True})):
+                 lambda: env.svc.set_own_smtp(token_user, env.acc_id, {"username": "x", "same_password": True}),
+                 lambda: env.svc.delete_smtp(token_user, env.acc_id, 1),
+                 lambda: env.svc.default_smtp(token_user, env.acc_id, 1)):
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 403

@@ -178,7 +178,10 @@ def test_counts_tokens_cant_use_agents(fresh, monkeypatch):
 
 SETTINGS_ROUTES = {         # settings: only the web app changes them, at every token level
     "core": [("PUT", "/me/prefs"), ("PUT", "/accounts/{account_id}/password"), ("POST", "/me/sessions/sign-out-others"),
-             ("POST", "/tokens"), ("POST", "/tokens/{token_id}/renew"), ("DELETE", "/tokens/{token_id}")],
+             ("POST", "/tokens"), ("POST", "/tokens/{token_id}/renew"), ("DELETE", "/tokens/{token_id}"),
+             ("PUT", "/accounts/{account_id}/smtp/0"), ("POST", "/accounts/{account_id}/smtp"),
+             ("PUT", "/accounts/{account_id}/smtp/{server_id}"), ("DELETE", "/accounts/{account_id}/smtp/{server_id}"),
+             ("PUT", "/accounts/{account_id}/smtp-default")],
     "screener": [("put", "/me")], "triage": [("put", "/me")], "tracker-stats": [("put", "/scope")],
     "push": [("post", "/subscribe"), ("post", "/unsubscribe"), ("post", "/test")],
     "remote-images": [("post", "/rules"), ("delete", "/rules")],
