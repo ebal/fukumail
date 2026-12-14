@@ -1,0 +1,12 @@
+# The upgrade check (scripts/test.sh upgrade): FukuMail keeps its data in a volume that
+# outlives the container, so the last release can fill it and this tree can start on it.
+services:
+  fukumail:
+    image: ${UPGRADE_IMAGE:-fukumail:e2e}
+    tmpfs: !override
+      - /tmp:size=256m,mode=1777
+    volumes:
+      - upgrade-data:/data
+
+volumes:
+  upgrade-data:

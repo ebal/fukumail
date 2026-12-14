@@ -53,10 +53,10 @@ the code.
 ## Checks before you finish
 
 ```bash
-scripts/test.sh            # lint + unit + end-to-end; needs only Docker
+scripts/test.sh            # lint, unit, end-to-end, browser and upgrade checks; needs only Docker
 ```
 
-All three must pass. For UI changes, also look at the result. Run
+All of them must pass. For UI changes, also look at the result. Run
 `docker compose up -d --build` and open http://127.0.0.1:8780, or take headless
 screenshots with Playwright against the e2e stack.
 

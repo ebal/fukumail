@@ -1,6 +1,6 @@
 # Every push to main and every pull request runs all of scripts/test.sh: lint and unit
-# tests, then the end-to-end checks (GreenMail, Dovecot, Radicale and FukuMail) and the
-# browser checks (Playwright). The image is also scanned for known vulnerabilities with a
+# tests, then the end-to-end checks (GreenMail, Dovecot, Radicale and FukuMail), the
+# browser checks (Playwright) and the upgrade from the last release. The image is also scanned for known vulnerabilities with a
 # fix available, and once a week as well, since new ones are found without any commit.
 name: ci
 
@@ -31,13 +31,17 @@ jobs:
   e2e:
     needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # the tags: the upgrade check starts from the last release
       - name: End-to-end (the API against real mail, calendar and feed servers)
         run: scripts/test.sh e2e
       - name: Browser checks (Playwright)
         run: scripts/test.sh browser
+      - name: Upgrade from the last release
+        run: scripts/test.sh upgrade
 
   scan:
     runs-on: ubuntu-latest
