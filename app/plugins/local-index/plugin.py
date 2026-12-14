@@ -182,7 +182,12 @@ class Indexer:
                 raw, _ = be.fetch_raw(folder, r["uid"])
             except Exception:  # noqa: BLE001 - deleted meanwhile, etc.
                 continue
-            parsed = parse.parse_message(raw)
+            try:
+                parsed = parse.parse_message(raw)
+            except Exception:  # noqa: BLE001 - one hostile message must not stall the folder
+                log.warning("Not indexing uid %s in %s: it can't be read", r["uid"], folder, exc_info=True)
+                add(acc.id, folder, r["uid"], r["msgid"], "")    # marked done: never fetched again
+                continue
             names = " ".join(a["filename"] for a in parsed["attachments"] if a.get("filename"))
             body = ((parsed["text"] or "")[:max_chars] + "\n" + names).strip()
             add(acc.id, folder, r["uid"], r["msgid"], body)

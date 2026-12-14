@@ -119,11 +119,46 @@ def part_bytes(part) -> bytes:
     return part.get_payload(decode=True) or b""
 
 
+TOO_DEEP = "This message's parts are nested too deeply to show here. Use Show original to read it."
+
+
+MAX_DEPTH = 100     # parts inside parts; real mail stays under 10
+
+
+def _parse_full(raw: bytes):
+    """The whole message, or None when its parts nest deeper than MAX_DEPTH. No real mail
+    nests like that; a hostile one can, and Python's email parser and everything that walks
+    a message recurse once per level. The parser gives up somewhere under a thousand levels,
+    depending on how deep the caller already is, so the limit is ours and far below that:
+    whatever gets a message from here can walk it safely."""
+    try:
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+    except RecursionError:
+        return None
+    return None if _depth(msg) > MAX_DEPTH else msg
+
+
+def _depth(msg) -> int:
+    """How deep the parts nest, counted without recursion (stops once past MAX_DEPTH)."""
+    deepest, stack = 0, [(msg, 0)]
+    while stack and deepest <= MAX_DEPTH:
+        part, level = stack.pop()
+        deepest = max(deepest, level)
+        payload = part.get_payload() if part.is_multipart() else None
+        if isinstance(payload, list):
+            stack.extend((sub, level + 1) for sub in payload)
+    return deepest
+
+
 def parse_message(raw: bytes) -> dict:
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
-    text = html = None
+    msg = _parse_full(raw)
+    too_deep = msg is None
+    if too_deep:            # the headers still parse: show who sent it and a notice
+        msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
+    text = TOO_DEEP if too_deep else None
+    html = None
     attachments = []
-    for idx, part in enumerate(leaf_parts(msg)):
+    for idx, part in enumerate([] if too_deep else leaf_parts(msg)):
         ctype = part.get_content_type()
         disp = part.get_content_disposition()
         try:
@@ -192,8 +227,8 @@ def _default_name(ctype, idx):
 
 
 def get_part(raw: bytes, index: int):
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
-    parts = leaf_parts(msg)
+    msg = _parse_full(raw)
+    parts = leaf_parts(msg) if msg is not None else []
     if index < 0 or index >= len(parts):
         return None
     part = parts[index]

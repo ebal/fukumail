@@ -1,4 +1,8 @@
 """Header parsing and conversation keys (app/fukumail/mail/parse.py)."""
+import threading
+
+import pytest
+
 from fukumail.mail import parse
 
 
@@ -34,3 +38,39 @@ def test_cid_rewritten_in_tags_only():
     assert 'src="/att/abc"' in out
     assert 'background="/att/bg"' in out
     assert "url(/att/bg)" in out
+
+
+def _nested(depth):
+    """Parts inside parts, `depth` levels deep, with "hi" at the bottom."""
+    body = ""
+    for i in range(depth):
+        body += f'Content-Type: multipart/mixed; boundary="b{i}"\r\n\r\n--b{i}\r\n'
+    body += "Content-Type: text/plain\r\n\r\nhi\r\n"
+    for i in reversed(range(depth)):
+        body += f"--b{i}--\r\n"
+    return ("From: Mallory <m@example.com>\r\nSubject: nest\r\nMIME-Version: 1.0\r\n" + body).encode()
+
+
+def test_nesting_up_to_the_limit_reads_as_usual():
+    raw = _nested(parse.MAX_DEPTH)
+    assert parse.parse_message(raw)["text"].strip() == "hi"
+    assert parse.get_part(raw, 0) is not None
+
+
+@pytest.mark.parametrize("depth", [parse.MAX_DEPTH + 1, 3000, 20000])
+def test_deeper_nesting_shows_the_headers_and_a_notice(depth):
+    """A hostile message nested thousands of levels deep used to raise RecursionError:
+    a 500 when opened, and the local index stuck on it. It is checked in a thread, as
+    the app runs it, where the stack is shallower than the main one."""
+    out = {}
+
+    def work():
+        out["parsed"] = parse.parse_message(_nested(depth))
+        out["part"] = parse.get_part(_nested(depth), 0)
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    parsed = out["parsed"]
+    assert parsed["text"] == parse.TOO_DEEP and parsed["html"] is None and parsed["attachments"] == []
+    assert parsed["subject"] == "nest" and parsed["from"]["email"] == "m@example.com"
+    assert out["part"] is None

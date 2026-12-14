@@ -973,6 +973,23 @@ check("junk report: no filter for a domain spammers only pretend to be",
 check("junk report: my address gets spam", any(a["address"] == "me@example.com" for a in j_["addresses"]), j_.get("addresses"))
 check("junk report: MCP tool", "junk_stats" in [t["name"] for t in mcp("tools/list")["result"]["tools"]])
 
+# --- a hostile message nested 3000 parts deep: it opens, with a notice (it was a 500) --
+deep = ""
+for i in range(3000):
+    deep += f'Content-Type: multipart/mixed; boundary="n{i}"\r\n\r\n--n{i}\r\n'
+deep += "Content-Type: text/plain\r\n\r\nhi\r\n" + "".join(f"--n{i}--\r\n" for i in reversed(range(3000)))
+with smtplib.SMTP("greenmail", 3025) as s:
+    s.sendmail("mallory@example.org", ["me@example.com"],
+               ("From: mallory@example.org\r\nTo: me@example.com\r\nSubject: Nested deep\r\nMIME-Version: 1.0\r\n" + deep).encode())
+hit = None
+for _ in range(20):
+    hit = next((i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=20")["items"] if i["subject"] == "Nested deep"), None)
+    if hit:
+        break
+    time.sleep(1)
+msg = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={hit['uid']}") if hit else {}
+check("a message nested thousands of parts deep opens with a notice", "nested too deeply" in str(msg.get("text")), str(msg)[:300])
+
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
 with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-FukuMail": "1"}), timeout=30) as r:

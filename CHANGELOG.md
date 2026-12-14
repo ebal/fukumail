@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A message whose parts nest thousands of levels deep (about 100 KB, which anyone can send) no longer breaks FukuMail: opening it gave a server error, and the local search index stopped at it on every round, so newer mail in that folder was never indexed. Messages nested more than 100 levels deep now show their sender and subject with a notice (Show original still has everything), and the index skips any message it can't read instead of stopping.
+
 ## [0.35.0] - 2026-12-14
 
 ### Changed

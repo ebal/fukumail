@@ -188,3 +188,29 @@ def test_backup_copy_leaves_the_index_out(fresh, tmp_path):
     assert c.execute("SELECT COUNT(*) FROM plugin_bodies_words").fetchone()[0] == 0
     c.close()
     assert _hits("hello") == 3                                                   # the live index untouched
+
+
+def test_a_message_that_cant_be_read_does_not_stall_the_folder(fresh, monkeypatch):
+    """Indexing goes on past a message whose parsing fails, and marks it done so it is
+    not fetched again every round."""
+    for uid in (1, 2):
+        _msg(uid)
+    real = li.parse.parse_message
+
+    def parse_message(raw):
+        if raw == b"bad":
+            raise ValueError("hostile")
+        return real(raw)
+    monkeypatch.setattr(li.parse, "parse_message", parse_message)
+    fetched = []
+
+    class Backend:
+        def fetch_raw(self, folder, uid):
+            fetched.append(uid)
+            return (b"bad" if uid == 1 else b"Subject: ok\r\n\r\nhello there\r\n"), []
+    acc = types.SimpleNamespace(id=1)
+    assert _indexer().index_bodies(acc, Backend(), "INBOX", 10, 1000) == 1
+    assert _hits("hello") == 1
+    assert db.one("SELECT COUNT(*) n FROM plugin_bodies")["n"] == 2
+    assert _indexer().index_bodies(acc, Backend(), "INBOX", 10, 1000) == 0
+    assert sorted(fetched) == [1, 2]
