@@ -86,7 +86,7 @@ run_unit() {
     || return "${E_UNIT}"
 }
 
-# shellcheck disable=SC2329  # called by the EXIT trap set in main
+# shellcheck disable=SC2329  # called by the EXIT trap set in ensure_stack
 e2e_down() {
   docker compose -f "${E2E_COMPOSE}" down -v --remove-orphans >/dev/null 2>&1 || true
 }
@@ -99,6 +99,9 @@ stack_network() {
 }
 
 ensure_stack() {
+  # Only a stage that starts the stack tears it down: lint and unit leave alone a stack
+  # another run is using.
+  trap e2e_down EXIT
   docker compose -f "${E2E_COMPOSE}" build -q || return "${E_STACK}"
   docker compose -f "${E2E_COMPOSE}" up -d --wait --wait-timeout 180 \
     || { docker compose -f "${E2E_COMPOSE}" logs --tail 50 >&2; return "${E_STACK}"; }
@@ -142,7 +145,6 @@ main() {
   esac
   need_docker
   local rc=0
-  trap e2e_down EXIT   # tears down whatever stack a stage started, at the end
   if [[ "${what}" == "lint" || "${what}" == "all" ]]; then run_lint || rc=$?; fi
   if [[ "${rc}" -eq 0 && ( "${what}" == "unit" || "${what}" == "all" ) ]]; then run_unit || rc=$?; fi
   if [[ "${rc}" -eq 0 && ( "${what}" == "e2e" || "${what}" == "all" ) ]]; then run_e2e || rc=$?; fi

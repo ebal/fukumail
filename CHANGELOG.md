@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A feed, calendar or sending-server address with a malformed host name (such as an empty label) is refused with a message instead of failing with a server error.
+- `scripts/test.sh lint` and `scripts/test.sh unit` no longer tear down the end-to-end stack when they finish, so they can run beside an e2e or browser run.
 
 ## [0.34.0] - 2026-12-13
 
