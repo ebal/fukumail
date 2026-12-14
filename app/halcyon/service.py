@@ -488,7 +488,7 @@ def message_body_html(user, account_id, folder, uid, images=False):
     remote = " https: http:" if allowed else ""
     csp = (f"default-src 'none'; img-src 'self' data:{remote}; style-src 'unsafe-inline'{remote}; "
            f"font-src data:{remote}; media-src 'self'{remote}; base-uri 'none'; form-action 'none'; "
-           f"frame-ancestors 'self'")
+           f"frame-ancestors 'self'; {parse.FRAME_SANDBOX}")
     return parse.EMAIL_FRAME.format(body=body), csp
 
 

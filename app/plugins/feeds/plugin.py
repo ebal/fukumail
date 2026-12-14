@@ -349,7 +349,8 @@ def register(api):
                 body += f'<p><a href="{url}">Attachment ({enc.get("type") or "file"})</a></p>'
         remote = "https: http:" if setting("images", True) else ""
         csp = (f"default-src 'none'; img-src 'self' data: {remote}; style-src 'unsafe-inline'; "
-               f"media-src {remote or chr(39) + 'none' + chr(39)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+               f"media-src {remote or chr(39) + 'none' + chr(39)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; "
+               f"{mailparse.FRAME_SANDBOX}")
         return Response(mailparse.EMAIL_FRAME.format(body=body), media_type="text/html",
                         headers={"Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
                                  "Referrer-Policy": "no-referrer", "Cache-Control": "private, max-age=300"})

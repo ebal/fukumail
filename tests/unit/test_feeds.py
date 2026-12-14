@@ -255,6 +255,7 @@ def test_body_is_sanitised_with_csp(plug):
     r = plug.call("GET", "/item/{item_id}/body")(item_id=engines["id"], user=plug.me)
     html = r.body.decode()
     assert "<script" not in html and "onerror" not in html and "default-src 'none'" in r.headers["content-security-policy"]
+    assert "sandbox allow-same-origin allow-popups" in r.headers["content-security-policy"]
     r = plug.call("GET", "/item/{item_id}/body")(item_id=notes["id"], user=plug.me)
     assert '<audio controls preload="none" src="https://ada.example/ep1.mp3"' in r.body.decode()
 

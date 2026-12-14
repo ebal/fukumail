@@ -87,6 +87,9 @@ body = call("GET", f"/api/message/body?account={acc}&folder=INBOX&uid={news['uid
 check("pixel removed", "list-manage" not in body and "sendgrid" not in body)
 check("utm removed", "utm_source" not in body and "id=7" in body, body[body.find("href"):body.find("href") + 80])
 check("real image kept", "picsum.photos" in body)
+with opener.open(urllib.request.Request(BASE + f"/api/message/body?account={acc}&folder=INBOX&uid={news['uid']}"), timeout=60) as r:
+    csp = r.headers.get("Content-Security-Policy", "")
+check("body keeps its sandbox outside the frame", "sandbox allow-same-origin allow-popups" in csp and "allow-scripts" not in csp, csp)
 ada = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={items['Notes on the Analytical Engine']['uid']}")
 check("trust score 100", ada["plugins"]["sender-trust"]["auth_score"] == 100, ada["plugins"]["sender-trust"])
 u = call("POST", "/api/plugins/list-unsubscribe/unsubscribe", {"account": acc, "folder": "INBOX", "uid": news["uid"]}, expect=400)

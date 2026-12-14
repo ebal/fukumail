@@ -307,6 +307,13 @@ def outgoing_html(html: str) -> str:
     return f'<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head><body>\n{body}\n</body></html>\n'
 
 
+# The CSP sandbox for documents shown in the reader's frame (mail and feed bodies). The frame
+# carries the same sandbox attribute; stating it in the CSP too keeps it when the address is
+# opened on its own, outside the frame. Same origin stays, so the app and plugins can read the
+# frame's document; without allow-scripts that gives the mail nothing to run.
+FRAME_SANDBOX = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+
+
 EMAIL_FRAME = """<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removing a person (Admin → Users) now also clears the local search index of their accounts, which a later account given the same id could otherwise have matched. Plugins get a new `user_removed` hook for data they keep per account.
 - API tokens can no longer remove a sending server or change which one is the default. Like the rest of the sending-server settings, these now change only in the web app, as the API documentation already said.
 - Servers typed at sign-in no longer get the password unencrypted over the internet: reading or sending mail without SSL/TLS or STARTTLS is refused unless the server is on a private network the administrator allows. A security setting other than ssl, starttls or none is refused, instead of quietly meaning no encryption.
+- A message or feed item opened at its own address, outside the reader, keeps the reader frame's sandbox: its Content-Security-Policy now says `sandbox` too.
 
 ## [0.34.0] - 2026-12-13
 
