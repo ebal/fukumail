@@ -7,7 +7,7 @@ import pytest
 from conftest import load_plugin
 from fastapi import APIRouter, HTTPException
 
-from halcyon import db
+from fukumail import db
 
 tpl = load_plugin("templates")
 
@@ -17,7 +17,7 @@ class FakeApi:
         self.settings, self.enabled, self.log, self.router, self.tools = {}, True, logging.getLogger("t"), APIRouter(), {}
 
     def storage(self, user_id):
-        from halcyon.plugins import Storage
+        from fukumail.plugins import Storage
         return Storage("templates", user_id)
 
     def mcp_tool(self, name, description, schema=None, access="change"):
@@ -33,7 +33,7 @@ class FakeApi:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(id, email, created_at) VALUES(1, 'me@example.com', 0), (2, 'other@example.com', 0)")

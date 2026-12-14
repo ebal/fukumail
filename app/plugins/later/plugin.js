@@ -1,6 +1,6 @@
 // Later: "Send later" in the composer, "Snooze" in the reader, and a Later page under Apps
 // listing scheduled and snoozed messages.
-Halcyon.plugin('later', (app) => {
+FukuMail.plugin('later', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/later';
   let data = { sends: [], snoozes: [] };

@@ -25,8 +25,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 
-from halcyon import db, net, security
-from halcyon.security import browser_user, current_user
+from fukumail import db, net, security
+from fukumail.security import browser_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_push_subs (
@@ -116,13 +116,13 @@ def notification(rows, show_content=True):
     """What one push says, for the new messages `rows` (newest first)."""
     n = len(rows)
     if not show_content:
-        return {"title": "New mail" if n == 1 else f"{n} new messages", "body": "", "tag": "halcyon-mail"}
+        return {"title": "New mail" if n == 1 else f"{n} new messages", "body": "", "tag": "fukumail-mail"}
     if n == 1:
         r = rows[0]
-        return {"title": r["from_name"] or r["from_addr"] or "New mail", "body": r["subject"] or "(no subject)", "tag": "halcyon-mail",
+        return {"title": r["from_name"] or r["from_addr"] or "New mail", "body": r["subject"] or "(no subject)", "tag": "fukumail-mail",
                 "account": r["account_id"], "folder": r["folder"], "uid": r["uid"]}
     lines = [f"{r['from_name'] or r['from_addr']}: {r['subject'] or '(no subject)'}" for r in rows[:4]]
-    return {"title": f"{n} new messages", "body": "\n".join(lines) + ("\n…" if n > 4 else ""), "tag": "halcyon-mail"}
+    return {"title": f"{n} new messages", "body": "\n".join(lines) + ("\n…" if n > 4 else ""), "tag": "fukumail-mail"}
 
 
 def register(api):
@@ -220,7 +220,7 @@ def register(api):
 
     @api.router.post("/test")
     def test(user=Depends(browser_user)):
-        results = send_all(user.id, {"title": "FukuMail", "body": "Notifications work on this device.", "tag": "halcyon-test"})
+        results = send_all(user.id, {"title": "FukuMail", "body": "Notifications work on this device.", "tag": "fukumail-test"})
         if not results:
             raise HTTPException(400, "No device is set up yet")
         return {"results": [{"label": label, "ok": status in (200, 201, 202), "status": status} for label, status in results]}

@@ -13,7 +13,7 @@ U = 'http://localhost:8780'
 OUT = '/out'
 ONLY = set(filter(None, os.environ.get('ONLY', '').split(',')))
 LOCALE = {'locale': 'en-GB', 'timezone_id': 'Europe/Athens'}
-H = {'X-Halcyon': '1'}
+H = {'X-FukuMail': '1'}
 errors = []
 
 

@@ -1,7 +1,7 @@
 // Undo send: Send hands the message to the server, which holds it for a few seconds. A
 // toast counts down with an Undo button; Undo brings the message back to edit. The server
 // sends it on time even if this page is closed or the phone locks (see plugin.py).
-Halcyon.plugin('undo-send', (app, settings) => {
+FukuMail.plugin('undo-send', (app, settings) => {
   const ID = 'undo-send';
   const P = `/api/plugins/${ID}`;
   const CHOICES = [0, 5, 10, 20, 30];          // 0 = off for this person

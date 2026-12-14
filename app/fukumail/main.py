@@ -1,4 +1,4 @@
-"""FukuMail application entry point (uvicorn halcyon.main:app)."""
+"""FukuMail application entry point (uvicorn fukumail.main:app)."""
 import functools
 import hashlib
 import html as htmllib
@@ -11,15 +11,15 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, api, db, mcp, themes
+from . import __version__, admin, api, db, legacy, mcp, themes
 from .config import config
 from .errors import BadInput
 from .mail import sync
 from .plugins import ASSET_TYPES, asset_version, plugins
-from .security import GATE_PAGE, SESSION_COOKIE, _load_user, _session_user_id, app_secret, gate
+from .security import GATE_PAGE, SESSION_COOKIE, _load_user, _session_user_id, app_secret, gate, set_cookie
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("halcyon")
+log = logging.getLogger("fukumail")
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
@@ -50,7 +50,12 @@ APP_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'un
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    moved = legacy.move_cookies(request.scope)
     response = await call_next(request)
+    for name, token in moved.items():
+        if not any(h.startswith(name.encode() + b"=") for k, h in response.raw_headers if k == b"set-cookie"):
+            set_cookie(response, request, name, token, config.get("app.session_days", 30) if name == SESSION_COOKIE else 1)
+        response.delete_cookie(name.replace("fukumail", legacy.OLD), path="/")
     response.headers.setdefault("Content-Security-Policy", APP_CSP)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")

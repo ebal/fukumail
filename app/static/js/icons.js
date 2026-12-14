@@ -94,10 +94,10 @@ export function icon(name, cls = '') {
 }
 
 export function injectSprite() {
-  if (document.getElementById('halcyon-sprite')) return;
+  if (document.getElementById('fukumail-sprite')) return;
   const symbols = Object.entries(P)
     .map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join('');
   const div = document.createElement('div');
-  div.innerHTML = `<svg id="halcyon-sprite" xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols}</svg>`;
+  div.innerHTML = `<svg id="fukumail-sprite" xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols}</svg>`;
   document.body.prepend(div.firstChild);
 }

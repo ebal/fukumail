@@ -18,7 +18,7 @@ readonly E_DOCKER=3 E_STACK=7 E_DEMO=8 E_SHOTS=9 E_PNG=10
 readonly PY_IMAGE="python:3.13-slim"
 readonly PW_VERSION="1.49.1"
 readonly PW_IMAGE="mcr.microsoft.com/playwright/python:v${PW_VERSION}-noble"
-readonly PROJECT="halcyon-shots"
+readonly PROJECT="fukumail-shots"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 readonly ROOT
@@ -45,15 +45,15 @@ log "Start a fresh stack"
 down
 stack build -q || die "${E_STACK}" "could not build the stack"
 stack up -d --wait --wait-timeout 240 || { stack logs --tail 50 >&2; die "${E_STACK}" "the stack did not start"; }
-halcyon="$(stack ps -q halcyon)"
-network="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "${halcyon}")"
+fukumail="$(stack ps -q fukumail)"
+network="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "${fukumail}")"
 
 log "Fill it with demo data"
 docker run --rm --network "${network}" -v "${ROOT}/tests/e2e:/e2e:ro" "${PY_IMAGE}" python /e2e/demo.py \
   || die "${E_DEMO}" "demo data failed"
 
 log "Take the screenshots"
-docker run --rm --network "container:${halcyon}" -e "ONLY=${only// /,}" -e "OWNER=$(id -u):$(id -g)" \
+docker run --rm --network "container:${fukumail}" -e "ONLY=${only// /,}" -e "OWNER=$(id -u):$(id -g)" \
   -v "${ROOT}/tests/e2e:/e2e:ro" -v "${work}:/out" "${PW_IMAGE}" \
   sh -c "pip install -q --break-system-packages playwright==${PW_VERSION} >/dev/null 2>&1 && python3 /e2e/screenshots.py; rc=\$?; chown -R \"\${OWNER}\" /out; exit \$rc" \
   || die "${E_SHOTS}" "screenshots failed"

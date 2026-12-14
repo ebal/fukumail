@@ -7,7 +7,7 @@ import types
 import pytest
 from conftest import load_plugin
 
-from halcyon import db
+from fukumail import db
 
 li = load_plugin("local-index")
 
@@ -15,7 +15,7 @@ li = load_plugin("local-index")
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.conn().executescript(li.SCHEMA)
@@ -117,7 +117,7 @@ CREATE TRIGGER plugin_bodies_ad AFTER DELETE ON plugin_bodies BEGIN
 def old(tmp_path, monkeypatch):
     """A database indexed before 0.30, with the text kept next to the index."""
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.conn().executescript(OLD_SCHEMA)

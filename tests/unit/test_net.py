@@ -1,4 +1,4 @@
-"""Outbound connections (halcyon.net): private addresses are refused, and the connection
+"""Outbound connections (fukumail.net): private addresses are refused, and the connection
 goes to the address that was checked, so DNS can't change its answer in between
 (DNS rebinding). Also the callers that used to look the name up twice."""
 import socket
@@ -7,7 +7,7 @@ import pytest
 from conftest import load_plugin
 from fastapi import HTTPException
 
-from halcyon import net
+from fukumail import net
 
 PUBLIC, PRIVATE = "93.184.216.34", "10.0.0.5"
 

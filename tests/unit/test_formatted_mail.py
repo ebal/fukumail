@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from halcyon import mcp, service
-from halcyon.mail import parse, smtp
+from fukumail import mcp, service
+from fukumail.mail import parse, smtp
 
 ACC = SimpleNamespace(id=1, email="me@example.com", display_name="Me")
 

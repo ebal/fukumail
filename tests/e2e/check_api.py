@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://halcyon:8780"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://fukumail:8780"
 jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 fails = []
@@ -17,7 +17,7 @@ fails = []
 def call(method, path, body=None, expect=200, raw=False):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json", "X-Halcyon": "1"})
+                                 headers={"Content-Type": "application/json", "X-FukuMail": "1"})
     try:
         with opener.open(req, timeout=60) as r:
             status, text = r.status, r.read()
@@ -132,7 +132,7 @@ boundary = "X"
 payload = {"account": acc, "identity": "b", "to": ["ada@example.org"], "subject": "From the alias", "text": "hi\n\n-- \nThe desk"}
 form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(payload)}\r\n--{boundary}--\r\n").encode()
 req = urllib.request.Request(BASE + "/api/send", data=form, method="POST",
-                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-FukuMail": "1"})
 with opener.open(req, timeout=60) as r:
     sent = json.loads(r.read())
 check("send as alias", sent.get("ok"), sent)
@@ -144,7 +144,7 @@ call("PUT", "/api/me/prefs", {"identities": [{"id": "x", "email": "boss@evil.exa
 payload["identity"] = "x"
 form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(payload)}\r\n--{boundary}--\r\n").encode()
 req = urllib.request.Request(BASE + "/api/send", data=form, method="POST",
-                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-FukuMail": "1"})
 try:
     opener.open(req, timeout=60)
     check("domain policy", True)  # allowed: no allowed_domains in test config
@@ -156,7 +156,7 @@ def send_one(subject, **extra):
     body = {"account": acc, "to": ["ada@example.org"], "subject": subject, "text": "x", **extra}
     data = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(body)}\r\n--{boundary}--\r\n").encode()
     rq = urllib.request.Request(BASE + "/api/send", data=data, method="POST",
-                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-FukuMail": "1"})
     try:
         with opener.open(rq, timeout=60) as resp:
             return json.loads(resp.read())
@@ -215,7 +215,7 @@ check("attachment name search", r["total"] >= 1, r["total"])
 
 # --- attachment preview: PDFs for the browser's viewer (or drawn pages), pictures, text
 def fetch(path):
-    req = urllib.request.Request(BASE + path, headers={"X-Halcyon": "1"})
+    req = urllib.request.Request(BASE + path, headers={"X-FukuMail": "1"})
     try:
         with opener.open(req, timeout=60) as resp:
             return resp.status, resp.headers, resp.read()
@@ -236,7 +236,7 @@ st, hd, body = fetch(f"/api/plugins/attachment-preview/file?{where}&part=0")
 check("pdf preview refuses what isn't a PDF", st in (200, 404) and b"%PDF-" not in body
       and not hd.get("Content-Type", "").startswith("application/pdf"), (st, hd.get("Content-Type"), body[:80]))
 check("pdf preview notice is locked down", st != 200 or "default-src 'none'" in hd.get("Content-Security-Policy", ""), hd)
-anon = urllib.request.Request(BASE + f"/api/plugins/attachment-preview/file?{where}&part={pdf['part']}", headers={"X-Halcyon": "1"})
+anon = urllib.request.Request(BASE + f"/api/plugins/attachment-preview/file?{where}&part={pdf['part']}", headers={"X-FukuMail": "1"})
 try:
     with urllib.request.urlopen(anon, timeout=30) as resp:
         anon_status = resp.status
@@ -683,7 +683,7 @@ def compose_form(body):
 
 def post_form(path, body):
     rq = urllib.request.Request(BASE + path, data=compose_form(body), method="POST",
-                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Halcyon": "1"})
+                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-FukuMail": "1"})
     try:
         with opener.open(rq, timeout=60) as resp:
             return json.loads(resp.read())
@@ -803,7 +803,7 @@ check("plugins: a file at its current version is cached for a year", "?v=" in sc
       (script, h.get("Cache-Control")))
 st, h, _ = fetch(script.split("?")[0])
 check("plugins: without a version it is checked each time", st == 200 and h.get("Cache-Control") == "no-cache", h.get("Cache-Control"))
-st, h, _ = fetch("/static/js/../../halcyon/main.py")
+st, h, _ = fetch("/static/js/../../fukumail/main.py")
 check("static: no way out of the static folder", st == 404, st)
 st, h, zipped = fetch(f"/static/js/app.js?v={ver}", {"Accept-Encoding": "gzip"})
 check("gzip: JavaScript is compressed", h.get("Content-Encoding") == "gzip" and len(zipped) < len(body) / 2,
@@ -975,7 +975,7 @@ check("junk report: MCP tool", "junk_stats" in [t["name"] for t in mcp("tools/li
 
 # --- signing out (last: it ends the session) -------------------------------------
 call("GET", "/api/me")
-with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-Halcyon": "1"}), timeout=30) as r:
+with opener.open(urllib.request.Request(BASE + "/api/logout", data=b"", method="POST", headers={"X-FukuMail": "1"}), timeout=30) as r:
     check("sign out: tells the browser to drop cached files", r.headers.get("Clear-Site-Data") == '"cache"', r.headers.get("Clear-Site-Data"))
 gone = call("GET", "/api/me", expect=401)
 check("sign out: the session is gone", isinstance(gone, dict) and gone.get("detail") == "Not signed in", gone)

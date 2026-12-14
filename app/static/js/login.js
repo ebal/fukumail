@@ -7,7 +7,7 @@ import { $, esc } from './util.js';
 // stay, so nothing written is lost.
 (async () => {
   try {
-    localStorage.removeItem('halcyon.me');
+    localStorage.removeItem('fukumail.me');
     if ('caches' in window) for (const k of await caches.keys()) if (k.includes('api')) await caches.delete(k);
   } catch { /* storage blocked */ }
 })();

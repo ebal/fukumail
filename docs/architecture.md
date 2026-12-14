@@ -67,9 +67,9 @@ wait for IMAP:
 FukuMail runs as one process, so `bus` lives in memory. Running several workers would
 need a shared bus such as Redis.
 
-## Data (SQLite, `data/halcyon.db`)
+## Data (SQLite, `data/fukumail.db`)
 
-The `backup` plugin copies it every night into `data/backups/halcyon-YYYYMMDD-HHMMSS.db.gz`,
+The `backup` plugin copies it every night into `data/backups/fukumail-YYYYMMDD-HHMMSS.db.gz`,
 without what can be rebuilt from the mail server (the `backup_copy` hook: the local search index).
 
 | Table | Holds |
@@ -184,7 +184,7 @@ Actions always call `expand(items)` to turn rows into real messages first. Plugi
   without a new release, gets new URLs.
 - **Compression.** Responses over 1 KB are gzipped, except `text/event-stream`.
 - **Saved copies.** On secure pages the service worker (`sw.js`) keeps the last answer to
-  each `/api/*` request in Cache Storage (`halcyon-api`). `boot()` asks for the account,
+  each `/api/*` request in Cache Storage (`fukumail-api`). `boot()` asks for the account,
   folders and tags at once, draws the sidebar and the list from the saved copies (waiting
   at most 400 ms for plugins that reshape the list), then replaces them with the
   server's answers. `openMessage` shows a saved message first, the same way. With
@@ -192,7 +192,7 @@ Actions always call `expand(items)` to turn rows into real messages first. Plugi
 - **First visit.** The first page loads before the service worker runs, so nothing is
   saved. When the worker takes over (`controllerchange`), the app asks once more, so the
   next start draws at once.
-- **Sign-out.** A `401` empties `halcyon-api`, the sign-in page clears it too, and
+- **Sign-out.** A `401` empties `fukumail-api`, the sign-in page clears it too, and
   `/api/logout` sends `Clear-Site-Data: "cache"`.
 
 ## Testing

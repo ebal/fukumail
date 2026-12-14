@@ -23,11 +23,11 @@ import time
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon import db, service
-from halcyon.mail import accounts
-from halcyon.mail.sync import sync_and_notify
-from halcyon.plugins import Storage, plugins
-from halcyon.security import _load_user, browser_user, current_user
+from fukumail import db, service
+from fukumail.mail import accounts
+from fukumail.mail.sync import sync_and_notify
+from fukumail.plugins import Storage, plugins
+from fukumail.security import _load_user, browser_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_screener_senders (
@@ -53,7 +53,7 @@ FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.c
 MAX_BATCH = 200
 SLACK = 600                     # a Date header a few minutes before turning it on still counts
 _lock = threading.RLock()
-log = logging.getLogger("halcyon.plugin.screener")
+log = logging.getLogger("fukumail.plugin.screener")
 
 
 def norm(email):

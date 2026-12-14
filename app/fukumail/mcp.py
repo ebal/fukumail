@@ -3,7 +3,7 @@
 Lets a local AI agent read, search, tag and organise mail, and write drafts.
 Sending is off unless the administrator sets mcp.allow_send: true.
 
-    claude mcp add --transport http halcyon https://mail.example.com/mcp \
+    claude mcp add --transport http fukumail https://mail.example.com/mcp \
         --header "Authorization: Bearer hal_..."
 """
 import json
@@ -20,7 +20,7 @@ from .mail import accounts
 from .plugins import plugins
 from .security import bearer_user
 
-log = logging.getLogger("halcyon.mcp")
+log = logging.getLogger("fukumail.mcp")
 router = APIRouter()
 
 SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
@@ -303,7 +303,7 @@ def _handle(user, msg):
         return _result(rid, {
             "protocolVersion": asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "halcyon-webmail", "version": __version__},
+            "serverInfo": {"name": "fukumail", "version": __version__},
             "instructions": "Tools for the user's mailbox. Prefer create_draft over send_message; "
                             "the user reviews drafts before they go out.",
         })
@@ -344,7 +344,7 @@ async def mcp_post(request: Request):
     user = await run_in_threadpool(bearer_user, request)
     if not user:
         return JSONResponse({"error": "Bearer token required (create one in Settings → API & agents)"},
-                            status_code=401, headers={"WWW-Authenticate": 'Bearer realm="halcyon"'})
+                            status_code=401, headers={"WWW-Authenticate": 'Bearer realm="fukumail"'})
     if getattr(user, "access", None) == "counts":
         return JSONResponse({"error": "This token reads unread counts only (GET /api/unread)"}, status_code=403)
     try:

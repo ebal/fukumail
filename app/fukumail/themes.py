@@ -13,7 +13,7 @@ import os
 import re
 
 STATIC_THEMES = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "themes")
-USER_THEMES = os.path.join(os.environ.get("HALCYON_DATA", "/data"), "themes")
+USER_THEMES = os.path.join(os.environ.get("FUKUMAIL_DATA", "/data"), "themes")
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}\.css")   # used with fullmatch
 
 

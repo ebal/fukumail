@@ -1,5 +1,5 @@
 // Forgotten attachment reminder: checks only what you wrote, not the quoted reply.
-Halcyon.plugin('attachment-reminder', (app, settings) => {
+FukuMail.plugin('attachment-reminder', (app, settings) => {
   const BUILT_IN = ['attach', 'attached', 'attachment', 'enclosed', 'see the file', 'herewith',
     'συνημμένο', 'συνημμένα', 'επισυνάπτω', 'επισυναπτόμενο',
     'anbei', 'anhang', 'angehängt', 'ci-joint', 'pièce jointe', 'adjunto', 'adjunta', 'allegato', 'in bijlage', 'bijgevoegd', 'em anexo', 'anexo'];

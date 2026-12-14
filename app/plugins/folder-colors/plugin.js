@@ -2,7 +2,7 @@
 // from a folder's right-click menu or in Settings → Folder colours. The icon and the name
 // take the colour (the name can be left plain); tags keep their coloured dots. Choices are
 // saved in plugin_prefs['folder-colors'] as {show, names, colors: {"<account>:<folder path>": 0-7}}.
-Halcyon.plugin('folder-colors', (app, settings) => {
+FukuMail.plugin('folder-colors', (app, settings) => {
   const ID = 'folder-colors';
   const NAMES = ['Lavender', 'Mint', 'Peach', 'Sky', 'Butter', 'Rose', 'Sage', 'Lilac'];
   const esc = app.esc;

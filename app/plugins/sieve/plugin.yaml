@@ -25,4 +25,4 @@ settings:
   - key: script_name
     type: string
     label: Name of the script FukuMail writes
-    default: halcyon
+    default: fukumail

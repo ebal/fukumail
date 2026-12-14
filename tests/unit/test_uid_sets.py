@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from halcyon.mail import imap
+from fukumail.mail import imap
 
 
 @pytest.mark.parametrize("uids, expected", [

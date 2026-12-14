@@ -2,7 +2,7 @@
 
 A plugin is a folder with a plugin.yaml manifest and, optionally:
   plugin.py   - backend code: def register(api) receives a PluginAPI
-  plugin.js   - frontend code: Halcyon.plugin('<id>', (app, settings) => { ... })
+  plugin.js   - frontend code: FukuMail.plugin('<id>', (app, settings) => { ... })
   plugin.css  - extra styles
 
 Built-in plugins live in /app/plugins, your own in /data/plugins. Every plugin is
@@ -22,10 +22,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import db
 from .config import config
 
-log = logging.getLogger("halcyon.plugins")
+log = logging.getLogger("fukumail.plugins")
 
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "plugins")
-USER_DIR = os.path.join(os.environ.get("HALCYON_DATA", "/data"), "plugins")
+USER_DIR = os.path.join(os.environ.get("FUKUMAIL_DATA", "/data"), "plugins")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 ASSET_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
                ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp"}
@@ -65,7 +65,7 @@ class PluginAPI:
         self.id = manifest["id"]
         self.manifest = manifest
         self.router = APIRouter()
-        self.log = logging.getLogger(f"halcyon.plugin.{self.id}")
+        self.log = logging.getLogger(f"fukumail.plugin.{self.id}")
         self.exports = {}
 
     @property
@@ -149,7 +149,7 @@ class PluginManager:
             code = os.path.join(self.dirs[pid], manifest.get("backend") or "plugin.py")
             if os.path.isfile(code):
                 try:
-                    spec = importlib.util.spec_from_file_location(f"halcyon_plugin_{pid.replace('-', '_')}", code)
+                    spec = importlib.util.spec_from_file_location(f"fukumail_plugin_{pid.replace('-', '_')}", code)
                     module = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(module)
                     if hasattr(module, "register"):

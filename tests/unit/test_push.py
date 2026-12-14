@@ -72,7 +72,7 @@ def test_endpoint_checks():
     for bad in ("http://push.example.com/x", "javascript:alert(1)", "", "https://" + "a" * 1000):
         with pytest.raises(HTTPException):
             push.check_endpoint(bad)
-    # Delivery goes through halcyon.net, which refuses these (and pins the address it checked).
+    # Delivery goes through fukumail.net, which refuses these (and pins the address it checked).
     for private in ("127.0.0.1", "192.168.1.3", "169.254.169.254"):
         with pytest.raises(push.net.BlockedAddress):
             push.net.resolve(private, 443)
@@ -85,7 +85,7 @@ def test_notification_text():
     many = push.notification([row] * 6)
     assert many["title"] == "6 new messages" and many["body"].count("Anna: Hello") == 4 and many["body"].endswith("…")
     hidden = push.notification([row], show_content=False)
-    assert hidden == {"title": "New mail", "body": "", "tag": "halcyon-mail"}
+    assert hidden == {"title": "New mail", "body": "", "tag": "fukumail-mail"}
 
 
 def test_b64u_round_trip():

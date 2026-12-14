@@ -13,7 +13,7 @@ import pathlib
 
 import pytest
 
-THEMES = pathlib.Path(os.environ.get("HALCYON_APP", "app")) / "static" / "themes"
+THEMES = pathlib.Path(os.environ.get("FUKUMAIL_APP", "app")) / "static" / "themes"
 
 
 def tokens(path):

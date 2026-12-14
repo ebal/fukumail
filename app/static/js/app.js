@@ -79,12 +79,12 @@ window.addEventListener('pagehide', () => {
 
 function setPref(key, value) {
   S.me.prefs = { ...prefs(), [key]: value };
-  localStorage.setItem('halcyon.prefs', JSON.stringify(S.me.prefs));
+  localStorage.setItem('fukumail.prefs', JSON.stringify(S.me.prefs));
   // The saved account draws the next start before the server answers: keep its prefs
   // current too, or plugins that read a pref as they start see the old value.
   try {
-    const saved = JSON.parse(localStorage.getItem('halcyon.me') || 'null');
-    if (saved) localStorage.setItem('halcyon.me', JSON.stringify({ ...saved, prefs: S.me.prefs }));
+    const saved = JSON.parse(localStorage.getItem('fukumail.me') || 'null');
+    if (saved) localStorage.setItem('fukumail.me', JSON.stringify({ ...saved, prefs: S.me.prefs }));
   } catch { /* unreadable: the next start asks the server */ }
   savePrefsRemote({ [key]: value });
   applyPrefs();
@@ -97,7 +97,7 @@ function applyPrefs() {
   document.body.classList.toggle('density-compact', p.density === 'compact');
   document.body.classList.toggle('reading-serif', p.reading_font === 'serif');
   const link = $('#theme');
-  const url = window.halcyonThemeUrl(p.theme || S.me?.app?.default_theme || 'auto', lightTheme(), darkTheme());
+  const url = window.fukumailThemeUrl(p.theme || S.me?.app?.default_theme || 'auto', lightTheme(), darkTheme());
   if (!link.href.endsWith(url)) link.href = url;
   link.onload = syncThemeColor;
   syncThemeColor();
@@ -1047,7 +1047,7 @@ function readerBack() {
 }
 
 function closeReader() {
-  if (history.state?.halcyon === 'message') { ownPop = true; history.back(); }
+  if (history.state?.fukumail === 'message') { ownPop = true; history.back(); }
   S.open = null;
   el.host.hidden = true;
   el.empty.hidden = false;
@@ -1070,7 +1070,7 @@ async function openMessage(item, { focusList = false } = {}) {
   el.empty.hidden = true;
   el.host.hidden = false;
   el.app.dataset.view = 'message';
-  if (phone() && history.state?.halcyon !== 'message') history.pushState({ halcyon: 'message' }, '');
+  if (phone() && history.state?.fukumail !== 'message') history.pushState({ fukumail: 'message' }, '');
   el.host.innerHTML = `<div class="reader-bar" id="reader-bar"></div><div class="reader-scroll" id="reader-scroll"><div class="reader-inner" style="display:grid;place-items:center;min-height:40vh"><div class="spinner"></div></div></div>`;
   renderReaderBar();
   const url = '/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid });
@@ -1505,7 +1505,7 @@ async function prefetch() {
     const url = '/api/message?' + qs({ account: i.account, folder: i.folder, uid: i.uid });
     if (await caches.match(url)) continue;
     try {
-      const res = await fetch(url, { headers: { 'X-Halcyon-Prefetch': '1' } });
+      const res = await fetch(url, { headers: { 'X-FukuMail-Prefetch': '1' } });
       if (!res.ok) continue;
       const msg = await res.json();
       if (msg.has_html) await fetch('/api/message/body?' + qs({ account: i.account, folder: i.folder, uid: i.uid }));
@@ -1836,7 +1836,7 @@ function bind() {
   // drag & drop onto folders and tags
   el.nav.addEventListener('dragover', (e) => {
     const b = e.target.closest('[data-drop], [data-tag]');
-    if (!b || !e.dataTransfer.types.includes('application/x-halcyon')) return;
+    if (!b || !e.dataTransfer.types.includes('application/x-fukumail')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     $$('.drop-target', el.nav).forEach((x) => x !== b && x.classList.remove('drop-target'));
@@ -1858,7 +1858,7 @@ function bind() {
     $$('.drop-target', el.nav).forEach((x) => x.classList.remove('drop-target'));
     if (!b) return;
     e.preventDefault();
-    const keys = JSON.parse(e.dataTransfer.getData('application/x-halcyon') || '[]');
+    const keys = JSON.parse(e.dataTransfer.getData('application/x-fukumail') || '[]');
     const items = keys.map((k) => S.list.raw.find((i) => keyOf(i) === k)).filter(Boolean);
     if (b.dataset.tag) tagItems(Number(b.dataset.tag), true, items);
     else if (b.dataset.role === 'trash') trash(items);
@@ -1907,7 +1907,7 @@ function bind() {
     const li = e.target.closest('.msg');
     if (!li) return;
     const keys = expand((S.checked.has(li.dataset.key) ? [...S.checked] : [li.dataset.key]).map(itemByKey).filter(Boolean)).map(keyOf);
-    e.dataTransfer.setData('application/x-halcyon', JSON.stringify(keys));
+    e.dataTransfer.setData('application/x-fukumail', JSON.stringify(keys));
     e.dataTransfer.effectAllowed = 'move';
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
@@ -2082,7 +2082,7 @@ const appApi = {
   renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree, toggleRail,
 };
 
-window.Halcyon = {
+window.FukuMail = {
   get version() { return S.me?.app?.version; },
   plugin(id, setup) { plugins[id] = setup; if (S.me) startPlugin(id); },
   app: appApi,
@@ -2124,14 +2124,14 @@ function loadPluginAssets() {
 /* ======================================================================== boot */
 // The account as the server sent it: saved for the next start, then put to use.
 function useMe(me) {
-  localStorage.setItem('halcyon.me', JSON.stringify(me));      // before plugins mark themselves started
+  localStorage.setItem('fukumail.me', JSON.stringify(me));      // before plugins mark themselves started
   for (const p of me.plugins || []) if (S.me?.plugins?.find((x) => x.id === p.id)?.started) p.started = true;
   S.me = me;
-  localStorage.setItem('halcyon.prefs', JSON.stringify(me.prefs || {}));
-  localStorage.setItem('halcyon.themes', JSON.stringify(me.themes || []));
-  localStorage.setItem('halcyon.defaultTheme', me.app.default_theme || 'auto');
-  localStorage.setItem('halcyon.defaultLight', me.app.default_theme_light || 'light');
-  localStorage.setItem('halcyon.defaultDark', me.app.default_theme_dark || 'dark');
+  localStorage.setItem('fukumail.prefs', JSON.stringify(me.prefs || {}));
+  localStorage.setItem('fukumail.themes', JSON.stringify(me.themes || []));
+  localStorage.setItem('fukumail.defaultTheme', me.app.default_theme || 'auto');
+  localStorage.setItem('fukumail.defaultLight', me.app.default_theme_light || 'light');
+  localStorage.setItem('fukumail.defaultDark', me.app.default_theme_dark || 'dark');
   $('#brand-name').textContent = me.app.name;
   $('#brand-link').setAttribute('aria-label', `${me.app.name}: Inbox`);
   $('#who').textContent = me.user.email;
@@ -2147,7 +2147,7 @@ async function boot() {
   const fresh = { me: api('/api/me'), folders: api('/api/folders'), tags: api('/api/tags') };
   for (const p of Object.values(fresh)) p.catch(() => {});   // each is handled where it's awaited
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem('halcyon.me') || 'null'); } catch { /* unreadable: start fresh */ }
+  try { saved = JSON.parse(localStorage.getItem('fukumail.me') || 'null'); } catch { /* unreadable: start fresh */ }
   const savedFolders = saved && await cached('/api/folders');
   if (savedFolders?.accounts) {
     const pluginsReady = useMe(saved);

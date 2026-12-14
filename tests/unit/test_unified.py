@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from halcyon import service
+from fukumail import service
 
 
 class FakeBackend:

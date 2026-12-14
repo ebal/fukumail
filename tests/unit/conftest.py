@@ -5,7 +5,7 @@ import os
 import pathlib
 import sys
 
-ROOT = pathlib.Path(os.environ.get("HALCYON_APP", pathlib.Path(__file__).resolve().parents[2] / "app"))
+ROOT = pathlib.Path(os.environ.get("FUKUMAIL_APP", pathlib.Path(__file__).resolve().parents[2] / "app"))
 sys.path.insert(0, str(ROOT))
 
 

@@ -26,7 +26,7 @@ from .security import (SESSION_COOKIE, User, browser_user, client_ip, create_ses
                        login_check, login_failed, login_ok, set_cookie)
 
 router = APIRouter(prefix="/api")
-log = logging.getLogger("halcyon.api")
+log = logging.getLogger("fukumail.api")
 
 
 # --- sign in --------------------------------------------------------------------

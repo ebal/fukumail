@@ -8,8 +8,8 @@ import pytest
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon.errors import BadInput  # noqa: E402
-from halcyon.mail import imap  # noqa: E402
+from fukumail.errors import BadInput  # noqa: E402
+from fukumail.mail import imap  # noqa: E402
 
 
 @pytest.mark.parametrize("name", ["INBOX\r\nA1 LOGOUT", "a\nb", "nul\x00"])
@@ -32,7 +32,7 @@ def test_search_terms_are_checked_before_sending():
 
 
 def test_the_api_answers_400_with_the_reason():
-    from halcyon import main
+    from fukumail import main
     assert main.app.exception_handlers[BadInput] is main.bad_input
     r = asyncio.run(main.bad_input(None, BadInput("That search is too long")))
     assert r.status_code == 400 and json.loads(r.body) == {"detail": "That search is too long"}

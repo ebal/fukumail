@@ -2,7 +2,7 @@
 import pytest
 
 from conftest import ROOT  # noqa: F401  (puts the app on sys.path)
-from halcyon import themes  # noqa: E402
+from fukumail import themes  # noqa: E402
 
 BAD = ["../config.css", "..%2fx.css", "a.css\n", "a.css/../../b.css", "/etc/x.css", "A.css", "a.js", ""]
 

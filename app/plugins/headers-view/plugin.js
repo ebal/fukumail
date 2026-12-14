@@ -1,5 +1,5 @@
 // Compact & full headers. Modes: compact (one line), normal, full (every recipient + raw headers).
-Halcyon.plugin('headers-view', (app, settings) => {
+FukuMail.plugin('headers-view', (app, settings) => {
   const { esc, icon } = app;
   const MODES = ['compact', 'normal', 'full'];
   const NAMES = { compact: 'Compact header', normal: 'Normal header', full: 'Full header' };

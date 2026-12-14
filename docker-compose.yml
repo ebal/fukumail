@@ -8,7 +8,7 @@ name: fukumail
 # See README.md.
 
 services:
-  halcyon:
+  fukumail:
     build: .
     image: fukumail:${VERSION:-0.34.0}
     container_name: fukumail

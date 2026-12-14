@@ -14,16 +14,16 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException, Request
 
-from . import db, tokens
+from . import db, legacy, tokens
 from .config import config
 
-SESSION_COOKIE = "halcyon_session"
-ADMIN_COOKIE = "halcyon_admin"
+SESSION_COOKIE = "fukumail_session"
+ADMIN_COOKIE = "fukumail_admin"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 LAST_USED_EVERY = 60      # seconds between updates of an API token's "last used"
 
 _fernet = None
-_fernet_v1 = None
+_fernets_old = None
 
 
 def app_secret() -> str:
@@ -37,28 +37,21 @@ def app_secret() -> str:
 
 
 def fernet() -> Fernet:
+    """The key for everything stored: HKDF-SHA256 over APP_SECRET."""
     global _fernet
     if _fernet is None:
-        _fernet = _fernet_v2(app_secret())
+        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=b"fukumail-hkdf-v3:",
+                   info=b"fukumail-fernet").derive(app_secret().encode())
+        _fernet = Fernet(base64.urlsafe_b64encode(key))
     return _fernet
 
 
-def _fernet_v2(secret: str) -> Fernet:
-    """The key for everything stored from now on: HKDF-SHA256 over APP_SECRET. The old
-    single SHA-256 round (_legacy_fernet) still decrypts what it made, so an upgrade never
-    locks anyone out; stored blobs are rewritten to the new key on first read."""
-    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=b"fukumail-hkdf-v2:",
-               info=b"halcyon-fernet").derive(secret.encode())
-    return Fernet(base64.urlsafe_b64encode(key))
-
-
-def _legacy_fernet() -> Fernet:
-    """The pre-HKDF key, for blobs stored before the migration. Nothing new is made with it."""
-    global _fernet_v1
-    if _fernet_v1 is None:
-        digest = hashlib.sha256(b"halcyon-v1:" + app_secret().encode()).digest()
-        _fernet_v1 = Fernet(base64.urlsafe_b64encode(digest))
-    return _fernet_v1
+def _legacy_fernets():
+    """Keys of earlier versions (legacy.py). Nothing new is made with them."""
+    global _fernets_old
+    if _fernets_old is None:
+        _fernets_old = legacy.fernets(app_secret())
+    return _fernets_old
 
 
 def encrypt(text: str) -> bytes:
@@ -73,10 +66,12 @@ def decrypt_legacy(blob: bytes):
         return fernet().decrypt(data).decode(), False
     except InvalidToken:
         pass
-    try:
-        return _legacy_fernet().decrypt(data).decode(), True
-    except InvalidToken as exc:
-        raise HTTPException(401, "Stored credentials can't be read (was APP_SECRET changed?). Sign in again.") from exc
+    for old in _legacy_fernets():
+        try:
+            return old.decrypt(data).decode(), True
+        except InvalidToken:
+            pass
+    raise HTTPException(401, "Stored credentials can't be read (was APP_SECRET changed?). Sign in again.")
 
 
 def decrypt(blob: bytes) -> str:
@@ -184,12 +179,12 @@ def current_user(request: Request) -> User:
         user = _load_user(uid, "cookie")
         # Cookies are sent by the browser automatically, so a state-changing request
         # must also carry a header that a cross-site form can't set.
-        if user and request.method not in SAFE_METHODS and request.headers.get("x-halcyon") != "1":
-            raise HTTPException(403, "Missing X-Halcyon header")
+        if user and request.method not in SAFE_METHODS and request.headers.get("x-fukumail") != "1":
+            raise HTTPException(403, "Missing X-FukuMail header")
         # A step to finish first (setting up two-step sign-in): only that plugin's routes.
         g = gate(user)
         if g and not request.url.path.startswith(f"/api/plugins/{g[0]}/"):
-            raise HTTPException(403, g[1], headers={"X-Halcyon-Gate": GATE_PAGE})
+            raise HTTPException(403, g[1], headers={"X-FukuMail-Gate": GATE_PAGE})
     if not user:
         if not config.get("api.enabled", True) and request.headers.get("authorization"):
             raise HTTPException(403, "The API is disabled by the administrator")
@@ -217,8 +212,8 @@ def current_admin(request: Request):
         raise HTTPException(404, "Admin interface is disabled")
     if _session_user_id(request.cookies.get(ADMIN_COOKIE), "admin") is None:
         raise HTTPException(401, "Admin sign-in required")
-    if request.method not in SAFE_METHODS and request.headers.get("x-halcyon") != "1":
-        raise HTTPException(403, "Missing X-Halcyon header")
+    if request.method not in SAFE_METHODS and request.headers.get("x-fukumail") != "1":
+        raise HTTPException(403, "Missing X-FukuMail header")
     return True
 
 

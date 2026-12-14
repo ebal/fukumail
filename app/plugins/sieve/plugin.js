@@ -1,6 +1,6 @@
 // Filters & vacation reply: two Settings tabs that edit one Sieve script on the mail
 // server (see plugin.py), plus "Filter messages like this" on a message.
-Halcyon.plugin('sieve', (app) => {
+FukuMail.plugin('sieve', (app) => {
   const { esc, icon, api, toast } = app;
   const API = '/api/plugins/sieve';
   let state = null;        // last answer from GET /state

@@ -1,5 +1,5 @@
 // Unified & smart folders: one sidebar section of cross-account folders and saved queries.
-Halcyon.plugin('unified-folders', (app, settings) => {
+FukuMail.plugin('unified-folders', (app, settings) => {
   const UNIFIED = {
     inbox: ['All inboxes', 'inbox'], sent: ['All sent', 'send'], drafts: ['All drafts', 'drafts'],
     archive: ['All archives', 'archive'], junk: ['All junk', 'junk'], trash: ['All trash', 'trash'],

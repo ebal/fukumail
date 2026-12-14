@@ -6,8 +6,8 @@ import json
 import pytest
 from starlette.requests import Request
 
-from halcyon import mcp
-from halcyon.config import DEFAULTS, config, deep_merge
+from fukumail import mcp
+from fukumail.config import DEFAULTS, config, deep_merge
 
 
 def post(monkeypatch, settings, user=None):

@@ -7,12 +7,12 @@ import threading
 
 import pytest
 
-from halcyon import db
+from fukumail import db
 
 
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     monkeypatch.setattr(db.time, "sleep", lambda s: None)      # no real back-off waits
     db.run("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
@@ -39,7 +39,7 @@ def test_write_retries_while_locked_then_succeeds(fresh, monkeypatch, caplog):
             return real().execute(sql, params)
 
     monkeypatch.setattr(db, "conn", lambda: Flaky())
-    with caplog.at_level(logging.WARNING, logger="halcyon.db"):
+    with caplog.at_level(logging.WARNING, logger="fukumail.db"):
         db.run("INSERT INTO t(v) VALUES (?)", ("a",))
     monkeypatch.setattr(db, "conn", real)
     assert calls["n"] == 3
@@ -100,7 +100,7 @@ def test_many_waits_for_another_writer(fresh, tmp_path):
 def test_slow_write_is_logged(fresh, monkeypatch, caplog):
     ticks = iter([0.0, db.SLOW + 1])
     monkeypatch.setattr(db.time, "monotonic", lambda: next(ticks))
-    with caplog.at_level(logging.WARNING, logger="halcyon.db"):
+    with caplog.at_level(logging.WARNING, logger="fukumail.db"):
         db.run("INSERT INTO t(v) VALUES ('slow')")
     assert any("Slow database write" in r.message and "INSERT INTO t" in r.message for r in caplog.records)
 
@@ -168,7 +168,7 @@ def test_interrupted_migration_leaves_nothing_behind(fresh, tmp_path):
 
 
 def test_init_runs_all_migrations(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     try:
         db.init()
@@ -217,17 +217,17 @@ def test_data_is_private_after_start(tmp_path, monkeypatch):
     for path, mode in ((data, 0o755), (data / "backups", 0o755), (data / "themes", 0o755)):
         os.chmod(path, mode)
     monkeypatch.setattr(db, "DATA_DIR", str(data))
-    monkeypatch.setattr(db, "DB_PATH", str(data / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(data / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
-    (data / "halcyon.db").touch(mode=0o644)
-    os.chmod(data / "halcyon.db", 0o644)
+    (data / "fukumail.db").touch(mode=0o644)
+    os.chmod(data / "fukumail.db", 0o644)
     try:
         db.init()
         db.run("CREATE TABLE IF NOT EXISTS t (id INTEGER)")       # makes the -wal and -shm files
         db.make_private()
         mode = lambda p: os.stat(p).st_mode & 0o777                # noqa: E731
         assert mode(data) == 0o700 and mode(data / "backups") == 0o700
-        for name in ("halcyon.db", "halcyon.db-wal", "halcyon.db-shm"):
+        for name in ("fukumail.db", "fukumail.db-wal", "fukumail.db-shm"):
             assert mode(data / name) == 0o600, name
         assert mode(data / "themes") == 0o755                       # only what holds mail is changed
     finally:

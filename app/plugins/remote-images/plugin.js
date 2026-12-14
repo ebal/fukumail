@@ -1,5 +1,5 @@
 // Remote image blocker: the banner above a message, and the "Images" settings tab.
-Halcyon.plugin('remote-images', (app) => {
+FukuMail.plugin('remote-images', (app) => {
   const { esc, icon, api, toast } = app;
   const base = '/api/plugins/remote-images';
 

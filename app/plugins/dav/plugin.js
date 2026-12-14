@@ -1,7 +1,7 @@
 // Calendars & contacts (CalDAV / CardDAV): a Calendar page, a Contacts page, a Tasks
 // board, a Settings tab for the accounts, an "Add to calendar" banner on invitations and
 // "Make a task" on every email.
-Halcyon.plugin('dav', (app) => {
+FukuMail.plugin('dav', (app) => {
   const { esc, icon, api, qs, toast } = app;
   const { avatar } = app.util;
   const P = '/api/plugins/dav';

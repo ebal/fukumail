@@ -6,7 +6,7 @@ so CSS backgrounds, srcset and fonts are blocked too, not just <img>.
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
-from halcyon.security import browser_user, current_user
+from fukumail.security import browser_user, current_user
 
 KINDS = ("message", "sender", "domain")
 

@@ -27,10 +27,10 @@ import time
 
 from fastapi import Body, Depends, HTTPException, Request
 
-from halcyon import db, service
-from halcyon.config import config
-from halcyon.mail import accounts
-from halcyon.security import (SESSION_COOKIE, RateLimiter, app_secret, current_user, decrypt, encrypt, token_hash,
+from fukumail import db, service
+from fukumail.config import config
+from fukumail.mail import accounts
+from fukumail.security import (SESSION_COOKIE, RateLimiter, app_secret, current_user, decrypt, encrypt, token_hash,
                               totp_match, totp_secret, totp_uri)
 
 RECOVERY_CODES = 10

@@ -1,7 +1,7 @@
 // Attachment preview: a click on a PDF, picture or text attachment opens it in a large
 // preview. PDFs use the browser's own viewer, or pages drawn on the server where the
 // browser has none (Android). Arrows (or ← →) move between the attachments of a message.
-Halcyon.plugin('attachment-preview', (app, settings = {}) => {
+FukuMail.plugin('attachment-preview', (app, settings = {}) => {
   const { esc, icon, qs, api } = app;
   const { fileSize } = app.util;
   const P = '/api/plugins/attachment-preview';

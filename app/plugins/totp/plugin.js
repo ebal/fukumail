@@ -2,7 +2,7 @@
 // (a QR code on a computer, the key on a phone), shows the recovery codes once, makes new
 // ones, or turns it off (each with a code). When the admin requires it, setup happens on the
 // /step page instead (gate.js) and it can't be turned off here.
-Halcyon.plugin('totp', (app) => {
+FukuMail.plugin('totp', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/totp';
   // A phone can't scan its own screen: it gets the key to copy instead of the QR code.

@@ -4,8 +4,8 @@ import secrets
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon import security
-from halcyon.mail import parse
+from fukumail import security
+from fukumail.mail import parse
 
 MAX = 100                 # templates per person
 MAX_HTML = 100_000        # characters of one template's HTML

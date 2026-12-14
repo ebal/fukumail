@@ -8,14 +8,14 @@ from fastapi import HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import db, security, service  # noqa: E402
-from halcyon.mail import accounts  # noqa: E402
+from fukumail import db, security, service  # noqa: E402
+from fukumail.mail import accounts  # noqa: E402
 
 
 @pytest.fixture
 def me(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     for email in ("me@example.com", "you@example.com"):

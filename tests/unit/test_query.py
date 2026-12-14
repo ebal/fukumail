@@ -1,10 +1,10 @@
-"""The search expression language (app/halcyon/mail/query.py)."""
+"""The search expression language (app/fukumail/mail/query.py)."""
 import datetime as dt
 import sqlite3
 
 import pytest
 
-from halcyon.mail import query as q
+from fukumail.mail import query as q
 
 
 def keys(tree):

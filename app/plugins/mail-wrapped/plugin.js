@@ -1,5 +1,5 @@
 // Mail Wrapped: your year in mail, as a calm pastel story.
-Halcyon.plugin('mail-wrapped', (app) => {
+FukuMail.plugin('mail-wrapped', (app) => {
   const { esc, icon, api, qs } = app;
   const { avatar, displayName } = app.util;
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

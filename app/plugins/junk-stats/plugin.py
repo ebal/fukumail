@@ -30,13 +30,13 @@ from collections import Counter
 from fastapi import Body, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from halcyon import db, service
-from halcyon.mail import accounts, cache, parse
-from halcyon.mail.sync import sync_and_notify
-from halcyon.plugins import Storage, plugins
-from halcyon.security import browser_user, current_user
+from fukumail import db, service
+from fukumail.mail import accounts, cache, parse
+from fukumail.mail.sync import sync_and_notify
+from fukumail.plugins import Storage, plugins
+from fukumail.security import browser_user, current_user
 
-log = logging.getLogger("halcyon.plugin.junk-stats")
+log = logging.getLogger("fukumail.plugin.junk-stats")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_junk_stats (

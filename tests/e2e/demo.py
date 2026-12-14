@@ -21,7 +21,7 @@ from email.utils import formatdate, make_msgid, parsedate_to_datetime
 sys.path.insert(0, '/e2e')
 from seed import connect, tiny_docx, tiny_pdf, tiny_xlsx  # noqa: E402
 
-BASE = 'http://halcyon:8780'
+BASE = 'http://fukumail:8780'
 ME = 'me@example.com'
 NOW = time.time()
 HOUR, DAY = 3600, 86400
@@ -208,9 +208,9 @@ mk('Pixel & Pine <accounts@pixelpine.example>', 'Invoice INV-2041', "Hello,\n\nY
 mk('Tomás Rivera <tomas@example.net>', 'Book club: next pick?',
    "Three candidates for January:\n\n1. A novel about a lighthouse keeper\n2. The one about the mapmakers\n3. Something short, "
    "for once\n\nVote by Sunday!", ago=DAY * 3)
-mk('Forge <noreply@forge.example>', '[halcyon] Pull request #142 merged: work week view',
+mk('Forge <noreply@forge.example>', '[fukumail] Pull request #142 merged: work week view',
    "Pull request #142 was merged into main.\n\n  feat(dav): add a work week view\n\n3 files changed.", ago=DAY * 3 + HOUR * 4,
-   headers={'List-Id': 'halcyon <halcyon.forge.example>'})
+   headers={'List-Id': 'fukumail <fukumail.forge.example>'})
 mk('Elena Petrova <elena@conf.example>', 'Re: Conference talk draft',
    "This is much better. Cut slide 7 and you're under 20 minutes.\n\n"
    "> I reworked the middle part and moved the demo earlier.\n>> The middle drags a bit, and the demo comes too late.\n"
@@ -239,7 +239,7 @@ opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.coo
 
 def call(method, path, body=None):
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None, method=method,
-                                 headers={'Content-Type': 'application/json', 'X-Halcyon': '1'})
+                                 headers={'Content-Type': 'application/json', 'X-FukuMail': '1'})
     try:
         with opener.open(req, timeout=60) as r:
             return json.loads(r.read() or b'{}')
@@ -251,7 +251,7 @@ def form(path, message):
     b = 'demoBoundary'
     data = f'--{b}\r\nContent-Disposition: form-data; name="message"\r\n\r\n{json.dumps(message)}\r\n--{b}--\r\n'.encode()
     req = urllib.request.Request(BASE + path, data=data, method='POST',
-                                 headers={'Content-Type': f'multipart/form-data; boundary={b}', 'X-Halcyon': '1'})
+                                 headers={'Content-Type': f'multipart/form-data; boundary={b}', 'X-FukuMail': '1'})
     with opener.open(req, timeout=60) as r:
         return json.loads(r.read())
 

@@ -16,12 +16,12 @@ import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from halcyon import db, service
-from halcyon.api import _compose_form
-from halcyon.config import config
-from halcyon.mail import accounts, smtp
-from halcyon.mail.sync import sync_and_notify
-from halcyon.security import _load_user, current_user
+from fukumail import db, service
+from fukumail.api import _compose_form
+from fukumail.config import config
+from fukumail.mail import accounts, smtp
+from fukumail.mail.sync import sync_and_notify
+from fukumail.security import _load_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_later_sends (

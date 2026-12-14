@@ -5,8 +5,8 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HALCYON_CONFIG=/config/config.yaml \
-    HALCYON_DATA=/data \
+    FUKUMAIL_CONFIG=/config/config.yaml \
+    FUKUMAIL_DATA=/data \
     FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12
 
 # FORWARDED_ALLOW_IPS: the proxies whose X-Forwarded-For / -Proto FukuMail believes, as
@@ -25,7 +25,7 @@ COPY app/requirements.lock .
 RUN pip install --require-hashes --no-deps -r requirements.lock
 
 COPY VERSION /app/VERSION
-COPY app/halcyon /app/halcyon
+COPY app/fukumail /app/fukumail
 COPY app/plugins /app/plugins
 COPY app/static /app/static
 
@@ -35,5 +35,5 @@ RUN mkdir -p /data && chown 1000:1000 /data
 USER 1000:1000
 
 EXPOSE 8780
-CMD ["uvicorn", "halcyon.main:app", "--host", "0.0.0.0", "--port", "8780", \
+CMD ["uvicorn", "fukumail.main:app", "--host", "0.0.0.0", "--port", "8780", \
      "--proxy-headers", "--no-server-header"]

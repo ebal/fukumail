@@ -1,5 +1,5 @@
 // Phishing warnings: a banner above the message listing what looks wrong.
-Halcyon.plugin('phishing-check', (app) => {
+FukuMail.plugin('phishing-check', (app) => {
   const { esc, icon } = app;
   app.on('message', ({ msg, banners }) => {
     const d = msg.plugins?.['phishing-check'];

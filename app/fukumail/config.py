@@ -14,7 +14,7 @@ import yaml
 
 from . import db
 
-CONFIG_PATH = os.environ.get("HALCYON_CONFIG", "/config/config.yaml")
+CONFIG_PATH = os.environ.get("FUKUMAIL_CONFIG", "/config/config.yaml")
 
 DEFAULTS = {
     "app": {
@@ -45,7 +45,7 @@ DEFAULTS = {
         "user_smtp": {"enabled": True, "allow_private": False},
     },
     "offline": {"enabled": True, "prefetch_messages": 50},
-    # Live updates and the background header sync (see halcyon/mail/sync.py).
+    # Live updates and the background header sync (see fukumail/mail/sync.py).
     "sync": {
         "push": True,               # IMAP IDLE on the inbox + live updates in the browser
         "active_seconds": 120,      # check every folder this often while someone has FukuMail open
@@ -73,7 +73,7 @@ def deep_merge(base, patch):
     return out
 
 
-log = logging.getLogger("halcyon")
+log = logging.getLogger("fukumail")
 
 _ON = {"1", "true", "yes", "on"}
 _OFF = {"0", "false", "no", "off"}

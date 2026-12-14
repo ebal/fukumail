@@ -1,5 +1,5 @@
 // Push notifications: Settings → Notifications turns them on for this device.
-Halcyon.plugin('push', (app) => {
+FukuMail.plugin('push', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/push';
 
@@ -95,6 +95,6 @@ Halcyon.plugin('push', (app) => {
 
   // A click on a notification focuses FukuMail: show the Inbox.
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'halcyon-open') app.goRole('inbox');
+    if (e.data?.type === 'fukumail-open') app.goRole('inbox');
   });
 });

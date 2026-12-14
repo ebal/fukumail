@@ -3,9 +3,9 @@ import types
 
 import pytest
 
-from halcyon import service
-from halcyon.mail import imap
-from halcyon.mail.imap import MailError
+from fukumail import service
+from fukumail.mail import imap
+from fukumail.mail.imap import MailError
 
 
 def test_parse_quota_reads_storage_in_bytes():

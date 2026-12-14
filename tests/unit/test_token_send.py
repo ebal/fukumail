@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import db, mcp, security, service  # noqa: E402
+from fukumail import db, mcp, security, service  # noqa: E402
 
 later = load_plugin("later")
 undo = load_plugin("undo-send")
@@ -47,7 +47,7 @@ class FakeApi:
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(id, email, created_at) VALUES(1, 'me@example.com', 0)")

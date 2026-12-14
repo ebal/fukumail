@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 
 export async function api(path, { method = 'GET', body, form, raw = false, keepalive = false } = {}) {
-  const opts = { method, headers: { 'X-Halcyon': '1' }, credentials: 'same-origin', keepalive };
+  const opts = { method, headers: { 'X-FukuMail': '1' }, credentials: 'same-origin', keepalive };
   if (form) opts.body = form;
   else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
@@ -25,7 +25,7 @@ export async function api(path, { method = 'GET', body, form, raw = false, keepa
     throw new ApiError('Signed out', { status: 401 });
   }
   // A step to finish first (setting up two-step sign-in): go to its page.
-  const gate = res.status === 403 && res.headers.get('X-Halcyon-Gate');
+  const gate = res.status === 403 && res.headers.get('X-FukuMail-Gate');
   if (gate && gate.startsWith('/') && !gate.startsWith('//') && location.pathname !== gate) {
     location.href = gate;
     throw new ApiError('One more step', { status: 403 });
@@ -37,7 +37,7 @@ export async function api(path, { method = 'GET', body, form, raw = false, keepa
       if (typeof j.detail === 'string') msg = j.detail;
       else if (Array.isArray(j.detail)) msg = j.detail.map((d) => d.msg).join('; ');
     } catch { /* not JSON */ }
-    throw new ApiError(msg, { status: res.status, offline: res.headers.get('X-Halcyon-Offline') === '1' });
+    throw new ApiError(msg, { status: res.status, offline: res.headers.get('X-FukuMail-Offline') === '1' });
   }
   if (raw) return res;
   const ct = res.headers.get('content-type') || '';
@@ -49,7 +49,7 @@ export async function api(path, { method = 'GET', body, form, raw = false, keepa
 export async function cached(path) {
   if (!('caches' in window) || !navigator.serviceWorker?.controller) return null;
   try {
-    const res = await caches.match(path, { cacheName: 'halcyon-api' });
+    const res = await caches.match(path, { cacheName: 'fukumail-api' });
     return res ? await res.json() : null;
   } catch {
     return null;

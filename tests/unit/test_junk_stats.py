@@ -7,7 +7,7 @@ import pytest
 from conftest import load_plugin
 from fastapi import HTTPException
 
-from halcyon import db
+from fukumail import db
 
 js = load_plugin("junk-stats")
 phish = load_plugin("phishing-check")
@@ -68,7 +68,7 @@ def test_relay_without_public_hops():
 @pytest.fixture
 def fresh(tmp_path, monkeypatch, helpers):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.conn().executescript(js.SCHEMA)

@@ -11,8 +11,8 @@ from fastapi import HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import db, security, service, tokens  # noqa: E402
-from halcyon.config import DEFAULTS, config, deep_merge  # noqa: E402
+from fukumail import db, security, service, tokens  # noqa: E402
+from fukumail.config import DEFAULTS, config, deep_merge  # noqa: E402
 
 ME = SimpleNamespace(id=1, via="cookie")
 OTHER = SimpleNamespace(id=2, via="cookie")
@@ -21,7 +21,7 @@ OTHER = SimpleNamespace(id=2, via="cookie")
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     monkeypatch.setattr(config, "data", deep_merge(DEFAULTS, {}))
     db.init()
@@ -127,7 +127,7 @@ def request(method, path, token=None, cookie=None):
     from starlette.requests import Request
     headers = [(b"authorization", f"Bearer {token}".encode())] if token else []
     if cookie:
-        headers += [(b"cookie", f"{security.SESSION_COOKIE}={cookie}".encode()), (b"x-halcyon", b"1")]
+        headers += [(b"cookie", f"{security.SESSION_COOKIE}={cookie}".encode()), (b"x-fukumail", b"1")]
     return Request({"type": "http", "method": method, "path": path, "headers": headers, "query_string": b""})
 
 
@@ -163,7 +163,7 @@ def test_counts_tokens_cant_use_agents(fresh, monkeypatch):
     import asyncio
     import json
 
-    from halcyon import mcp
+    from fukumail import mcp
     token = service.new_api_token(ME, "Widget", "counts", 30)["token"]
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
 
@@ -190,7 +190,7 @@ SETTINGS_ROUTES = {         # settings: only the web app changes them, at every 
 
 
 def test_settings_routes_are_browser_only():
-    from halcyon import api
+    from fukumail import api
     for method, path in SETTINGS_ROUTES["core"]:
         route = next(r for r in api.router.routes if r.path == "/api" + path and method in r.methods)
         calls = [d.call for d in route.dependant.dependencies]
@@ -200,7 +200,7 @@ def test_settings_routes_are_browser_only():
 @pytest.mark.parametrize("plugin", [p for p in SETTINGS_ROUTES if p != "core"])
 def test_plugin_settings_routes_are_browser_only(plugin):
     import re
-    src = open(os.path.join(os.environ.get("HALCYON_APP", "app"), "plugins", plugin, "plugin.py")).read()
+    src = open(os.path.join(os.environ.get("FUKUMAIL_APP", "app"), "plugins", plugin, "plugin.py")).read()
     for method, path in SETTINGS_ROUTES[plugin]:
         m = re.search(rf'@(?:api\.router|r)\.{method}\("{re.escape(path)}"\)\s*\n\s*def [^\n]*', src)
         assert m and "Depends(browser_user)" in m.group(0), (plugin, method, path)
@@ -221,8 +221,8 @@ def test_get_routes_only_read():
     import glob
     import re
     write = re.compile(r"\.set\(|db\.run\(|service\.(move|set_flags|delete|archive|junk|send_message)\(|INSERT |UPDATE |DELETE FROM")
-    app = os.environ.get("HALCYON_APP", "app")
-    files = [os.path.join(app, "halcyon", "api.py")] + sorted(glob.glob(os.path.join(app, "plugins", "*", "plugin.py")))
+    app = os.environ.get("FUKUMAIL_APP", "app")
+    files = [os.path.join(app, "fukumail", "api.py")] + sorted(glob.glob(os.path.join(app, "plugins", "*", "plugin.py")))
     found = []
     for f in files:
         src = open(f).read()
@@ -236,8 +236,8 @@ def test_get_routes_only_read():
 
 
 def test_agents_see_and_call_only_the_tools_of_their_level(fresh, monkeypatch):
-    from halcyon import mcp
-    from halcyon.plugins import plugins
+    from fukumail import mcp
+    from fukumail.plugins import plugins
     monkeypatch.setattr(plugins, "mcp_tools", {
         "peek": {"plugin": "p", "fn": lambda u, a: {"ok": 1}, "description": "", "inputSchema": {}, "access": "read"},
         "poke": {"plugin": "p", "fn": lambda u, a: {"ok": 1}, "description": "", "inputSchema": {}},     # unmarked
@@ -260,7 +260,7 @@ def test_agents_see_and_call_only_the_tools_of_their_level(fresh, monkeypatch):
 
 
 def test_plugin_tools_need_a_known_level():
-    from halcyon.plugins import PluginAPI, PluginManager
+    from fukumail.plugins import PluginAPI, PluginManager
     api = PluginAPI(PluginManager(), {"id": "x"})
     with pytest.raises(ValueError):
         api.mcp_tool("t", "d", access="admin")

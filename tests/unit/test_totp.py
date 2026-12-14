@@ -10,8 +10,8 @@ from fastapi import APIRouter, HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import db, security  # noqa: E402
-from halcyon.plugins import plugins  # noqa: E402
+from fukumail import db, security  # noqa: E402
+from fukumail.plugins import plugins  # noqa: E402
 
 tp = load_plugin("totp")
 RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"         # "12345678901234567890", RFC 6238 appendix B
@@ -69,7 +69,7 @@ class FakeApi:
         self.settings, self.enabled, self.log, self.router, self.hooks = {"require": "optional"}, True, logging.getLogger("t"), APIRouter(), {}
 
     def storage(self, user_id):
-        from halcyon.plugins import Storage
+        from fukumail.plugins import Storage
         return Storage("totp", user_id)
 
     def hook(self, name):
@@ -85,7 +85,7 @@ class FakeApi:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(id, email, created_at) VALUES(1, 'me@example.com', 0)")
@@ -212,8 +212,8 @@ def test_a_plugin_that_failed_to_load_refuses_its_people(env, monkeypatch):
 
 
 def test_the_step_belongs_to_the_mailbox_not_the_address(env, monkeypatch):
-    from halcyon import service
-    from halcyon.mail import accounts
+    from fukumail import service
+    from fukumail.mail import accounts
     monkeypatch.setattr(plugins, "hooks", {"login_check": [("totp", env.api.hooks["login_check"])]})
     monkeypatch.setattr(plugins, "is_enabled", lambda pid: True)
     accounts.save(1, "me@example.com", "me", "imap", "pw")      # username_format localpart
@@ -299,7 +299,7 @@ def test_a_gated_browser_session_reaches_only_the_plugin(env, monkeypatch):
 
     with pytest.raises(HTTPException) as e:
         security.current_user(req("/api/folders", env.here))
-    assert e.value.status_code == 403 and e.value.headers["X-Halcyon-Gate"] == "/step"
+    assert e.value.status_code == 403 and e.value.headers["X-FukuMail-Gate"] == "/step"
     assert security.current_user(req("/api/plugins/totp/status", env.here)).id == 1
     with pytest.raises(HTTPException):
         security.current_user(req("/api/plugins/other/x", env.here))           # only its own plugin
@@ -324,7 +324,7 @@ def test_required_and_broken_refuses_everyone(env, monkeypatch):
 
 
 def test_the_admin_checklist_asks_once(monkeypatch):
-    from halcyon import admin
+    from fukumail import admin
     monkeypatch.setattr(plugins, "manifests", {"totp": {"settings": [{"key": "require", "default": "required"}]}})
     conf = {"plugins": {}}
     monkeypatch.setattr(admin.config, "get", lambda key, default=None: conf.get(key, default))

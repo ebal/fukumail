@@ -51,7 +51,7 @@ frontend:                  # optional: other file names than plugin.js and plugi
 
 ```python
 from fastapi import Depends
-from halcyon.security import current_user
+from fukumail.security import current_user
 
 
 def register(api):
@@ -89,7 +89,7 @@ else. So:
   FukuMail behaves:
 
 ```python
-from halcyon.security import browser_user
+from fukumail.security import browser_user
 
 @api.router.put("/me")
 def set_on(body: dict = Body(...), user=Depends(browser_user)):
@@ -118,7 +118,7 @@ def set_on(body: dict = Body(...), user=Depends(browser_user)):
 | `contact_suggestions` | `ctx, query, limit` | A list of `{name, email}` for the composer's address suggestions. They come before people you wrote to or had mail from |
 | `new_mail` | `account, folder, count` | Nothing. Called after a sync fetched `count` new messages into a folder (from the IDLE watcher, background sync or a page). `account` has `id` and `user_id`; the new rows are already in the `messages` table. Runs in the sync thread: start a thread for slow work (`push` does) |
 | `login_check` | `user_id, code` | A second sign-in step, after the password was right: `None` lets the person in, a string is the message to show (the browser then asks for a code and sends it as `code`). It is also called with `code` `''` to ask whether a step is on, so answer that without side effects. The step belongs to the mailbox: a new address that reaches the same mailbox (same server and username) is asked for the code of the user who turned it on. Unlike every other hook, one that raises stops the sign-in. Set `sign_in_step: true` in `plugin.yaml` too: then, if the plugin fails to load, people it stored data for can't sign in either (and nobody can, while its `require` setting is `required`). Used by `totp` |
-| `access_check` | `user` | A step to finish before a browser session may use FukuMail (setting up two-step sign-in, say): `None` lets it through, a string is the message. Called on every signed-in browser request, so keep it fast. While it answers a string, that session reaches only `/api/plugins/<id>/…`; other requests get 403 with an `X-Halcyon-Gate: /step` header and the app goes to `/step`, which loads the module named `frontend.gate` in `plugin.yaml` into `#step`. API tokens aren't held back. A hook that raises refuses the request (503). Used by `totp` |
+| `access_check` | `user` | A step to finish before a browser session may use FukuMail (setting up two-step sign-in, say): `None` lets it through, a string is the message. Called on every signed-in browser request, so keep it fast. While it answers a string, that session reaches only `/api/plugins/<id>/…`; other requests get 403 with an `X-FukuMail-Gate: /step` header and the app goes to `/step`, which loads the module named `frontend.gate` in `plugin.yaml` into `#step`. API tokens aren't held back. A hook that raises refuses the request (503). Used by `totp` |
 | `admin_user_actions` | `user_id` | A list of `{id, label, confirm, danger}` buttons for that person in Admin → Users |
 | `admin_user_action` | `user_id, action` | Run the button `action` an admin pressed: return `{ok, message}`, or `None` for an action you don't know (answered as 400) |
 | `message_indexed` | `account, folder, uid, msgid, parsed` | Nothing. Called by `local-index` for each message it has just downloaded and parsed (`parsed` as for `message_view`), in its background thread, so other plugins can read a message without downloading it again. Used by `tracker-stats`. Keep it fast |
@@ -135,12 +135,12 @@ thread, and filters through the Sieve plugin's exports).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,
 `auth_results`, `received_spf`, `dkim_signatures`, `list_unsubscribe` and more. See
-`halcyon/mail/parse.py`.
+`fukumail/mail/parse.py`.
 
 ### Using another plugin's functions
 
 A plugin offers functions to others with `api.export(name=fn, ...)` inside `register`. Another
-plugin gets them with `plugins.exported(id)` (`from halcyon.plugins import plugins`): a dict of
+plugin gets them with `plugins.exported(id)` (`from fukumail.plugins import plugins`): a dict of
 the functions, or `{}` while that plugin is off or failed to load, so check for it every time
 instead of keeping the dict. `sieve` exports `read(user, account)` (its state, with
 `available` and the filter `model`) and `write(user, model, account)`, which `screener` uses to
@@ -156,11 +156,10 @@ enabled.
 
 ## Browser side: plugin.js
 
-The browser global is still called `Halcyon` (FukuMail's old name), so existing plugins
-keep working.
+Plugins register through the browser global `FukuMail`.
 
 ```js
-Halcyon.plugin('hello', (app, settings) => {
+FukuMail.plugin('hello', (app, settings) => {
   // Show something above every message
   app.on('message', ({ msg, banners, extra, el, reload }) => {
     const data = msg.plugins.hello;

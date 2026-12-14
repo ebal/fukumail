@@ -1,6 +1,6 @@
 // Feeds (RSS / Atom): a Feeds page under Apps with an unread count, and a Settings tab to
 // manage subscriptions and OPML. Item bodies are shown in the same sandboxed frame as mail.
-Halcyon.plugin('feeds', (app) => {
+FukuMail.plugin('feeds', (app) => {
   const { esc, icon, api, qs, toast } = app;
   const { shortDate, longDate, hashIndex } = app.util;
   const P = '/api/plugins/feeds';

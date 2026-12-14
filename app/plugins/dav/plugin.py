@@ -26,14 +26,14 @@ from urllib.parse import unquote
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon.security import browser_user, current_user, decrypt, encrypt
+from fukumail.security import browser_user, current_user, decrypt, encrypt
 
-_spec = importlib.util.spec_from_file_location("halcyon_dav_lib", os.path.join(os.path.dirname(__file__), "davlib.py"))
+_spec = importlib.util.spec_from_file_location("fukumail_dav_lib", os.path.join(os.path.dirname(__file__), "davlib.py"))
 davlib = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(davlib)
 DavError = davlib.DavError
 
-log = logging.getLogger("halcyon.plugin.dav")
+log = logging.getLogger("fukumail.plugin.dav")
 COLOURS = 8
 CONTACTS_FRESH = 300        # seconds before contacts are checked again
 EVENTS_FRESH = 60
@@ -472,7 +472,7 @@ def register(api):
     def task_from_mail(user, mail_account, folder, uid, acc_id=None, list_href=None):
         """A card from an email: its subject, who sent it and when, the start of the text, and
         a link back to the message."""
-        from halcyon import service
+        from fukumail import service
         msg = service.get_message(user, mail_account, folder, uid)
         acc, col = default_list(user, acc_id, list_href)
         sender = msg.get("from") or {}
@@ -496,7 +496,7 @@ def register(api):
 
     def find_mail(user, message_id):
         """Where the email behind a card is, among the messages FukuMail has seen."""
-        from halcyon import db
+        from fukumail import db
         mid = str(message_id or "").strip().strip("<>")
         if not mid:
             raise HTTPException(400, "This task has no email")
@@ -649,7 +649,7 @@ def register(api):
                      or a["filename"].lower().endswith(".ics")), None)
         if part is None or part["size"] > 512 * 1024:
             return None
-        from halcyon import service
+        from fukumail import service
         try:
             found = service.attachment(ctx.user, msg["account"], msg["folder"], msg["uid"], part["part"])
             info = davlib.invite_summary(found["data"].decode("utf-8", "replace"))
@@ -661,7 +661,7 @@ def register(api):
         return {"invite": {**info, "part": part["part"]}, "has_calendars": bool(calendars(ctx.user, writable=True))}
 
     def add_invitation(user, account, folder, uid, part, acc_id, calendar):
-        from halcyon import service
+        from fukumail import service
         acc, col = calendar_of(user, acc_id, calendar)
         found = service.attachment(user, account, folder, uid, part)
         try:

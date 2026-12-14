@@ -5,19 +5,19 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from halcyon import db
+from fukumail import db
 
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_SECRET", "x" * 40)
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0)")
     db.run("INSERT INTO users(email, created_at) VALUES('you@example.com', 0)")
-    from halcyon import service
+    from fukumail import service
     me, you = (SimpleNamespace(id=r["id"], prefs={}) for r in db.q("SELECT id FROM users ORDER BY id"))
     yield SimpleNamespace(s=service, me=me, you=you)
     db._local.conn.close()

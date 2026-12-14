@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import security  # noqa: E402
+from fukumail import security  # noqa: E402
 
 
 def test_blocks_after_max_failures():
@@ -84,9 +84,9 @@ def test_token_last_used_is_written_once_a_minute(tmp_path, monkeypatch):
     """An agent making many calls doesn't write to the database on every one."""
     from types import SimpleNamespace
 
-    from halcyon import db
+    from fukumail import db
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     try:
@@ -152,7 +152,7 @@ def _request(scheme):
     ("http", "http://mail.example.com", False),
 ])
 def test_https_checklist_item(monkeypatch, scheme, base_url, done):
-    from halcyon import admin
+    from fukumail import admin
     monkeypatch.setattr(admin.config, "get", lambda key, default=None: base_url if key == "app.base_url" else default)
     item = admin._https_item(_request(scheme))
     assert item["done"] is done

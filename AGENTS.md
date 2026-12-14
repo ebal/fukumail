@@ -16,7 +16,7 @@ the code.
 - **Plugin first.** If a feature can be a plugin in `app/plugins/<id>/`, make it one.
   Change the core only to add a missing hook or app API, and document that in
   `docs/plugins.md`.
-- **Behaviour lives in `app/halcyon/service.py`.** `api.py` and `mcp.py` stay thin, so
+- **Behaviour lives in `app/fukumail/service.py`.** `api.py` and `mcp.py` stay thin, so
   a feature works for both the web app and AI agents. Add a matching MCP tool when an
   agent would want the feature.
 - **No build step, no new frontend dependencies.** Plain ES modules, CSS custom
@@ -75,19 +75,17 @@ screenshots with Playwright against the e2e stack.
 
 ## The old name
 
-FukuMail used to be called Halcyon. Some internal names keep the old name, because
-existing installs, data and plugins depend on them. Don't rename them:
-the Python package `app/halcyon/`, the `X-Halcyon` header, `Halcyon.plugin()`, the
-`HALCYON_*` variables, `data/halcyon.db` and its backups, the cookies and browser storage
-keys, the Sieve script name and the `halcyon-v1:` key salt (renaming that makes every stored
-password unreadable). Use FukuMail everywhere people read it.
+FukuMail used to be called Halcyon. Only `app/fukumail/legacy.py` and
+`app/static/js/legacy.js` (with a few lines in `theme-boot.js` and `sw.js` that point to it)
+know the old name: they move an old install's database, backups, keys, cookies, Sieve script
+and browser storage to the new names. Don't use the old name anywhere else.
 
 ## Map
 
 | Path | What |
 | --- | --- |
-| `app/halcyon/` | Backend: `api.py`, `service.py`, `mcp.py`, `admin.py`, `plugins.py`, `db.py`, `config.py`, `security.py`, `themes.py` |
-| `app/halcyon/mail/` | `imap.py`, `smtp.py`, `parse.py`, `cache.py`, `query.py`, `accounts.py`, `sync.py` (IDLE, background sync, live events) |
+| `app/fukumail/` | Backend: `api.py`, `service.py`, `mcp.py`, `admin.py`, `plugins.py`, `db.py`, `config.py`, `security.py`, `themes.py` |
+| `app/fukumail/mail/` | `imap.py`, `smtp.py`, `parse.py`, `cache.py`, `query.py`, `accounts.py`, `sync.py` (IDLE, background sync, live events) |
 | `app/static/js/` | `app.js` (main), `compose.js`, `settings.js`, `admin.js`, `apidocs.js` (the /api/docs reference), `store.js`, `sw.js`, `util.js`, `icons.js` |
 | `app/static/themes/` | One CSS file of tokens per theme |
 | `app/plugins/` | Built-in plugins: good examples of every hook |

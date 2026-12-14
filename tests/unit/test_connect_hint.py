@@ -1,7 +1,7 @@
 """The certificate-vs-address hint on connect errors (imap.cert_name_hint)."""
 import ssl
 
-from halcyon.mail import imap
+from fukumail.mail import imap
 
 
 def test_ip_with_a_name_certificate_gets_the_hint():

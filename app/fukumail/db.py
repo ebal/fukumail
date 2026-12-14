@@ -10,10 +10,12 @@ import sqlite3
 import threading
 import time
 
-log = logging.getLogger("halcyon.db")
+from . import legacy
 
-DATA_DIR = os.environ.get("HALCYON_DATA", "/data")
-DB_PATH = os.path.join(DATA_DIR, "halcyon.db")
+log = logging.getLogger("fukumail.db")
+
+DATA_DIR = os.environ.get("FUKUMAIL_DATA", "/data")
+DB_PATH = os.path.join(DATA_DIR, "fukumail.db")
 
 _local = threading.local()
 
@@ -266,6 +268,9 @@ MIGRATIONS = [
        UPDATE api_tokens SET expires_at = CAST(strftime('%s', 'now') AS INTEGER) + 90 * 86400;
        ALTER TABLE api_tokens ADD COLUMN migrated INTEGER NOT NULL DEFAULT 0;
        UPDATE api_tokens SET migrated = 1;""",
+    # 6: the made-up Message-ID of mail without one moves to FukuMail's name, in every
+    # table that keeps one (plugin tables too). Built when it runs: see legacy.msgid_sql.
+    legacy.msgid_sql,
 ]
 
 
@@ -327,12 +332,13 @@ def make_private() -> None:
 
 def init():
     check_data_dir()
+    legacy.move_files(DATA_DIR, DB_PATH)
     c = conn()
     make_private()
     c.executescript(SCHEMA)
     version = c.execute("PRAGMA user_version").fetchone()[0]
     for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
-        migrate(c, i, sql)
+        migrate(c, i, sql(c) if callable(sql) else sql)
 
 
 def q(sql, params=()):

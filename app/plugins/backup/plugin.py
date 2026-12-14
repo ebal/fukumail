@@ -9,8 +9,8 @@ optionally gzipped, and old copies are removed.
 After a restore, the search index fills itself again from the mail server in the
 background; until then, searches ask the mail server about the mail it hasn't read yet.
 
-Restore: stop FukuMail, replace data/halcyon.db with the copy (gunzip it first) and delete
-data/halcyon.db-wal and data/halcyon.db-shm. Stored mail passwords are encrypted with
+Restore: stop FukuMail, replace data/fukumail.db with the copy (gunzip it first) and delete
+data/fukumail.db-wal and data/fukumail.db-shm. Stored mail passwords are encrypted with
 APP_SECRET, so the copy is only useful with the same .env.
 """
 import gzip
@@ -23,11 +23,11 @@ import time
 
 from fastapi import Depends, HTTPException
 
-from halcyon import db
-from halcyon.plugins import plugins
-from halcyon.security import current_admin
+from fukumail import db
+from fukumail.plugins import plugins
+from fukumail.security import current_admin
 
-NAME_RE = re.compile(r"^halcyon-(\d{8}-\d{6})\.db(\.gz)?$")
+NAME_RE = re.compile(r"^fukumail-(\d{8}-\d{6})\.db(\.gz)?$")
 CHECK_EVERY = 300          # seconds between "is it time yet?" checks
 
 
@@ -56,7 +56,7 @@ def make_backup(source=None, folder=None, compress=True, now=None, trim=None):
     folder = folder or backup_dir()
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now or time.time()))
-    final = os.path.join(folder, f"halcyon-{stamp}.db")
+    final = os.path.join(folder, f"fukumail-{stamp}.db")
     part = final + ".part"
     for leftover in (part, part + ".gz"):
         if os.path.exists(leftover):

@@ -7,9 +7,9 @@ from collections import Counter
 
 from fastapi import Depends, HTTPException
 
-from halcyon import db
-from halcyon.mail import accounts
-from halcyon.security import current_user
+from fukumail import db
+from fukumail.mail import accounts
+from fukumail.security import current_user
 
 _roles_cache = {}
 

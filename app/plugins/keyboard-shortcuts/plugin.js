@@ -1,5 +1,5 @@
 // Keyboard shortcuts. Press ? for the list.
-Halcyon.plugin('keyboard-shortcuts', (app, settings) => {
+FukuMail.plugin('keyboard-shortcuts', (app, settings) => {
   const vim = settings.vim_keys !== false;
   const LIST = [
     [vim ? 'j / ↓' : '↓', 'Next message'], [vim ? 'k / ↑' : '↑', 'Previous message'], ['u', 'Back to the list'],

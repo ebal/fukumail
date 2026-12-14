@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from halcyon.mail import smtp
+from fukumail.mail import smtp
 
 ACC = SimpleNamespace(id=1, email="me@example.com", display_name="Me")
 
@@ -23,7 +23,7 @@ def test_build_accepts_plain_name():
 
 @pytest.fixture
 def service(monkeypatch):
-    from halcyon import service as svc
+    from fukumail import service as svc
     policy = {"enabled": True, "allowed_domains": ["example.com"]}
     monkeypatch.setattr(svc.config, "get", lambda key, default=None: policy if key == "mail.identities" else default)
     return svc, policy

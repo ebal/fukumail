@@ -10,9 +10,9 @@ from urllib.parse import unquote, urlsplit
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
-from halcyon import net, service
-from halcyon.mail import parse
-from halcyon.security import current_user
+from fukumail import net, service
+from fukumail.mail import parse
+from fukumail.security import current_user
 
 TARGETS = re.compile(r"<([^>]+)>")
 

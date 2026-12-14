@@ -7,7 +7,7 @@ from .. import db
 def stable_msgid(account_id, folder, uid, msgid):
     """Tags are keyed by Message-ID so they follow a message between folders. The rare
     message without one gets a local id."""
-    return msgid or f"<{account_id}.{folder}.{uid}@halcyon.local>"
+    return msgid or f"<{account_id}.{folder}.{uid}@fukumail.local>"
 
 
 def upsert(account_id, folder, uid, summary, flags, size):

@@ -1,6 +1,6 @@
 // Sender trust: a pill next to the sender, coloured by score (green → amber → red), with
 // the SPF / DKIM / DMARC results and the sender domain's grade in a popover.
-Halcyon.plugin('sender-trust', (app) => {
+FukuMail.plugin('sender-trust', (app) => {
   const { esc, icon } = app;
   let pop = null;
   const close = () => { pop?.remove(); pop = null; };

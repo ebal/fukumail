@@ -10,13 +10,13 @@ import pytest
 from fastapi import HTTPException, Response
 from starlette.requests import Request
 
-from halcyon import api, db, net, service
-from halcyon.errors import BadInput
-from halcyon.config import DEFAULTS, config, deep_merge
-from halcyon.mail import accounts, imap
-from halcyon.mail.imap import MailError
-from halcyon.plugins import plugins
-from halcyon.security import User, user_limiter, visitor_limiter
+from fukumail import api, db, net, service
+from fukumail.errors import BadInput
+from fukumail.config import DEFAULTS, config, deep_merge
+from fukumail.mail import accounts, imap
+from fukumail.mail.imap import MailError
+from fukumail.plugins import plugins
+from fukumail.security import User, user_limiter, visitor_limiter
 
 DEFAULT = {"host": "mail.example.com", "port": 993, "security": "ssl"}
 
@@ -25,7 +25,7 @@ DEFAULT = {"host": "mail.example.com", "port": 993, "security": "ssl"}
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_SECRET", "x" * 40)
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     settings = {"mail": {"imap": DEFAULT, "allow_custom_servers": True}}
@@ -256,7 +256,7 @@ def test_typed_server_security_must_be_known(env):
 
 @pytest.mark.parametrize("mod", ["imap", "smtp"])
 def test_typed_server_without_tls_on_the_internet_is_refused(env, monkeypatch, mod):
-    from halcyon.mail import smtp
+    from fukumail.mail import smtp
     monkeypatch.setattr(net, "resolve", lambda host, port, allow_private=False: "93.184.216.34")
     monkeypatch.setattr(net.socket, "create_connection", lambda *a, **k: pytest.fail("connected"))
     server = {"host": "mail.elsewhere.org", "port": 143 if mod == "imap" else 25, "security": "none", "_custom": True}

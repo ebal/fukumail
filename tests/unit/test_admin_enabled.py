@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from conftest import ROOT  # noqa: F401  (puts the app on sys.path)
-from halcyon import admin, config as configmod, db, security  # noqa: E402
+from fukumail import admin, config as configmod, db, security  # noqa: E402
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def cfg(tmp_path, monkeypatch):
     """A real Config on an empty database, with a config.yaml that turns the admin on."""
     monkeypatch.setenv("APP_SECRET", "x" * 40)
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     yaml_file = tmp_path / "config.yaml"

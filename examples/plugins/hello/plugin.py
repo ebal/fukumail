@@ -1,7 +1,7 @@
 """Server side of the example plugin. register(api) is called once at start-up."""
 from fastapi import Depends
 
-from halcyon.security import current_user
+from fukumail.security import current_user
 
 
 def register(api):

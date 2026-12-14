@@ -18,10 +18,10 @@ import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from halcyon import db, service
-from halcyon.api import _compose_form
-from halcyon.mail import smtp
-from halcyon.security import _load_user, current_user
+from fukumail import db, service
+from fukumail.api import _compose_form
+from fukumail.mail import smtp
+from fukumail.security import _load_user, current_user
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_undo_send (

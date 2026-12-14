@@ -1,6 +1,6 @@
 // Screener: a "New senders" page under Apps (Let in / Screen out per sender, with the
 // sender checks) and a Settings tab to turn it on and review past decisions.
-Halcyon.plugin('screener', (app) => {
+FukuMail.plugin('screener', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/screener';
   let data = { on: false, imap: true, waiting: [], decided: [], filters: false };

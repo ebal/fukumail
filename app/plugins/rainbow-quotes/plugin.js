@@ -1,5 +1,5 @@
 // Rainbow quotes: each quote level gets its own pastel colour.
-Halcyon.plugin('rainbow-quotes', (app, settings) => {
+FukuMail.plugin('rainbow-quotes', (app, settings) => {
   // Inside the HTML frame the page is always light "paper", so fixed pastel colours work.
   const PAPER = ['#8b7fd6', '#4fa384', '#d4835e', '#5b8fd1', '#c4a12c', '#cf6f8e', '#7f9b5c', '#a06bb8'];
   const frameCss = PAPER.map((c, i) => {

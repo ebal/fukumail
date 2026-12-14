@@ -1,7 +1,7 @@
 // Templates: a button in the composer inserts a saved reply at the cursor (with its
 // formatting, and {first_name}, {name}, {my_name} and {date} filled in), or saves what you
 // wrote as a template. Settings → Templates lists, edits and deletes them.
-Halcyon.plugin('templates', (app) => {
+FukuMail.plugin('templates', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/templates';
   let list = null;

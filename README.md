@@ -216,7 +216,7 @@ FukuMail looks names up through Docker, which uses the host's resolvers, so mail
 
 Everything FukuMail keeps is in `./data`:
 
-- `halcyon.db`: users, encrypted credentials, tags, header cache and plugin data
+- `fukumail.db`: users, encrypted credentials, tags, header cache and plugin data
 - `themes/`: your themes
 - `plugins/`: your plugins
 
@@ -227,12 +227,12 @@ The `backup` plugin copies the database every night (03:00 by default) into `./d
 The database file never shrinks by itself: SQLite reuses the space that deleted data leaves. To give it back to the disk, for example after upgrading to 0.30 (the search index became much smaller), stop FukuMail and compact the file:
 
 ```bash
-docker compose stop halcyon
-docker compose run --rm --no-deps halcyon python -c "import sqlite3; sqlite3.connect('/data/halcyon.db').execute('VACUUM')"
-docker compose start halcyon
+docker compose stop fukumail
+docker compose run --rm --no-deps fukumail python -c "import sqlite3; sqlite3.connect('/data/fukumail.db').execute('VACUUM')"
+docker compose start fukumail
 ```
 
-On a hard disk this can take several minutes for a large database. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop FukuMail, unzip a copy over `data/halcyon.db`, delete `data/halcyon.db-wal` and `data/halcyon.db-shm`, and start it again with the same `.env`.
+On a hard disk this can take several minutes for a large database. Copy that folder off the machine too: a backup on the same disk doesn't survive the disk. To restore, stop FukuMail, unzip a copy over `data/fukumail.db`, delete `data/fukumail.db-wal` and `data/fukumail.db-shm`, and start it again with the same `.env`.
 
 ### Themes and plugins
 
@@ -295,7 +295,7 @@ server works, such as Ollama.
 
 - Mail passwords are stored encrypted (Fernet, key derived from `APP_SECRET`) because the API, MCP and long sessions need them. Changing `APP_SECRET` signs everyone out.
 - HTML mail is sanitised server-side and shown in a sandboxed frame that can't run scripts. A strict CSP blocks remote loads unless allowed.
-- State-changing requests from the browser need an `X-Halcyon` header (CSRF protection; the header keeps FukuMail's old name, so scripts keep working). Sign-in is rate-limited: 5 failed tries for one address from one IP, and 30 from one IP for any addresses, then a wait of up to 15 minutes. People behind a shared address (an office) don't lock each other out.
+- State-changing requests from the browser need an `X-FukuMail` header (CSRF protection). Sign-in is rate-limited: 5 failed tries for one address from one IP, and 30 from one IP for any addresses, then a wait of up to 15 minutes. People behind a shared address (an office) don't lock each other out.
 - **One container.** The sign-in and token rate limiters and the live-update bus live in one process: a restart clears failed-sign-in counts, and a second worker would halve every limit and split live updates in two. FukuMail is designed to scale up, not out.
 - Don't expose port 8780 to the internet without HTTPS in front of it.
 
@@ -305,7 +305,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 The code is small and dependency-light:
 
-- `app/halcyon/`: FastAPI backend (`mail/` holds the IMAP and SMTP backends)
+- `app/fukumail/`: FastAPI backend (`mail/` holds the IMAP and SMTP backends)
 - `app/static/`: frontend (ES modules, no build step)
 - `app/plugins/`: built-in plugins; `examples/plugins/hello/` is a minimal one to copy
 

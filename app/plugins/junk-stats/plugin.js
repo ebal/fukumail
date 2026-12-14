@@ -1,7 +1,7 @@
 // Junk report: a "Junk report" page under Apps. "Scan my Junk" starts a background scan;
 // the page shows where spam links point, who sends it, the servers that delivered it and
 // good mail that may be in Junk by mistake. Spam domains are shown as text, never as links.
-Halcyon.plugin('junk-stats', (app) => {
+FukuMail.plugin('junk-stats', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/junk-stats';
   let period = '30d';

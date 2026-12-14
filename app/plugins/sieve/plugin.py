@@ -1,6 +1,6 @@
 """Server-side filters and a vacation reply, through ManageSieve (RFC 5804).
 
-FukuMail keeps one Sieve script of its own (`script_name`, default "halcyon"). The rules
+FukuMail keeps one Sieve script of its own (`script_name`, default "fukumail"). The rules
 and the vacation reply are stored inside it as a JSON comment, so the editor can read
 them back, and turned into Sieve below it. If another script is already active (made
 by Roundcube, say), FukuMail's script runs first and then `include`s it, so nothing the
@@ -17,15 +17,15 @@ import socket
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon import service
-from halcyon.config import config
-from halcyon.mail import accounts
-from halcyon.mail.imap import MailError, server_pin, tls_context
-from halcyon.security import current_user
+from fukumail import legacy, service
+from fukumail.config import config
+from fukumail.mail import accounts
+from fukumail.mail.imap import MailError, server_pin, tls_context
+from fukumail.security import current_user
 
-log = logging.getLogger("halcyon.plugin.sieve")
+log = logging.getLogger("fukumail.plugin.sieve")
 
-MARK = "# halcyon:v1 "
+MARK = "# fukumail:v1 "
 FIELDS = {"from", "to", "cc", "to_or_cc", "subject", "list_id", "header", "size", "all"}
 OPS = {"contains", "not_contains", "is", "not_is", "starts", "ends", "address_is", "not_address_is"}
 ADDRESS_FIELDS = {"from", "to", "cc", "to_or_cc"}       # "address is" compares just the address
@@ -159,7 +159,8 @@ def build_script(model, capabilities, include=None):
 
 def read_model(script):
     """The rules and vacation stored in a script FukuMail wrote (None for other scripts)."""
-    lines = [ln[len(MARK):].strip() for ln in (script or "").splitlines() if ln.startswith(MARK)]
+    lines = [ln[len(mark):].strip() for ln in (script or "").splitlines()
+             for mark in (MARK, legacy.SIEVE_MARK) if ln.startswith(mark)]
     if not lines:
         return None
     try:
@@ -309,6 +310,9 @@ class ManageSieve:
     def activate(self, name):
         self._command(f"SETACTIVE {q(name)}")
 
+    def rename(self, old, new):
+        self._command(f"RENAMESCRIPT {q(old)} {q(new)}")
+
     def close(self):
         try:
             self.sock.sendall(b"LOGOUT\r\n")
@@ -399,8 +403,10 @@ def register(api):
         return ms
 
     def snapshot(ms):
-        name = setting("script_name", "halcyon")
+        name = setting("script_name", "fukumail")
         scripts = ms.list()
+        if name == "fukumail":
+            name = legacy.sieve_rename(ms, scripts)
         mine = next((s for s in scripts if s["name"] == name), None)
         foreign = next((s["name"] for s in scripts if s["active"] and s["name"] != name), None)
         model = read_model(ms.get(name)) if mine else None

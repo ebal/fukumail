@@ -1,5 +1,5 @@
 // Triage: Settings → Triage turns it on, shows what was sorted, and sorts the inbox now.
-Halcyon.plugin('triage', (app) => {
+FukuMail.plugin('triage', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/triage';
   const HELP = {

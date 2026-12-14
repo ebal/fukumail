@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 os.environ.setdefault("APP_SECRET", "x" * 40)
 
-from halcyon import service, tokens  # noqa: E402
+from fukumail import service, tokens  # noqa: E402
 
 USER = SimpleNamespace(id=1)
 

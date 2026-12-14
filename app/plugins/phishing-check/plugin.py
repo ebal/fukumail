@@ -11,9 +11,9 @@ import time
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-from halcyon import db
-from halcyon.mail import accounts
-from halcyon.plugins import plugins
+from fukumail import db
+from fukumail.mail import accounts
+from fukumail.plugins import plugins
 
 # Often imitated. Matching works on the name before the TLD, so paypal.com also covers paypal.de.
 BRANDS = """paypal.com apple.com icloud.com microsoft.com office.com outlook.com live.com google.com gmail.com

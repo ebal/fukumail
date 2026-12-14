@@ -113,8 +113,8 @@ def client(reply):
 
 
 def test_listscripts_and_getscript_literals():
-    ms = client(b'"halcyon" ACTIVE\r\n"old"\r\nOK "Listscripts completed."\r\n')
-    assert ms.list() == [{"name": "halcyon", "active": True}, {"name": "old", "active": False}]
+    ms = client(b'"fukumail" ACTIVE\r\n"old"\r\nOK "Listscripts completed."\r\n')
+    assert ms.list() == [{"name": "fukumail", "active": True}, {"name": "old", "active": False}]
     ms = client(b'{9}\r\nkeep;\r\nab\r\nOK "Getscript completed."\r\n')
     assert ms.get("x").startswith("keep;\nab")
 
@@ -122,8 +122,8 @@ def test_listscripts_and_getscript_literals():
 def test_putscript_sends_a_literal_and_reports_errors():
     ms = client(b'NO "line 2: unknown command"\r\n')
     with pytest.raises(sv.SieveError, match="unknown command"):
-        ms.put("halcyon", "keep;\n")
-    assert ms.sock.sent[0] == b'PUTSCRIPT "halcyon" {7+}\r\nkeep;\r\n\r\n'
+        ms.put("fukumail", "keep;\n")
+    assert ms.sock.sent[0] == b'PUTSCRIPT "fukumail" {7+}\r\nkeep;\r\n\r\n'
     ms = client(b'NO {12}\r\nbad: line 1\r\n')
     with pytest.raises(sv.SieveError, match="bad: line 1"):
         ms.check("x")

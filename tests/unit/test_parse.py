@@ -1,5 +1,5 @@
-"""Header parsing and conversation keys (app/halcyon/mail/parse.py)."""
-from halcyon.mail import parse
+"""Header parsing and conversation keys (app/fukumail/mail/parse.py)."""
+from fukumail.mail import parse
 
 
 def test_thread_key_prefers_references_root():

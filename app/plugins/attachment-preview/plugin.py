@@ -24,12 +24,12 @@ from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Response
 
-from halcyon import service
-from halcyon.security import current_user
+from fukumail import service
+from fukumail.security import current_user
 
-log = logging.getLogger("halcyon.plugin.attachment-preview")
+log = logging.getLogger("fukumail.plugin.attachment-preview")
 
-_spec = importlib.util.spec_from_file_location("halcyon_plugin_attachment_preview_office",
+_spec = importlib.util.spec_from_file_location("fukumail_plugin_attachment_preview_office",
                                                os.path.join(os.path.dirname(os.path.abspath(__file__)), "office.py"))
 office = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(office)

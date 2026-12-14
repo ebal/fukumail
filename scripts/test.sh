@@ -19,7 +19,7 @@ readonly NODE_IMAGE="node:22-alpine"
 readonly PY_IMAGE="python:3.13-slim"
 readonly SHELLCHECK_IMAGE="koalaman/shellcheck:stable"
 readonly RUFF_IMAGE="ghcr.io/astral-sh/ruff:0.14.8"
-readonly UNIT_IMAGE="halcyon-webmail:test"
+readonly UNIT_IMAGE="fukumail:test"
 readonly PW_VERSION="1.49.1"
 readonly PW_IMAGE="mcr.microsoft.com/playwright/python:v${PW_VERSION}-noble"
 
@@ -78,8 +78,8 @@ run_unit() {
   # As root: the image runs as 1000:1000, and pytest is installed for this run only.
   docker run --rm \
     -v "${ROOT}/tests:/tests:ro" \
-    -e HALCYON_APP=/app -e PYTHONDONTWRITEBYTECODE=1 \
-    -e HALCYON_DATA=/tmp -e HALCYON_CONFIG=/tmp/none.yaml \
+    -e FUKUMAIL_APP=/app -e PYTHONDONTWRITEBYTECODE=1 \
+    -e FUKUMAIL_DATA=/tmp -e FUKUMAIL_CONFIG=/tmp/none.yaml \
     --workdir /tmp \
     --user 0:0 \
     "${UNIT_IMAGE}" sh -c 'pip install -q pytest >/dev/null 2>&1 && python -m pytest -q -p no:cacheprovider /tests/unit' \
@@ -94,7 +94,7 @@ e2e_down() {
 # The stack the e2e and browser stages share; STACK_NETWORK names it for the test runs.
 stack_network() {
   # shellcheck disable=SC2016  # a Go template for docker, not a shell expansion
-  docker compose -f "${E2E_COMPOSE}" ps -q halcyon | xargs docker inspect \
+  docker compose -f "${E2E_COMPOSE}" ps -q fukumail | xargs docker inspect \
     --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}'
 }
 
@@ -117,8 +117,8 @@ run_e2e() {
   ensure_stack || return "${E_STACK}"
   log "Seeding mail and checking the API"
   docker run --rm --network "${STACK_NETWORK}" -v "${ROOT}/tests/e2e:/e2e:ro" "${PY_IMAGE}" \
-    sh -c 'python /e2e/seed.py && python /e2e/check_api.py http://halcyon:8780' \
-    || { docker compose -f "${E2E_COMPOSE}" logs --tail 80 halcyon >&2; return "${E_E2E}"; }
+    sh -c 'python /e2e/seed.py && python /e2e/check_api.py http://fukumail:8780' \
+    || { docker compose -f "${E2E_COMPOSE}" logs --tail 80 fukumail >&2; return "${E_E2E}"; }
 }
 
 run_browser() {

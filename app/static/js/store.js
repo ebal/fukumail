@@ -1,5 +1,7 @@
 // IndexedDB: local drafts (survive reloads and flights) and the offline outbox.
-const DB_NAME = 'halcyon';
+import { moveStore } from './legacy.js';
+
+const DB_NAME = 'fukumail';
 let dbp = null;
 
 function open() {
@@ -13,6 +15,9 @@ function open() {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+  }).then(async (db) => {
+    try { await moveStore(db); } catch { /* the old store can't be read: nothing to move */ }
+    return db;
   });
   return dbp;
 }

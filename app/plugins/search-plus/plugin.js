@@ -1,5 +1,5 @@
 // Expression search: builder, suggestions, saved searches, "more like this".
-Halcyon.plugin('search-plus', (app) => {
+FukuMail.plugin('search-plus', (app) => {
   const { esc, icon, toast } = app;
   const form = document.getElementById('search-form');
   const input = document.getElementById('search');

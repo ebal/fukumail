@@ -3,7 +3,7 @@
 // becomes a dark one of the same hue (white becomes the theme's surface), dark text becomes
 // light. Parts that already have a dark background, or a background picture, keep their
 // colours, and so does everything inside them. Pictures are never touched.
-Halcyon.plugin('dark-mail', (app, settings) => {
+FukuMail.plugin('dark-mail', (app, settings) => {
   const ID = 'dark-mail';
   const LIMIT = Number(settings.max_elements) || 6000;
   let reload = null;          // the open message's renderBody, from the 'message' event

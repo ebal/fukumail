@@ -1,5 +1,5 @@
 // Fast local full-text search: progress in Settings, and an option to search all folders by default.
-Halcyon.plugin('local-index', (app) => {
+FukuMail.plugin('local-index', (app) => {
   const { esc, icon, api, toast } = app;
   const mine = () => app.prefs.plugin_prefs?.['local-index'] || {};
 

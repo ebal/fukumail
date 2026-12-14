@@ -1,5 +1,5 @@
 // One-click unsubscribe: a calm banner on mailing-list messages.
-Halcyon.plugin('list-unsubscribe', (app, settings) => {
+FukuMail.plugin('list-unsubscribe', (app, settings) => {
   const { esc, icon, api, toast } = app;
   app.on('message', ({ msg, banners }) => {
     const d = msg.plugins?.['list-unsubscribe'];

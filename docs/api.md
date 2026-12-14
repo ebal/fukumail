@@ -32,7 +32,7 @@ and change) and last 90 days from the update; the token list says so and offers 
 
 The administrator can turn tokens off (`api.enabled: false`), or allow only Counts only tokens
 (`api.tokens: counts`): every token then works as Counts only. Both apply to `/mcp` too. The
-web app itself uses a session cookie, plus an `X-Halcyon: 1` header on changes.
+web app itself uses a session cookie, plus an `X-FukuMail: 1` header on changes.
 
 ### Unread counts for a dashboard
 

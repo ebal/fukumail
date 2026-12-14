@@ -18,7 +18,7 @@ from .mail.imap import MailError
 from .plugins import plugins
 from .security import token_hash
 
-log = logging.getLogger("halcyon.service")
+log = logging.getLogger("fukumail.service")
 
 UNIFIED = "__unified__"
 UNIFIED_PREFIX = "__unified:"     # __unified:sent, __unified:archive, ...

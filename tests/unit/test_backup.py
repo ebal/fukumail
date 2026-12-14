@@ -18,11 +18,11 @@ def _db(path):
 
 
 def test_backup_copies_and_compresses(tmp_path):
-    src = tmp_path / "halcyon.db"
+    src = tmp_path / "fukumail.db"
     writer = _db(src)
     out = tmp_path / "backups"
     made = bk.make_backup(str(src), str(out), compress=True, now=time.mktime((2026, 12, 4, 3, 0, 0, 0, 0, -1)))
-    assert made["name"] == "halcyon-20261204-030000.db.gz"
+    assert made["name"] == "fukumail-20261204-030000.db.gz"
     raw = gzip.decompress((out / made["name"]).read_bytes())
     copy = tmp_path / "copy.db"
     copy.write_bytes(raw)
@@ -33,7 +33,7 @@ def test_backup_copies_and_compresses(tmp_path):
 
 
 def test_backup_while_another_connection_writes(tmp_path):
-    src = tmp_path / "halcyon.db"
+    src = tmp_path / "fukumail.db"
     writer = _db(src)
     writer.execute("BEGIN")
     writer.execute("INSERT INTO t(v) VALUES ('not committed')")
@@ -45,13 +45,13 @@ def test_backup_while_another_connection_writes(tmp_path):
 
 def test_prune_keeps_the_newest(tmp_path):
     for day in range(1, 6):
-        (tmp_path / f"halcyon-202612{day:02d}-030000.db.gz").write_bytes(b"x")
+        (tmp_path / f"fukumail-202612{day:02d}-030000.db.gz").write_bytes(b"x")
     (tmp_path / "something-else.db").write_bytes(b"x")
     removed = bk.prune(2, str(tmp_path))
-    assert sorted(removed) == ["halcyon-20261201-030000.db.gz", "halcyon-20261202-030000.db.gz", "halcyon-20261203-030000.db.gz"]
-    assert [b["name"] for b in bk.list_backups(str(tmp_path))] == ["halcyon-20261205-030000.db.gz", "halcyon-20261204-030000.db.gz"]
+    assert sorted(removed) == ["fukumail-20261201-030000.db.gz", "fukumail-20261202-030000.db.gz", "fukumail-20261203-030000.db.gz"]
+    assert [b["name"] for b in bk.list_backups(str(tmp_path))] == ["fukumail-20261205-030000.db.gz", "fukumail-20261204-030000.db.gz"]
     assert (tmp_path / "something-else.db").exists()
-    assert bk.prune(0, str(tmp_path)) == ["halcyon-20261204-030000.db.gz"]     # always keeps one
+    assert bk.prune(0, str(tmp_path)) == ["fukumail-20261204-030000.db.gz"]     # always keeps one
 
 
 def at(h, d=4):
@@ -66,7 +66,7 @@ def test_due_once_a_day_after_the_hour():
 
 
 def test_backup_trim_drops_rebuildable_data(tmp_path):
-    src = tmp_path / "halcyon.db"
+    src = tmp_path / "fukumail.db"
     writer = _db(src)
     writer.execute("CREATE TABLE big (v TEXT)")
     writer.executemany("INSERT INTO big VALUES (?)", [("x" * 4000,) for _ in range(500)])

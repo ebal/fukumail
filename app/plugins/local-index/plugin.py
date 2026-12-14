@@ -21,12 +21,12 @@ import time
 
 from fastapi import Depends
 
-from halcyon import db
-from halcyon.mail import accounts, cache, parse
-from halcyon.plugins import plugins
-from halcyon.security import current_user
+from fukumail import db
+from fukumail.mail import accounts, cache, parse
+from fukumail.plugins import plugins
+from fukumail.security import current_user
 
-log = logging.getLogger("halcyon.plugin.local-index")
+log = logging.getLogger("fukumail.plugin.local-index")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plugin_bodies (

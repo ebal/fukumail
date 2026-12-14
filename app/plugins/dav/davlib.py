@@ -24,7 +24,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 import icalendar
 import recurring_ical_events
 
-from halcyon import net
+from fukumail import net
 
 D, C, CARD, CS, ICAL = "DAV:", "urn:ietf:params:xml:ns:caldav", "urn:ietf:params:xml:ns:carddav", \
     "http://calendarserver.org/ns/", "http://apple.com/ns/ical/"
@@ -448,7 +448,7 @@ def build_event(fields, existing=None, occurrence_start=None):
         cal.add("prodid", "-//FukuMail//EN")
         cal.add("version", "2.0")
         ev = icalendar.Event()
-        ev.add("uid", fields.get("uid") or f"{uuid.uuid4()}@halcyon")
+        ev.add("uid", fields.get("uid") or f"{uuid.uuid4()}@fukumail")
         ev.add("created", now)
         cal.add_component(ev)
     title = str(fields.get("title") or "").strip()

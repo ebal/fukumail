@@ -6,8 +6,8 @@ import types
 
 import pytest
 
-from halcyon import db
-from halcyon.mail import cache, imap
+from fukumail import db
+from fukumail.mail import cache, imap
 
 
 
@@ -96,7 +96,7 @@ class FakeConn:
 @pytest.fixture()
 def backend(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
 
@@ -177,7 +177,7 @@ def test_list_served_from_cache_when_complete(backend):
 
 def test_mail_a_page_finds_first_is_announced(backend, monkeypatch):
     """Plugins (push, screener) hear about new mail whichever sync fetched it first."""
-    from halcyon.mail import sync
+    from fukumail.mail import sync
 
     heard = []
     monkeypatch.setattr(sync, "_new_mail", lambda acc, folder, count: heard.append((folder, count)))
@@ -398,7 +398,7 @@ def test_too_many_streams_drops_the_oldest(monkeypatch):
     """Past MAX_STREAMS_PER_USER pages, the page opened first is told to go, not a random one."""
     import asyncio
 
-    from halcyon.mail import sync
+    from fukumail.mail import sync
 
     monkeypatch.setattr(sync.manager, "user_online", lambda user_id: None)
 

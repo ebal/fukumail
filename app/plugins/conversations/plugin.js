@@ -1,6 +1,6 @@
 // Conversations: one row per thread in the list, and the rest of the thread around the
 // message you're reading (earlier ones above, later ones below).
-Halcyon.plugin('conversations', (app, settings) => {
+FukuMail.plugin('conversations', (app, settings) => {
   const { esc, icon, api, qs } = app;
   const { textToHtml, displayName, shortDate, longDate, avatar } = app.util;
   const mine = () => app.prefs.plugin_prefs?.conversations || {};

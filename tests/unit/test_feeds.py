@@ -12,7 +12,7 @@ import pytest
 from conftest import load_plugin
 from fastapi import APIRouter, HTTPException
 
-from halcyon import db
+from fukumail import db
 
 feeds = load_plugin("feeds")
 lib = feeds.feedlib
@@ -69,7 +69,7 @@ def test_only_web_links_are_kept():
 
 
 def test_stored_html_is_sanitised():
-    from halcyon.mail import parse
+    from fukumail.mail import parse
     html = parse.sanitize_html(lib.parse(res(RSS))["entries"][0]["html"])
     assert "<script" not in html and "onerror" not in html and "<b>analytical</b>" in html
 
@@ -221,7 +221,7 @@ class FakeApi:
 @pytest.fixture
 def plug(tmp_path, monkeypatch, site):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0), ('you@example.com', 0)")

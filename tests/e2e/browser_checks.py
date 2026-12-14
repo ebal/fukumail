@@ -9,7 +9,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-BASE = os.environ.get("BASE", "http://halcyon:8780")
+BASE = os.environ.get("BASE", "http://fukumail:8780")
 ONLY = [x for x in os.environ.get("ONLY", "").split(",") if x]
 ME, PW = "me@example.com", "pw"
 AXE_CDN = "https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js"

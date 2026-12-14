@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from halcyon import db
-from halcyon.config import DEFAULTS, config, deep_merge
-from halcyon.mail import accounts, smtp
-from halcyon.mail.imap import MailError
+from fukumail import db
+from fukumail.config import DEFAULTS, config, deep_merge
+from fukumail.mail import accounts, smtp
+from fukumail.mail.imap import MailError
 
 
 class _Handler(socketserver.StreamRequestHandler):
@@ -79,7 +79,7 @@ class FakeSMTP(socketserver.ThreadingTCPServer):
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_SECRET", "x" * 40)
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     own = FakeSMTP({"me@example.com": "mailpw", "sender": "sendpw"})
@@ -90,7 +90,7 @@ def env(tmp_path, monkeypatch):
     db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0)")
     uid = db.one("SELECT id FROM users")["id"]
     acc_id = accounts.save(uid, "me@example.com", "me@example.com", "imap", "mailpw")
-    from halcyon import service
+    from fukumail import service
     yield SimpleNamespace(svc=service, user=SimpleNamespace(id=uid, prefs={}, display_name="", via="cookie"), acc_id=acc_id,
                           own=own, relay=relay, settings=settings)
     own.shutdown()
@@ -190,7 +190,7 @@ def test_api_tokens_cant_change_sending_servers(env):
 
 def test_no_unencrypted_sign_in_over_the_internet(env, monkeypatch):
     """A public server must use SSL/TLS or STARTTLS to sign in; a LAN relay may skip it."""
-    from halcyon import net
+    from fukumail import net
     monkeypatch.setattr(net, "resolve", lambda host, port, allow_private=False: "93.184.216.34")
     with pytest.raises(HTTPException) as e:
         env.svc.add_smtp(env.user, env.acc_id, relay_body(env, host="smtp.example.net"))
@@ -199,14 +199,14 @@ def test_no_unencrypted_sign_in_over_the_internet(env, monkeypatch):
 
 
 def _public_dns(monkeypatch, ip="93.184.216.34"):
-    from halcyon import net
+    from fukumail import net
     monkeypatch.setattr(net.socket, "getaddrinfo", lambda host, port, **kw: [(2, 1, 6, "", (ip, port))])
 
 
 def test_a_name_that_changes_its_answer_cant_get_the_password(env, monkeypatch):
     """The form's early check sees a private address, the connection a public one (a DNS
     server someone controls). The decision is made on the address actually used."""
-    from halcyon import net
+    from fukumail import net
 
     def private(host, port, allow_private=False):
         raise net.BlockedAddress(f"{host} is on a private network")
@@ -292,7 +292,7 @@ def test_identity_carries_its_sending_server(env):
 
 
 def test_change_mail_password_is_checked_with_the_server(env, monkeypatch):
-    from halcyon.mail import imap
+    from fukumail.mail import imap
     tried = []
 
     def connect(server, username, password, verify=True):

@@ -23,7 +23,7 @@ from .. import db
 from ..config import config
 from . import accounts, imap
 
-log = logging.getLogger("halcyon.sync")
+log = logging.getLogger("fukumail.sync")
 
 IDLE_SECONDS = 25 * 60          # RFC 2177: re-issue IDLE before 29 minutes
 WATCHER_GRACE = 5 * 60          # keep watching this long after the last page closed

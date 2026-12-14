@@ -6,9 +6,9 @@ found once they have been listed or indexed (the local-index plugin indexes ever
 """
 from fastapi import Depends, HTTPException
 
-from halcyon import db
-from halcyon.mail import accounts, cache
-from halcyon.security import current_user
+from fukumail import db
+from fukumail.mail import accounts, cache
+from fukumail.security import current_user
 
 
 def thread_messages(user_id, account_id, folder, uid, limit=60):

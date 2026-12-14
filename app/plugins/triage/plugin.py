@@ -18,11 +18,11 @@ import time
 
 from fastapi import Body, Depends, HTTPException
 
-from halcyon import db, service
-from halcyon.mail import accounts, cache, parse
-from halcyon.security import User, browser_user, current_user
+from fukumail import db, service
+from fukumail.mail import accounts, cache, parse
+from fukumail.security import User, browser_user, current_user
 
-_spec = importlib.util.spec_from_file_location("halcyon_triage_lib", os.path.join(os.path.dirname(__file__), "triagelib.py"))
+_spec = importlib.util.spec_from_file_location("fukumail_triage_lib", os.path.join(os.path.dirname(__file__), "triagelib.py"))
 lib = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(lib)
 

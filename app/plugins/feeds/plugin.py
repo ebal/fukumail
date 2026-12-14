@@ -18,16 +18,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import Body, Depends, HTTPException, Response
 
-from halcyon import db
-from halcyon.mail import parse as mailparse
-from halcyon.security import current_user
+from fukumail import db
+from fukumail.mail import parse as mailparse
+from fukumail.security import current_user
 
-_spec = importlib.util.spec_from_file_location("halcyon_feeds_lib", os.path.join(os.path.dirname(__file__), "feedlib.py"))
+_spec = importlib.util.spec_from_file_location("fukumail_feeds_lib", os.path.join(os.path.dirname(__file__), "feedlib.py"))
 feedlib = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(feedlib)
 FeedError = feedlib.FeedError
 
-log = logging.getLogger("halcyon.plugin.feeds")
+log = logging.getLogger("fukumail.plugin.feeds")
 pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="feeds")
 MAX_ITEMS_PER_FEED = 1000
 MAX_FEEDS = 500
@@ -379,7 +379,7 @@ def register(api):
     def export_opml(user=Depends(current_user)):
         feeds = [{"url": f["url"], "title": f["title"], "site": f["site"], "folder": f["folder"]} for f in feed_list(user)["feeds"]]
         return Response(feedlib.opml_export(feeds), media_type="text/x-opml",
-                        headers={"Content-Disposition": 'attachment; filename="halcyon-feeds.opml"'})
+                        headers={"Content-Disposition": 'attachment; filename="fukumail-feeds.opml"'})
 
     @api.router.post("/opml")
     def import_opml(body: dict = Body(...), user=Depends(current_user)):

@@ -1,5 +1,5 @@
 // Tracker blocker: a quiet note under the sender when trackers were removed.
-Halcyon.plugin('tracker-blocker', (app) => {
+FukuMail.plugin('tracker-blocker', (app) => {
   const { esc, icon } = app;
   app.on('message', ({ msg, banners }) => {
     const d = msg.plugins?.['tracker-blocker'];

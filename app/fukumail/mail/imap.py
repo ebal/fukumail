@@ -15,7 +15,7 @@ from ..errors import BadInput
 from . import cache, query
 from .parse import summary_from_headers
 
-log = logging.getLogger("halcyon.imap")
+log = logging.getLogger("fukumail.imap")
 
 HEADER_FIELDS = "FROM TO CC SUBJECT DATE MESSAGE-ID CONTENT-TYPE IN-REPLY-TO REFERENCES"
 NET_ERRORS = (imaplib.IMAP4.abort, OSError, ssl.SSLError, socket.timeout, EOFError)

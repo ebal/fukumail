@@ -3,7 +3,7 @@ sending or the folder buttons later (500)."""
 import pytest
 from fastapi import HTTPException
 
-from halcyon import service
+from fukumail import service
 
 
 @pytest.mark.parametrize(("key", "value"), [

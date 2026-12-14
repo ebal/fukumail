@@ -1,6 +1,6 @@
 """The cache of recently opened messages stays within its byte budget, so a few large
 messages can't push the container past its memory limit."""
-from halcyon.service import _RawCache
+from fukumail.service import _RawCache
 
 
 def entry(size):

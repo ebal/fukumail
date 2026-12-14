@@ -684,7 +684,7 @@ export function openSettings(app, tab) {
     if (e.target.closest('[data-logout]')) {
       await api('/api/logout', { method: 'POST' }).catch(() => {});
       if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
-      localStorage.removeItem('halcyon.me');
+      localStorage.removeItem('fukumail.me');
       location.href = '/login';
     }
   };

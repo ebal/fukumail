@@ -22,7 +22,7 @@ from xml.etree import ElementTree
 
 import feedparser
 
-from halcyon import net
+from fukumail import net
 
 MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT = 20

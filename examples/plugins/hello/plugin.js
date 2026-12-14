@@ -1,5 +1,5 @@
 // Browser side of the example plugin.
-Halcyon.plugin('hello', (app, settings) => {
+FukuMail.plugin('hello', (app, settings) => {
   const { esc, icon } = app;
 
   // a banner above every message, from the server hook's data

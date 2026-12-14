@@ -9,7 +9,7 @@ import pytest
 from conftest import load_plugin
 from fastapi import HTTPException
 
-from halcyon import db
+from fukumail import db
 
 us = load_plugin("undo-send")
 log = logging.getLogger("test")
@@ -21,7 +21,7 @@ MSG = {"account": 5, "to": ["a@example.org"], "subject": "Hi", "text": "Hello"}
 @pytest.fixture
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "halcyon.db"))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.conn().executescript(us.SCHEMA)

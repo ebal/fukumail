@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- FukuMail now uses its own name everywhere, inside too: the old name, Halcyon, is gone from the code, the files and the browser. An existing install upgrades itself on the first start, and nobody is signed out:
+  - `data/halcyon.db` becomes `data/fukumail.db`, and the backups in `data/backups` get the `fukumail-` prefix.
+  - Secrets are now encrypted with a new key. Those that earlier versions stored still open with the same `APP_SECRET`, so older backups still restore, and mail passwords are stored again with the new key the first time they are used.
+  - Session cookies, the settings saved in the browser, and local drafts and the offline outbox move to the new names.
+  - The filter script on your mail server (ManageSieve) is renamed from `halcyon` to `fukumail` and stays active. A server that can't rename scripts keeps the old name.
+  - `HALCYON_DATA` and `HALCYON_CONFIG` still work. Use `FUKUMAIL_DATA` and `FUKUMAIL_CONFIG`.
+- **Breaking:** the Compose service is now called `fukumail`, not `halcyon`. Upgrade with `docker compose down`, then `docker compose up -d --build`: without the `down`, Compose finds the old container still holding the name `fukumail`.
+- **Breaking:** scripts that change things with a browser session send `X-FukuMail: 1` instead of `X-Halcyon: 1`. API tokens need no header.
+- **Breaking, for plugin authors:** the browser global is `FukuMail.plugin(...)`, not `Halcyon.plugin(...)`, and Python plugins import from `fukumail` (`from fukumail import service`), not `halcyon`.
+
 ### Security
 
 - Servers typed at sign-in (`mail.allow_custom_servers`): someone could sign in as an address that hadn't used FukuMail yet through a server of their own that takes any password, make an API token, and keep it after the real owner signed in through the configured server. That sign-in now starts the owner afresh: the earlier user, with its tokens, sending servers, push devices and second step, is removed first.

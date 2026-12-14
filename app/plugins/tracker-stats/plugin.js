@@ -1,6 +1,6 @@
 // Tracker stats: a Trackers page under Apps (below Mail Wrapped). "Scan my Inbox" starts a
 // background scan; the page shows what the tracker blocker's rules found.
-Halcyon.plugin('tracker-stats', (app) => {
+FukuMail.plugin('tracker-stats', (app) => {
   const { esc, icon, api, toast } = app;
   const P = '/api/plugins/tracker-stats';
   let period = '12m';
