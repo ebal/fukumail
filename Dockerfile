@@ -7,8 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     FUKUMAIL_CONFIG=/config/config.yaml \
     FUKUMAIL_DATA=/data \
+    SQLITE_TMPDIR=/data \
     FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12
 
+# SQLITE_TMPDIR: SQLite's temporary files (VACUUM builds a whole copy of the database) go
+# to the data folder, not /tmp, which can be a small tmpfs counted against the memory limit.
 # FORWARDED_ALLOW_IPS: the proxies whose X-Forwarded-For / -Proto FukuMail believes, as
 # addresses or networks. The default is this container's loopback and Docker's own networks,
 # which is where a reverse proxy on the host (or in another container) connects from. Never

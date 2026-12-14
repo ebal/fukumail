@@ -43,8 +43,16 @@ services:
       start_period: 20s
 
     mem_limit: 512m
+    # Locked down: no Linux capabilities (port 8780 needs none), nothing writable but ./data
+    # and a small /tmp (large uploads are spooled there), and a cap on processes and threads
+    # (one person uses about 16).
     security_opt:
       - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    pids_limit: 256
     logging:
       driver: json-file
       options:

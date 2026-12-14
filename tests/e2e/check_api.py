@@ -1,6 +1,7 @@
 """End-to-end API checks against GreenMail. Run by scripts/test.sh (after seed.py)."""
 import http.cookiejar
 import json
+import os
 import re
 import sys
 import time
@@ -753,6 +754,18 @@ check("push: a VAPID public key", len(k.get("public_key", "")) == 87, k)
 call("POST", "/api/plugins/push/subscribe", {"endpoint": "http://push.example.com/x", "keys": {"p256dh": "x", "auth": "y"}}, expect=400)
 call("POST", "/api/plugins/push/subscribe", {"endpoint": "https://push.example.com/x", "keys": {"p256dh": "x", "auth": "y"}}, expect=400)
 call("POST", "/api/plugins/push/test", expect=400)
+
+# A 3 MB attachment is spooled to a temporary file on the way in: under the read-only root
+# of docker-compose.yml that has to land in the /tmp tmpfs.
+big = os.urandom(3 * 1024 * 1024)
+body = {"account": acc, "to": ["ada@example.org"], "subject": "Big attachment", "text": "x"}
+data = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\n{json.dumps(body)}\r\n"
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachments\"; filename=\"big.bin\"\r\n"
+        "Content-Type: application/octet-stream\r\n\r\n").encode() + big + f"\r\n--{boundary}--\r\n".encode()
+rq = urllib.request.Request(BASE + "/api/send", data=data, method="POST",
+                            headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-FukuMail": "1"})
+with opener.open(rq, timeout=120) as resp:
+    check("a 3 MB attachment goes out (spooled to /tmp under a read-only root)", json.loads(resp.read()).get("ok"))
 
 # --- backup (admin only)
 call("GET", "/api/plugins/backup/", expect=401)

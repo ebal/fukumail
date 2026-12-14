@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `docker-compose.yml` locks the container down further: no Linux capabilities, a read-only root filesystem (only `./data` and a 256 MB `/tmp` can be written), and at most 256 processes and threads. SQLite's temporary files now go to the data folder, so compacting a large database doesn't fill memory. A plugin of your own that writes anywhere else now gets an error: give it a folder under `data/`.
 - CI now runs everything `scripts/test.sh` does on every push and pull request, end-to-end and browser checks included, and scans the image for high and critical vulnerabilities with a fix available, also once a week.
 
 ## [0.35.0] - 2026-12-14

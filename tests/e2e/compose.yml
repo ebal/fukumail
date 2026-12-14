@@ -60,6 +60,13 @@ services:
       - ./config.yaml:/config/config.yaml:ro
     tmpfs:
       - /data:uid=1000,gid=1000,mode=0700     # the image runs as 1000:1000, not root
+      - /tmp:size=256m,mode=1777
+    # As locked down as docker-compose.yml, so the checks run under the same limits.
+    cap_drop: [ALL]
+    read_only: true
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       greenmail:
         condition: service_healthy
