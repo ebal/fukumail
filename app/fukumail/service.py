@@ -16,7 +16,7 @@ from .errors import BadInput
 from .mail import accounts, cache, imap, parse, query, smtp, sync
 from .mail.imap import MailError
 from .plugins import plugins
-from .security import token_hash
+from .security import SAFE_METHODS, token_hash
 
 log = logging.getLogger("fukumail.service")
 
@@ -1052,6 +1052,13 @@ def record_activity(user, kind, action, target="", ok=True, detail=""):
             db.run("DELETE FROM agent_activity WHERE at < ?", (now - ACTIVITY_DAYS * 86400,))
     except Exception:  # noqa: BLE001
         log.exception("Activity log write failed")
+
+
+def record_token_change(user, method, path, query, status):
+    """Log a request made with an API token when it changes something (not GET) under /api/.
+    Reads aren't logged: agents that poll would drown the log. MCP logs its own tool calls."""
+    if method not in SAFE_METHODS and path.startswith("/api/"):
+        record_activity(user, "api", f"{method} {path}", query, status < 400, str(status))
 
 
 def tool_target(args):

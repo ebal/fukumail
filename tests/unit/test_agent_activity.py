@@ -1,15 +1,15 @@
 """The activity log: MCP tool calls and API changes made with a token, without message text,
 kept 90 days, shown only to the browser."""
-import asyncio
 import json
+import os
 
 import pytest
-from starlette.requests import Request
-from starlette.responses import Response
 
-from fukumail import db, mcp, service
-from fukumail.config import DEFAULTS, config, deep_merge
-from fukumail.security import User
+os.environ.setdefault("APP_SECRET", "unit-test-secret-" + "z" * 40)
+
+from fukumail import db, mcp, service  # noqa: E402
+from fukumail.config import DEFAULTS, config, deep_merge  # noqa: E402
+from fukumail.security import User  # noqa: E402
 
 
 @pytest.fixture
@@ -72,23 +72,24 @@ def test_a_removed_person_takes_their_log_along(fresh):
 
 
 def test_api_changes_made_with_a_token_are_logged(fresh):
-    from fukumail import main
-
-    def request(method, user):
-        req = Request({"type": "http", "method": method, "path": "/api/flags", "query_string": b"account=1",
-                       "scheme": "http", "server": ("x", 80), "root_path": "", "headers": []})
-
-        async def call_next(r):
-            if user:
-                r.scope["state"]["token_user"] = user        # as bearer_user does
-            return Response("{}", status_code=403 if method == "DELETE" else 200)
-        return asyncio.run(main.security_headers(req, call_next))
-
-    request("POST", agent())
-    request("DELETE", agent())
-    request("GET", agent())          # reads over the API aren't logged
-    request("POST", None)            # nor the browser
+    """main.py's middleware hands every request made with a token to record_token_change
+    (importing main here would start the whole app, so the test calls it directly)."""
+    service.record_token_change(agent(), "POST", "/api/flags", "account=1", 200)
+    service.record_token_change(agent(), "DELETE", "/api/flags", "", 403)
+    service.record_token_change(agent(), "GET", "/api/messages", "", 200)        # reads aren't logged
+    service.record_token_change(agent(), "POST", "/mcp", "", 200)               # MCP logs its own calls
     rows = service.agent_activity(agent())["items"]
     assert sorted((r["action"], r["ok"], r["detail"]) for r in rows) == [
         ("DELETE /api/flags", False, "403"), ("POST /api/flags", True, "200")]
-    assert rows[0]["target"] == "account=1"
+    assert [r["target"] for r in rows if r["action"] == "POST /api/flags"] == ["account=1"]
+
+
+def test_bearer_user_notes_its_token_for_the_middleware(fresh):
+    from types import SimpleNamespace
+
+    from fukumail import security
+    db.run("""INSERT INTO api_tokens(id, user_id, name, token_hash, prefix, created_at, access)
+              VALUES(5, 1, 'Claude', ?, 'x', 0, 'read')""", (security.token_hash("fukumail_t"),))
+    request = SimpleNamespace(headers={"authorization": "Bearer fukumail_t"}, state=SimpleNamespace())
+    user = security.bearer_user(request)
+    assert request.state.token_user is user and (user.token_id, user.token_name) == (5, "Claude")

@@ -81,6 +81,17 @@ def move_cookies(scope):
     return moved
 
 
+def finish_cookies(response, request, moved):
+    """The response half of move_cookies: set each moved cookie under its new name (unless the
+    route set it already, as sign-in and sign-out do) and drop the old one."""
+    from .config import config
+    from .security import set_cookie
+    for name, token in moved.items():
+        if not any(h.startswith(name.encode() + b"=") for k, h in response.raw_headers if k == b"set-cookie"):
+            set_cookie(response, request, name, token, config.get("app.session_days", 30) if name == "fukumail_session" else 1)
+        response.delete_cookie(name.replace("fukumail", OLD), path="/")
+
+
 def fernets(secret: str):
     """Keys of earlier versions, newest first. They only decrypt: whatever they open is
     stored again with the current key (see accounts.read_secret)."""

@@ -17,7 +17,7 @@ from .config import config
 from .errors import BadInput
 from .mail import sync
 from .plugins import ASSET_TYPES, asset_version, plugins
-from .security import GATE_PAGE, SAFE_METHODS, SESSION_COOKIE, _load_user, _session_user_id, app_secret, gate, set_cookie
+from .security import GATE_PAGE, SESSION_COOKIE, _load_user, _session_user_id, app_secret, gate
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("fukumail")
@@ -55,14 +55,10 @@ async def security_headers(request: Request, call_next):
     state = request.scope.setdefault("state", {})      # shared with the route: bearer_user notes its token here
     response = await call_next(request)
     # Changes made with an API token go into the activity log (MCP logs its own tool calls).
-    token_user = state.get("token_user")
-    if token_user and request.method not in SAFE_METHODS and request.url.path.startswith("/api/"):
-        await run_in_threadpool(service.record_activity, token_user, "api", f"{request.method} {request.url.path}",
-                                request.url.query, response.status_code < 400, str(response.status_code))
-    for name, token in moved.items():
-        if not any(h.startswith(name.encode() + b"=") for k, h in response.raw_headers if k == b"set-cookie"):
-            set_cookie(response, request, name, token, config.get("app.session_days", 30) if name == SESSION_COOKIE else 1)
-        response.delete_cookie(name.replace("fukumail", legacy.OLD), path="/")
+    if state.get("token_user"):
+        await run_in_threadpool(service.record_token_change, state["token_user"], request.method, request.url.path,
+                                request.url.query, response.status_code)
+    legacy.finish_cookies(response, request, moved)
     response.headers.setdefault("Content-Security-Policy", APP_CSP)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
