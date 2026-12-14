@@ -12,8 +12,8 @@ from .mail import imap as imapmod
 from .mail import smtp as smtpmod
 from .mail.imap import MailError
 from .plugins import plugins
-from .security import (ADMIN_COOKIE, check_admin_code, check_admin_password, client_ip, create_session, current_admin,
-                       drop_session, login_limiter, set_cookie)
+from .security import (ADMIN_COOKIE, ADMIN_KEY, admin_limiter, check_admin_code, check_admin_password, client_ip,
+                       create_session, current_admin, drop_session, login_limiter, set_cookie)
 
 router = APIRouter(prefix="/api/admin")
 
@@ -31,14 +31,17 @@ def admin_login(body: Password, request: Request, response: Response):
         raise HTTPException(503, "Set ADMIN_PASSWORD in .env and restart to use the admin interface")
     key = "admin:" + client_ip(request)
     login_limiter.check(key)
+    admin_limiter.check(ADMIN_KEY)
     if not check_admin_password(body.password):
         login_limiter.fail(key)
+        admin_limiter.fail(ADMIN_KEY)
         raise HTTPException(401, "Wrong admin password")
     # 428: the password is right, and a code from the authenticator app is needed too.
     ok = check_admin_code(body.code)
     if ok is False:
         if body.code:
             login_limiter.fail(key)
+            admin_limiter.fail(ADMIN_KEY)
             raise HTTPException(428, "That code isn't right. Use the newest one from your authenticator app.")
         raise HTTPException(428, "Enter the 6-digit code from your authenticator app.")
     login_limiter.ok(key)

@@ -109,7 +109,7 @@ To run a second copy on the same machine, for example to try a new version, firs
 
 ### First-time setup (5 minutes)
 
-1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`). When setup is done, `ADMIN_ENABLED=false` in `.env` switches the admin area off until you need it again.
+1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`). When setup is done, `ADMIN_ENABLED=false` in `.env` switches the admin area off until you need it again. The admin sign-in allows 5 wrong tries per visitor in 15 minutes, and 100 an hour from everyone together; a restart clears both.
 2. **Mail servers**: check the IMAP and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
 4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.

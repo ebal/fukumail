@@ -336,6 +336,10 @@ class RateLimiter:
 
 
 login_limiter = RateLimiter()                  # the admin sign-in: one password, so per visitor
+# ...and across all visitors: guesses spread over many addresses still meet a limit. Someone
+# could use it to keep the administrator out for an hour; restarting FukuMail clears it.
+admin_limiter = RateLimiter(max_failures=100, window=3600)
+ADMIN_KEY = "admin"
 # People sign in per address and visitor, so one person's typos behind a shared address
 # (an office, carrier NAT) don't lock out everyone else there. The wider per-visitor limit
 # still stops someone trying many addresses from one place.

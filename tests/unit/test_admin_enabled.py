@@ -81,3 +81,23 @@ def test_off_means_404_everywhere_even_when_signed_in(cfg, monkeypatch):
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 404
+
+
+def test_admin_guesses_from_many_addresses_meet_a_limit(cfg, monkeypatch):
+    """Five wrong passwords stop one visitor; guesses spread over many visitors stop at the
+    shared limit, for the right password too, until the window passes."""
+    cfg.reload()
+    monkeypatch.setenv("ADMIN_PASSWORD", "right")
+    monkeypatch.setattr(security, "admin_limiter", security.RateLimiter(max_failures=3, window=3600))
+    monkeypatch.setattr(admin, "admin_limiter", security.admin_limiter)
+    security.login_limiter._fails.clear()
+
+    def attempt(password, ip):
+        req = Request({"type": "http", "method": "POST", "path": "/api/admin/login", "headers": [], "client": (ip, 1)})
+        with pytest.raises(HTTPException) as e:
+            admin.admin_login(admin.Password(password=password), req, None)
+        return e.value.status_code
+
+    assert [attempt("wrong", f"198.51.100.{n}") for n in range(3)] == [401, 401, 401]
+    assert attempt("right", "203.0.113.9") == 429
+    security.login_limiter._fails.clear()
