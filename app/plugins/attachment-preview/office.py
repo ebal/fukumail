@@ -40,6 +40,11 @@ class OfficeError(ValueError):
     """The file can't be previewed; the message is for people."""
 
 
+class _NoDoctype(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise OfficeError("This file has content that can't be previewed safely.")
+
+
 class _Zip:
     def __init__(self, data):
         try:
@@ -70,10 +75,12 @@ class _Zip:
         data = self.raw(name)
         if data is None:
             return None
-        if b"<!DOCTYPE" in data[:4096].upper() or b"<!ENTITY" in data.upper():
-            raise OfficeError("This file has content that can't be previewed safely.")
+        # Office files never have a DOCTYPE. Refused by the parser itself, before any entity
+        # is declared, so it holds in every encoding (a byte search misses UTF-16).
+        parser = ET.XMLParser(target=_NoDoctype())
         try:
-            return ET.fromstring(data)
+            parser.feed(data)
+            return parser.close()
         except ET.ParseError as exc:
             raise OfficeError("This file is damaged.") from exc
 

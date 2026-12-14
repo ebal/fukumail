@@ -125,9 +125,12 @@ def test_refuses_unsafe_or_wrong_files():
         office.preview(b"%PDF-1.4")
     with pytest.raises(office.OfficeError):
         office.preview(zipped({"readme.txt": "hi"}))
-    bomb = docx('<!DOCTYPE x [<!ENTITY a "aaaa">]><w:p/>')
-    with pytest.raises(office.OfficeError, match="safely"):
-        office.preview(bomb)
+    doc = '<?xml version="1.0" encoding="{enc}"?><!DOCTYPE w:document [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>' \
+          f'<w:document {W}><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>'
+    for enc in ("utf-8", "utf-16"):         # a byte search for "<!ENTITY" misses UTF-16
+        bomb = zipped({"[Content_Types].xml": "<Types/>", "word/document.xml": doc.format(enc=enc.upper()).encode(enc)})
+        with pytest.raises(office.OfficeError, match="safely"):
+            office.preview(bomb)
     big = zipped({"word/document.xml": "<a>" + "x" * (office.MAX_MEMBER + 10) + "</a>"})
     with pytest.raises(office.OfficeError, match="too large"):
         office.preview(big)
