@@ -16,13 +16,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 # poppler-utils: pdftoppm/pdfinfo draw PDF pages for browsers without a PDF viewer
-# (the attachment-preview plugin).
+# (the attachment-preview plugin). The upgrade takes Debian's security fixes released
+# since the base image was built.
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 # Exact versions and hashes (scripts/lock.sh writes the lock from requirements.txt).
+# Then pip goes: FukuMail never runs it, and it carries old copies of urllib3, msgpack
+# and pkg_resources that image scanners rightly report. (The unit tests put it back
+# with ensurepip.)
 COPY app/requirements.lock .
-RUN pip install --require-hashes --no-deps -r requirements.lock
+RUN pip install --require-hashes --no-deps -r requirements.lock \
+ && pip uninstall -y -q pip
 
 COPY VERSION /app/VERSION
 COPY app/fukumail /app/fukumail

@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The image no longer carries pip, which FukuMail never runs: it held old copies of urllib3, msgpack and pkg_resources that scanners report as vulnerable. The build also takes Debian's security fixes released since the Python base image was made (glibc, OpenSSL, zstd).
 - A message whose parts nest thousands of levels deep (about 100 KB, which anyone can send) no longer breaks FukuMail: opening it gave a server error, and the local search index stopped at it on every round, so newer mail in that folder was never indexed. Messages nested more than 100 levels deep now show their sender and subject with a notice (Show original still has everything), and the index skips any message it can't read instead of stopping.
+
+### Changed
+
+- CI now runs everything `scripts/test.sh` does on every push and pull request, end-to-end and browser checks included, and scans the image for high and critical vulnerabilities with a fix available, also once a week.
 
 ## [0.35.0] - 2026-12-14
 
