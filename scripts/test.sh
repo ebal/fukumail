@@ -75,11 +75,13 @@ run_unit() {
   log "Building the image for unit tests"
   docker build -q -t "${UNIT_IMAGE}" "${ROOT}" >/dev/null || return "${E_UNIT}"
   log "pytest tests/unit"
+  # As root: the image runs as 1000:1000, and pytest is installed for this run only.
   docker run --rm \
     -v "${ROOT}/tests:/tests:ro" \
     -e HALCYON_APP=/app -e PYTHONDONTWRITEBYTECODE=1 \
     -e HALCYON_DATA=/tmp -e HALCYON_CONFIG=/tmp/none.yaml \
     --workdir /tmp \
+    --user 0:0 \
     "${UNIT_IMAGE}" sh -c 'pip install -q pytest >/dev/null 2>&1 && python -m pytest -q -p no:cacheprovider /tests/unit' \
     || return "${E_UNIT}"
 }

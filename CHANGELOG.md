@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A message or feed item opened at its own address, outside the reader, keeps the reader frame's sandbox: its Content-Security-Policy now says `sandbox` too.
 - The admin sign-in also stops after 100 wrong tries an hour from all visitors together, so guesses spread over many addresses meet a limit too. Restarting FukuMail clears it.
 - Office previews refuse any file whose XML has a DOCTYPE, in every encoding. The old check searched the bytes, so an entity declaration in a UTF-16 part got past it (Python's XML parser still limited the expansion).
+- The image runs as user 1000:1000 by default instead of root. With `docker-compose.yml` nothing changes: it already runs FukuMail as `PUID:PGID`. If you start the image another way with a data folder owned by root, FukuMail says which user to run it as.
 
 ### Fixed
 

@@ -29,6 +29,11 @@ COPY app/halcyon /app/halcyon
 COPY app/plugins /app/plugins
 COPY app/static /app/static
 
+# Not root, even when started without docker-compose.yml (which sets PUID:PGID): the same
+# 1000:1000 as its default. An empty /data belongs to that user, for a run without a volume.
+RUN mkdir -p /data && chown 1000:1000 /data
+USER 1000:1000
+
 EXPOSE 8780
 CMD ["uvicorn", "halcyon.main:app", "--host", "0.0.0.0", "--port", "8780", \
      "--proxy-headers", "--no-server-header"]

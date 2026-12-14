@@ -59,7 +59,7 @@ services:
     volumes:
       - ./config.yaml:/config/config.yaml:ro
     tmpfs:
-      - /data
+      - /data:uid=1000,gid=1000,mode=0700     # the image runs as 1000:1000, not root
     depends_on:
       greenmail:
         condition: service_healthy
