@@ -1236,6 +1236,25 @@ def end_sessions(user_id, keep_token=None):
     return cur.rowcount
 
 
+def remove_user(user_id):
+    """Forgets a person: stored passwords, sessions, tokens, tags, the header cache and what
+    plugins keep for them (tables that reference users go with the row; `user_removed` lets
+    plugins clear what they keep per account). Mail on the server is untouched."""
+    ids = [r["id"] for r in db.q("SELECT id FROM accounts WHERE user_id=?", (user_id,))]
+    for aid in ids:
+        db.run("DELETE FROM messages WHERE account_id=?", (aid,))
+        if db.one("SELECT 1 FROM sqlite_master WHERE name='local_messages'"):    # POP3 mail, before 0.31
+            db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
+        db.run("DELETE FROM folder_state WHERE account_id=?", (aid,))
+        imap.pool.drop(aid)
+    # Account ids can be given out again, so per-account plugin data must go now.
+    plugins.call("user_removed", user_id, ids)
+    db.run("DELETE FROM sessions WHERE user_id=? AND kind='user'", (user_id,))
+    db.run("DELETE FROM message_tags WHERE user_id=?", (user_id,))
+    db.run("DELETE FROM plugin_data WHERE user_id=?", (user_id,))
+    db.run("DELETE FROM users WHERE id=?", (user_id,))
+
+
 def sign_out_others(user, current_token):
     """"Sign out everywhere else": every other browser session ends. API tokens stay (they
     are listed, and revoked, in Settings → API & agents)."""

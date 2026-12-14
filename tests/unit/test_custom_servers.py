@@ -10,12 +10,13 @@ import pytest
 from fastapi import HTTPException, Response
 from starlette.requests import Request
 
-from halcyon import api, db, net
+from halcyon import api, db, net, service
 from halcyon.errors import BadInput
 from halcyon.config import DEFAULTS, config, deep_merge
 from halcyon.mail import accounts, imap
 from halcyon.mail.imap import MailError
-from halcyon.security import user_limiter, visitor_limiter
+from halcyon.plugins import plugins
+from halcyon.security import User, user_limiter, visitor_limiter
 
 DEFAULT = {"host": "mail.example.com", "port": 993, "security": "ssl"}
 
@@ -96,6 +97,53 @@ def test_default_server_sign_in_works_as_before(env):
     user("alice@example.com")
     assert sign_in("alice@example.com")["ok"]
     assert "_custom" not in env.tried[-1]
+
+
+def _squat(email):
+    """Someone signs in as `email` through their own server (it takes any password) and sets
+    things up: an API token that may send, and a second sign-in step."""
+    sign_in(email, "attacker.example")
+    uid = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
+    service.new_api_token(User(uid, email, "", {}, "cookie"), "kept", "send", 90)
+    return uid
+
+
+def test_configured_server_takes_back_a_squatted_address(env, monkeypatch):
+    old = _squat("victim@example.com")
+    # The squatter turned on a second step: the owner must not be asked for their code.
+    monkeypatch.setattr(plugins, "login_check", lambda uid, code: "Enter your code" if uid == old else None)
+    assert sign_in("victim@example.com")["ok"]          # the owner, through the configured server
+    assert "_custom" not in env.tried[-1]
+    row = db.one("SELECT id FROM users WHERE email='victim@example.com'")
+    assert db.one("SELECT COUNT(*) n FROM api_tokens")["n"] == 0     # the squatter's token is gone
+    acc = accounts.for_user(row["id"])[0]
+    assert json.loads(db.one("SELECT incoming FROM accounts WHERE id=?", (acc.id,))["incoming"]) == {}
+
+
+def test_owner_through_the_configured_server_keeps_their_things(env):
+    uid = user("alice@example.com")
+    service.new_api_token(User(uid, "alice@example.com", "", {}, "cookie"), "mine", "read", 90)
+    assert sign_in("alice@example.com")["ok"]
+    assert db.one("SELECT id FROM users WHERE email='alice@example.com'")["id"] == uid
+    assert db.one("SELECT COUNT(*) n FROM api_tokens WHERE user_id=?", (uid,))["n"] == 1
+
+
+def test_configured_server_typed_by_hand_is_not_a_squat(env):
+    uid = user("alice@example.com", {"host": "mail.example.com", "port": 993, "security": "ssl"})
+    assert not accounts.typed_elsewhere("alice@example.com", "imap")
+    assert sign_in("alice@example.com")["ok"]
+    assert db.one("SELECT id FROM users WHERE email='alice@example.com'")["id"] == uid
+
+
+def test_remove_user_tells_plugins_which_accounts_went(env, monkeypatch):
+    uid = user("bob@elsewhere.org", {"host": "imap.elsewhere.org"})
+    aid = accounts.for_user(uid)[0].id
+    seen = []
+    monkeypatch.setattr(plugins, "call", lambda name, *a: seen.append((name, *a)) or [])
+    service.remove_user(uid)
+    assert seen == [("user_removed", uid, [aid])]
+    assert not db.one("SELECT 1 FROM users WHERE id=?", (uid,))
+    assert not db.one("SELECT 1 FROM accounts WHERE id=?", (aid,))
 
 
 def test_marker_is_never_stored(env):

@@ -122,6 +122,7 @@ def set_on(body: dict = Body(...), user=Depends(browser_user)):
 | `admin_user_actions` | `user_id` | A list of `{id, label, confirm, danger}` buttons for that person in Admin → Users |
 | `admin_user_action` | `user_id, action` | Run the button `action` an admin pressed: return `{ok, message}`, or `None` for an action you don't know (answered as 400) |
 | `message_indexed` | `account, folder, uid, msgid, parsed` | Nothing. Called by `local-index` for each message it has just downloaded and parsed (`parsed` as for `message_view`), in its background thread, so other plugins can read a message without downloading it again. Used by `tracker-stats`. Keep it fast |
+| `user_removed` | `user_id, account_ids` | Nothing. A person was removed (Admin → Users, or a sign-in that starts them afresh). Tables that reference `users(id)` with `ON DELETE CASCADE` are cleared by themselves; delete what you keep per account here, because a later account can get the same id. Used by `local-index` |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks

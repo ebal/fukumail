@@ -275,6 +275,12 @@ def register(api):
     def backup_copy(c):
         leave_out_of_backup(c)
 
+    @api.hook("user_removed")
+    def removed(user_id, account_ids):
+        # A later account can get the same id: its mail must not match this one's words.
+        for aid in account_ids:
+            db.run("DELETE FROM plugin_bodies WHERE account_id=?", (int(aid),))
+
     @api.hook("fulltext_provider")
     def provider(ctx):
         return lambda fts: (MATCH_SQL, [fts])

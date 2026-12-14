@@ -150,7 +150,11 @@ Sending (`service.send`) works like this:
 **Servers typed at sign-in** (`mail.allow_custom_servers`). FukuMail knows people by
 address, so `accounts.signs_in_elsewhere` refuses such a sign-in when the address is already
 a user who reads mail through a different server (protocol, host and port): that server
-would accept any password. `Account.incoming` and `Account.smtp` return these servers marked
+would accept any password. The other way round, when the configured server accepts an address
+whose user was made through a typed server, `accounts.typed_elsewhere` is true and the sign-in
+removes that user first (`service.remove_user`): the configured server decides who owns its
+addresses, so nothing the other user set up (API tokens, sending servers, a second step) carries
+over. `Account.incoming` and `Account.smtp` return these servers marked
 `_custom` (never stored), and `imap.server_pin` makes every IMAP, SMTP and ManageSieve
 connection to them refuse private addresses (unless `mail.allow_custom_private`) and
 connect to the address it checked.

@@ -139,10 +139,10 @@ def _server_key(protocol, server):
 
 def signs_in_elsewhere(email, protocol, incoming) -> bool:
     """True when `email` is already a FukuMail user who reads mail through a different server
-    than `incoming` (a server typed at sign-in). FukuMail knows people by address, so a
-    password checked by someone else's server must not open that person's FukuMail:
-    their tokens, sending servers and saved passwords. Moving to a new server then needs
-    the administrator (Admin → Users: delete the user)."""
+    than `incoming` (a server typed at sign-in; empty: the administrator's own). FukuMail
+    knows people by address, so a password checked by someone else's server must not open
+    that person's FukuMail: their tokens, sending servers and saved passwords. Moving to a
+    new server then needs the administrator (Admin → Users: delete the user)."""
     row = db.one("SELECT a.protocol, a.incoming FROM accounts a JOIN users u ON u.id = a.user_id "
                  "WHERE u.email=? AND a.email=?", (email, email))
     if not row:
@@ -150,9 +150,24 @@ def signs_in_elsewhere(email, protocol, incoming) -> bool:
     stored = json.loads(row["incoming"] or "{}")
     if not stored.get("host"):
         stored = dict(config.get(f"mail.{row['protocol']}", {}))
+    if not (incoming or {}).get("host"):
+        incoming = dict(config.get(f"mail.{protocol}", {}))
     if row["protocol"] != "imap":           # POP3, removed in 0.31: the same server may move to IMAP
         return _server_key("imap", stored)[1] != _server_key(protocol, incoming)[1]
     return _server_key(row["protocol"], stored) != _server_key(protocol, incoming)
+
+
+def typed_elsewhere(email, protocol) -> bool:
+    """True when `email` became a FukuMail user through a server typed at sign-in that isn't
+    the administrator's own. Anyone can type a server that takes any password, so when the
+    administrator's server now accepts this address, that server decides who owns it: the
+    sign-in starts the person afresh instead of handing them what the other server's user
+    set up (API tokens, sending servers, push devices)."""
+    row = db.one("SELECT a.incoming FROM accounts a JOIN users u ON u.id = a.user_id "
+                 "WHERE u.email=? AND a.email=?", (email, email))
+    if not row or not json.loads(row["incoming"] or "{}").get("host"):
+        return False
+    return signs_in_elsewhere(email, protocol, {})
 
 
 def same_mailbox_users(protocol, incoming, username):

@@ -4,6 +4,7 @@ Interactive docs: /api/docs
 """
 import asyncio
 import json
+import logging
 import re
 import time
 from typing import List, Optional
@@ -25,6 +26,7 @@ from .security import (SESSION_COOKIE, User, browser_user, client_ip, create_ses
                        login_check, login_failed, login_ok, set_cookie)
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("halcyon.api")
 
 
 # --- sign in --------------------------------------------------------------------
@@ -84,6 +86,15 @@ def login(body: LoginBody, request: Request, response: Response):
                 login_failed(ip, email)
                 raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
     existing = db.one("SELECT id FROM users WHERE email=?", (email,))
+    # The administrator's server just accepted this address, but its FukuMail user was made
+    # through a server someone typed (which may take any password): start afresh, so nothing
+    # that user set up (API tokens, sending servers, a second step) carries over. Checked
+    # before the second step, which that user may have turned on too.
+    if existing and not incoming and accounts.typed_elsewhere(email, protocol):
+        log.warning("%s signed in through the configured server; removing the FukuMail user made "
+                    "for it through a server typed at sign-in", email)
+        service.remove_user(existing["id"])
+        existing = None
     # 428: the password is right, and a second step is needed (or that code was wrong). The
     # step belongs to the mailbox: a new address for it is asked too.
     need = service.second_step(existing["id"] if existing else None, protocol, incoming, username, body.code)

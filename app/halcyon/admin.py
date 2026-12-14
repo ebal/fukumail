@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from . import __version__, db, themes
+from . import __version__, db, service, themes
 from .config import CONFIG_PATH, config
 from .mail import imap as imapmod
 from .mail import smtp as smtpmod
@@ -216,17 +216,7 @@ def user_action(user_id: int, body: UserAction):
 @router.delete("/users/{user_id}", dependencies=[Depends(current_admin)])
 def delete_user(user_id: int):
     """Removes the stored credentials, sessions, tokens, tags and cache. Mail on the server is untouched."""
-    ids = [r["id"] for r in db.q("SELECT id FROM accounts WHERE user_id=?", (user_id,))]
-    for aid in ids:
-        db.run("DELETE FROM messages WHERE account_id=?", (aid,))
-        if db.one("SELECT 1 FROM sqlite_master WHERE name='local_messages'"):    # POP3 mail, before 0.31
-            db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
-        db.run("DELETE FROM folder_state WHERE account_id=?", (aid,))
-        imapmod.pool.drop(aid)
-    db.run("DELETE FROM sessions WHERE user_id=? AND kind='user'", (user_id,))
-    db.run("DELETE FROM message_tags WHERE user_id=?", (user_id,))
-    db.run("DELETE FROM plugin_data WHERE user_id=?", (user_id,))
-    db.run("DELETE FROM users WHERE id=?", (user_id,))
+    service.remove_user(user_id)
     return {"ok": True}
 
 
