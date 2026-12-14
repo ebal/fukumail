@@ -35,7 +35,7 @@ Of special interest: mail HTML or attachments that escape the sanitiser or the s
 
 - Your mail server, CalDAV/CardDAV server or reverse proxy.
 - A deployment exposed without HTTPS, or with a weak `APP_SECRET` or `ADMIN_PASSWORD`.
-- Third-party plugins.
+- Third-party plugins. A plugin's server code runs inside FukuMail as trusted code, with full access to every user's mail, passwords and settings: there is no sandbox. Its browser code runs in the web app with the signed-in person's session. Install only plugins you would trust with your mail server's admin password.
 
 ## How FukuMail is hardened
 

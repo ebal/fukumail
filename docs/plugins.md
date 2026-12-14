@@ -20,7 +20,9 @@ data/plugins/hello/
 Built-in plugins live in `app/plugins/` and yours in `data/plugins/`. Restart the container
 after adding a plugin that has a `plugin.py`, because server code is loaded at start-up.
 
-> Server code runs inside FukuMail with full access. Only install plugins you trust.
+> Server code runs inside FukuMail with full access, to every user's mail, stored passwords
+> and settings: plugins are not sandboxed. Browser code runs with the signed-in person's
+> session. Only install plugins you trust.
 
 ## plugin.yaml
 
