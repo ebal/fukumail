@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-14
+
 ### Changed
 
 - FukuMail now uses its own name everywhere, inside too: the old name, Halcyon, is gone from the code, the files and the browser. An existing install upgrades itself on the first start, and nobody is signed out:
