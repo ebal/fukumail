@@ -237,6 +237,12 @@ app.addListTransform((items, { folder }) => items);
 // (as for app.menu) or [].
 app.addFolderMenuItems((f, anchor) => (f.role ? [] : [{ label: 'Say hi', icon: 'zap', onClick: () => app.toast(`Hi from ${f.name}`) }]));
 
+// Items for a message's menu in the list (right-click; a long press on a phone). `row` is the
+// row pressed (a conversation row has `members`), `items` the messages the menu acts on: the
+// whole selection when the row is part of it. Return menu items (as for app.menu) or [].
+// pin uses it for Pin to top / Unpin.
+app.addRowMenuItems((row, items) => (items.length === 1 ? [{ label: 'Say hi', icon: 'zap', onClick: () => app.toast(row.subject) }] : []));
+
 // Veto or change something before it happens. Return false to stop. Interceptors run
 // lowest `order` first (default 0); undo-send uses 100 because it takes over sending.
 // The composer: composer.editor (insert({text, html}) at the cursor; ownPart() is what was

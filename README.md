@@ -274,7 +274,7 @@ Built-in plugins:
 | `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
 | `mute` | Mute a conversation from the reader: it leaves the Inbox, and new replies go straight to Archive, unread, without a notification. Settings → Muted lists them |
-| `pin` | Pin a message from the reader to keep it at the top of its folder until you unpin it |
+| `pin` | Pin a message from the reader or its menu in the list (right-click, or a long press on a phone) to keep it at the top of its folder until you unpin it |
 | `vip` | Mark the senders who matter most as VIPs: a badge on their mail, a VIP view of every Inbox, and push notifications only for them if you like. Settings → VIP lists them |
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
 | `update-check` | Off by default. Once a day, looks up FukuMail's release tags and says on Admin → Welcome when a newer version is out, with how to update. Optionally tells people in Settings → About too. It contacts GitHub, which sees your server's address; the tags address can point to a mirror. It never updates FukuMail by itself |

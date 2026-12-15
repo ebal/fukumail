@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Junk report: "Maybe not spam" has an It's junk button. It stops suggesting that sender for
   good, and their mail stays in Junk. Undo is offered, and the senders you marked are listed
   below, each with Show again.
+- Pin to top and Unpin are also in a message's menu in the list (right-click, or a long press
+  on a phone). For plugins: `app.addRowMenuItems()` adds items to that menu.
 
 ## [0.40.0] - 2026-12-15
 

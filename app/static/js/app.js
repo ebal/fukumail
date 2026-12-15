@@ -37,6 +37,7 @@ const dragOpen = { key: null, timer: null };
 const settingsTabs = [];
 const navSections = [];     // plugin sidebar sections: {id, title, items: [{label, icon, folder, account, query}]}
 const folderMenuItems = []; // plugin items for the folder context menu: fn({account, folder, name, role, key}, anchor) -> [items]
+const rowMenuItems = [];    // plugin items for a message's menu in the list: fn(row, items) -> [items]
 const listTransforms = [];  // plugin functions items -> items (e.g. group conversations)
 const interceptors = {};    // name -> [{fn, order}], lowest order first; any returning false cancels (e.g. beforeSend)
 const plugins = {};
@@ -1404,11 +1405,22 @@ function rowMenu(anchor, item, at) {
     { label: 'Tag…', icon: 'tag', key: 'l', onClick: () => tagMenu(anchor, items) },
     { label: seen ? 'Mark unread' : 'Mark read', icon: seen ? 'mail' : 'mailopen', key: 'm', onClick: () => setFlag('\\Seen', !seen, items) },
     { label: flagged ? 'Unflag' : 'Flag', icon: 'star', key: 's', onClick: () => setFlag('\\Flagged', !flagged, items) },
+    ...pluginRowItems(item, items),
     ...(one ? ['-',
       { label: `More from ${displayName(one.from) || one.from?.email}`, icon: 'search', onClick: () => setSearch(`from:${one.from?.email}`, { everywhere: true }) },
       { label: 'Show original', icon: 'code', onClick: () => showSource(one) },
     ] : []),
   ], { width: '15.5rem' });
+}
+
+// Items plugins add to a message's menu: `row` is the row pressed (a conversation row has
+// `members`), `items` the messages the menu acts on (the whole selection when the row is in it).
+function pluginRowItems(row, items) {
+  const out = [];
+  for (const fn of rowMenuItems) {
+    try { out.push(...(fn(row, items) || [])); } catch (e) { console.error('[fukumail] row menu item failed', e); }
+  }
+  return out;
 }
 
 function setSearch(q, { everywhere = false } = {}) {
@@ -2188,6 +2200,7 @@ const appApi = {
   addSettingsTab(t) { settingsTabs.push(t); },
   editor: (opts) => new Editor(opts),
   addFolderMenuItems(fn) { folderMenuItems.push(fn); },
+  addRowMenuItems(fn) { rowMenuItems.push(fn); },
   get settingsTabs() { return settingsTabs; },
   get composer() { return composer && !composer.closed ? composer : null; },
   renderOutbox, flushOutbox, loadTags, renderSidebar, setFolderHidden, folderKey, folderTree, toggleRail,

@@ -75,6 +75,16 @@ FukuMail.plugin('pin', (app) => {
     onClick: (msg) => setPinned(msg, !isPinned(msg)),
   });
 
+  // The message's menu in the list (right-click; a long press on a phone): one row at a time.
+  app.addRowMenuItems((row, items) => {
+    const members = row.members || [row];
+    if (!plainFolder() || items.length !== members.length) return [];        // a selection of several rows
+    const pinned = members.filter(isPinned);
+    return pinned.length
+      ? [{ label: 'Unpin', icon: 'pinoff', onClick: async () => { for (const m of pinned) await setPinned(m, false); } }]
+      : [{ label: 'Pin to top', icon: 'pin', onClick: () => setPinned(row, true) }];
+  });
+
   async function setPinned(msg, pinned) {
     try {
       await api(`${P}/pin`, { method: 'POST', body: { account: msg.account, folder: msg.folder, uid: msg.uid, pinned } });
