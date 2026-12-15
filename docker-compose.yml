@@ -10,7 +10,7 @@ name: fukumail
 services:
   fukumail:
     build: .
-    image: fukumail:${VERSION:-0.38.0}
+    image: fukumail:${VERSION:-0.39.0}
     container_name: fukumail
     restart: unless-stopped
 
