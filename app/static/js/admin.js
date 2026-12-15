@@ -71,11 +71,19 @@ function section({ title, desc, iconName, fields, extra = '', id, resetSection }
 
 const SEC = [['ssl', 'SSL/TLS'], ['starttls', 'STARTTLS'], ['none', 'None (unencrypted)']];
 
+/* Notes from plugins (the `notices` hook): a new version is out, say. All text is escaped. */
+function noticeHtml(n) {
+  const link = n.link ? ` <a href="${esc(n.link.href)}"${n.link.href.startsWith('/') ? '' : ' target="_blank" rel="noopener noreferrer"'}>${esc(n.link.label)}</a>` : '';
+  return `<div class="notice notice-${esc(n.level)}">${icon(n.level === 'warn' ? 'info' : n.level === 'ok' ? 'check' : 'zap')}
+    <div><strong>${esc(n.title)}</strong>${n.text ? `<div class="notice-text">${esc(n.text)}${link}</div>` : link}</div></div>`;
+}
+
 /* ---------- pages ---------- */
 async function pageOverview() {
   const o = await api('/api/admin/overview');
   const done = o.checklist.filter((c) => c.done).length;
   return `<h1>Welcome</h1><p class="lead">FukuMail ${esc(o.version)}. ${done === o.checklist.length ? 'Everything is set up.' : 'A few steps and your mail is ready.'}</p>
+    ${(o.notices || []).map(noticeHtml).join('')}
     ${o.config_error ? `<div class="banner" style="background:var(--warn-soft);color:var(--warn)">${icon('info')}<span class="text">${esc(o.config_error)}</span></div>` : ''}
     <div class="stats">
       <div class="stat"><div class="n">${o.users}</div><div class="l">people signed in</div></div>

@@ -171,6 +171,7 @@ def me(user: User = Depends(current_user)):
             "user_smtp": bool(config.get("mail.user_smtp.enabled", True)),
         },
         "plugins": plugins.frontend_assets(),
+        "notices": plugins.notices("user"),
         "themes": themes.list_themes(),
     }
 

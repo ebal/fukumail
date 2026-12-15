@@ -125,6 +125,7 @@ def set_on(body: dict = Body(...), user=Depends(browser_user)):
 | `admin_user_action` | `user_id, action` | Run the button `action` an admin pressed: return `{ok, message}`, or `None` for an action you don't know (answered as 400) |
 | `message_indexed` | `account, folder, uid, msgid, parsed` | Nothing. Called by `local-index` for each message it has just downloaded and parsed (`parsed` as for `message_view`), in its background thread, so other plugins can read a message without downloading it again. Used by `tracker-stats`. Keep it fast |
 | `user_removed` | `user_id, account_ids` | Nothing. A person was removed (Admin → Users, or a sign-in that starts them afresh). Tables that reference `users(id)` with `ON DELETE CASCADE` are cleared by themselves; delete what you keep per account here, because a later account can get the same id. Used by `local-index` |
+| `notices` | `audience` | A list of short notes to show: `audience` is `"admin"` (Admin → Welcome) or `"user"` (Settings → About). Each is `{title, text, level, link}`: `level` is `info`, `ok` or `warn`, `link` is `{href, label}` with an http(s) address or a path in FukuMail. Shapes that don't fit are left out; the browser escapes all of it. Keep it cheap: it runs on every `/api/me`. Used by `update-check` |
 | `startup` | — | Called once after all plugins load. Start background threads here and check `api.enabled` inside them |
 
 Hooks run in plugin-id order and a failing hook is logged and skipped; it never breaks
@@ -132,7 +133,8 @@ the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions
 (`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route), `push`
 (`new_mail`), `later` (a background thread, a page, and buttons in the composer and reader),
 `undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
-`backup` (admin-only routes with `Depends(current_admin)`), `screener` (`new_mail` with a
+`backup` (admin-only routes with `Depends(current_admin)`), `update-check` (`notices` and a daily
+check over the network, off by default), `screener` (`new_mail` with a
 thread, and filters through the Sieve plugin's exports).
 
 `parsed` has `subject`, `from`, `to`, `cc`, `date`, `msgid`, `text`, `html`, `attachments`,

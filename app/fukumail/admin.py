@@ -72,6 +72,7 @@ def overview(request: Request):
         "db_bytes": db_size,
         "plugins_enabled": len(plugins.enabled_ids()),
         "plugins_total": len(plugins.manifests),
+        "notices": plugins.notices("admin"),
         "checklist": [
             {"id": "server", "label": "Mail server configured", "done": configured},
             {"id": "smtp", "label": "Outgoing (SMTP) server configured", "done": bool(config.get("mail.smtp.host"))},

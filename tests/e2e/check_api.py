@@ -802,6 +802,26 @@ bad = call("POST", "/api/plugins/backup/run", expect=400)
 check("backup: a folder that isn't mounted is refused with the fix", "Mount a folder there" in str(bad), bad)
 call("PUT", "/api/admin/plugins/backup", {"settings": {"folder": ""}})
 
+# --- new version check (off by default; admin only)
+off = call("GET", "/api/admin/overview")
+check("update check: off by default, so no notice", not any(n["plugin"] == "update-check" for n in off.get("notices", [])), off.get("notices"))
+call("POST", "/api/plugins/update-check/check", expect=404)    # the core refuses a plugin that is off
+call("PUT", "/api/admin/plugins/update-check", {"enabled": True, "settings": {
+    "source": "http://feeds:8000/tags.json", "allow_private": False, "show_to_users": True}})
+r = call("POST", "/api/plugins/update-check/check")
+check("update check: a private tags address is refused unless allowed", r.get("error") and "private" in r["error"], r)
+call("PUT", "/api/admin/plugins/update-check", {"settings": {"allow_private": True}})
+r = call("POST", "/api/plugins/update-check/check")
+check("update check: the newest release tag, pre-releases skipped", r.get("latest") == "99.0.0" and not r.get("error"), r)
+ov = call("GET", "/api/admin/overview")
+check("update check: Admin → Welcome says a new version is out",
+      any(n["title"] == "FukuMail 99.0.0 is out" and "git pull" in n["text"] for n in ov["notices"]), ov["notices"])
+me = call("GET", "/api/me")
+check("update check: people are told too when the admin allows it",
+      any(n["title"] == "FukuMail 99.0.0 is out" for n in me.get("notices", [])), me.get("notices"))
+call("PUT", "/api/admin/plugins/update-check", {"enabled": False})
+check("update check: off again, nobody is told", not call("GET", "/api/me").get("notices"))
+
 # --- loading fast: caching, versioned modules, compression --------------------------
 release = call("GET", "/api/public-config")["version"]
 # Static addresses carry the build: the release plus a hash of the app's files.

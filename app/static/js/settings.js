@@ -161,6 +161,8 @@ function render(app, tab, body) {
   } else if (tab === 'about') {
     html += `<h3>About</h3>
       <p><strong>${esc(me.app.name)}</strong> <span class="faint">version ${esc(me.app.version)}</span></p>
+      ${(me.notices || []).map((n) => `<div class="notice notice-${esc(n.level)}">${icon(n.level === 'warn' ? 'info' : n.level === 'ok' ? 'check' : 'zap')}
+        <div><strong>${esc(n.title)}</strong><div class="notice-text">${esc(n.text)}${n.link ? ` <a href="${esc(n.link.href)}" target="_blank" rel="noopener noreferrer">${esc(n.link.label)}</a>` : ''}</div></div></div>`).join('')}
       <p class="muted">A calm, self-hosted webmail. Signed in as ${esc(me.user.email)}.</p>
       <div class="list-rows">${(me.plugins || []).map((pl) => `<div>${icon('box')}<span class="grow">${esc(pl.name)}</span><span class="pill ok">on</span></div>`).join('') || '<div class="faint">No plugins enabled</div>'}</div>
       <p class="hint" style="margin-top:.8rem">Plugins are switched on and configured by your administrator.</p>

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A new version check: the `update-check` plugin looks up FukuMail's release tags once a day
+  and says on Admin → Welcome when a newer version is out, with how to update and a link to
+  what's new. The admin can let people see it in Settings → About too. It's off by default,
+  because it contacts GitHub (or a mirror you set), and it never updates FukuMail by itself.
+- A `notices` plugin hook, for short notes on Admin → Welcome and in Settings → About.
+
 ## [0.38.0] - 2026-12-15
 
 ### Added

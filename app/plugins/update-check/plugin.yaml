@@ -1,0 +1,30 @@
+id: update-check
+name: New version check
+description: >-
+  Once a day, looks up FukuMail's release tags and tells you on Admin → Welcome when a
+  newer version is out, with how to update. It contacts GitHub (or the address you set),
+  which sees this server's address, so it is off until you turn it on. It never updates
+  FukuMail by itself.
+version: 1.0.0
+author: FukuMail
+category: general
+enabled_by_default: false
+settings:
+  - key: source
+    type: string
+    label: >-
+      Where to look up release tags: a GitHub or Gitea tags API address that answers a JSON
+      list of tags with a "name"
+    default: "https://api.github.com/repos/ebal/fukumail/tags?per_page=100"
+  - key: notes
+    type: string
+    label: What's new link (http or https)
+    default: "https://github.com/ebal/fukumail/blob/main/CHANGELOG.md"
+  - key: allow_private
+    type: boolean
+    label: The tags address may be on your own network (a Gitea on your LAN, say)
+    default: false
+  - key: show_to_users
+    type: boolean
+    label: Also tell people in Settings → About that a new version is out
+    default: false

@@ -274,6 +274,7 @@ Built-in plugins:
 | `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
+| `update-check` | Off by default. Once a day, looks up FukuMail's release tags and says on Admin → Welcome when a newer version is out, with how to update. Optionally tells people in Settings → About too. It contacts GitHub, which sees your server's address; the tags address can point to a mirror. It never updates FukuMail by itself |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |
 | `sieve` | Server-side filters and a vacation reply over ManageSieve (Dovecot, Cyrus, Stalwart…). Keeps any filters you already had |
 | `totp` | Two-step sign-in: a code from an authenticator app after the password, with recovery codes. Required (everyone sets it up after their next sign-in: a QR code on a computer, the key to copy on a phone) or optional (each person turns it on in Settings). Admins reset it in Users. Off until you choose in the Admin setup checklist |

@@ -255,3 +255,15 @@ dialog[open] { animation: rise 220ms var(--ease) both; }
 @media (pointer: coarse), (max-width: 760px) {
   input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable="true"] { font-size: max(16px, 1rem) !important; }
 }
+
+/* Notes from plugins (the notices hook): Admin → Welcome and Settings → About */
+.notice { display: flex; gap: .7rem; align-items: flex-start; padding: .75rem 1rem; margin: 0 0 1rem; border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--text); line-height: 1.5; }
+.notice > .i { flex: none; margin-top: .15rem; color: var(--accent); }
+.notice-ok { background: var(--success-soft); }
+.notice-ok > .i { color: var(--success); }
+.notice-warn { background: var(--warn-soft); }
+.notice-warn > .i { color: var(--warn); }
+.notice-text { color: var(--text-2); font-size: .92rem; }
+.notice strong { display: block; font-weight: 650; }
+.notice a { font-weight: 600; }

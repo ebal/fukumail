@@ -23,6 +23,8 @@ from . import db
 from .config import config
 
 log = logging.getLogger("fukumail.plugins")
+NOTICE_LEVELS = ("info", "ok", "warn")
+SAFE_LINK = re.compile(r"^(https?://[^\s<>\"']+|/[^/\s<>\"'][^\s<>\"']*)$")
 
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "plugins")
 USER_DIR = os.path.join(os.environ.get("FUKUMAIL_DATA", "/data"), "plugins")
@@ -251,6 +253,23 @@ class PluginManager:
             except Exception:
                 log.exception("Plugin %s hook %s failed", pid, name)
         return results
+
+    def notices(self, audience):
+        """Short notes plugins want shown (the `notices` hook): `audience` is "admin" (Admin →
+        Welcome) or "user" (Settings → About). Each is {title, text, level, link}; anything
+        else is left out, and a link must be http(s) or a path in FukuMail."""
+        out = []
+        for pid, found in self.call("notices", audience):
+            for n in found or []:
+                if not isinstance(n, dict) or not isinstance(n.get("title"), str) or not n["title"].strip():
+                    continue
+                item = {"plugin": pid, "title": n["title"][:120], "text": str(n.get("text") or "")[:400],
+                        "level": n.get("level") if n.get("level") in NOTICE_LEVELS else "info"}
+                link = n.get("link")
+                if isinstance(link, dict) and isinstance(link.get("href"), str) and SAFE_LINK.match(link["href"]):
+                    item["link"] = {"href": link["href"][:500], "label": str(link.get("label") or "Open")[:60]}
+                out.append(item)
+        return out[:10]
 
 
     def login_check(self, user_id, code):
