@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Choose where a message opens on a computer or tablet: right of the list (as before), below it, or off. With Off, the list takes the whole width, and a message opens in its place; Back or Escape returns to the list. With Bottom or Off, each message takes one line in the list. Choose in Settings → Appearance, or with the new button in the list header. Phones still show one thing at a time.
+- Drag the edge of the message list to make it wider, or taller when the message opens below it. Double-click the edge to reset it, or use the arrow keys on it. The size is kept on each device, and the message always keeps room to read.
 
 ## [0.37.0] - 2026-12-15
 

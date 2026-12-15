@@ -1055,10 +1055,87 @@ function applyPane() {
   const p = pane();
   app.classList.toggle('pane-bottom', p === 'bottom');
   app.classList.toggle('pane-off', p === 'off');
+  const bar = $('#pane-resizer');
+  if (bar) bar.setAttribute('aria-orientation', p === 'bottom' ? 'horizontal' : 'vertical');
   const btn = $('#pane-btn');
   if (btn) btn.innerHTML = icon(PANES.find(([v]) => v === p)[1]);
   // Turned off with nothing open: show the list, not an empty reader.
   if (p === 'off' && !S.open && !S.cur?.view) app.dataset.view = 'list';
+}
+
+/* The list's width (reading pane on the right) or height (below), dragged by its edge. Kept
+   per device in the browser, not with the account: screens differ. Double-click resets. */
+const SIZE_KEY = { right: 'fukumail.listWidth', bottom: 'fukumail.listHeight' };
+const SIZE_VAR = { right: '--list-w', bottom: '--list-h' };
+
+function applyListSize() {
+  const app = $('#app');
+  for (const p of ['right', 'bottom']) {
+    let px = null;
+    try { px = Number(localStorage.getItem(SIZE_KEY[p])) || null; } catch { /* storage off: the default */ }
+    if (px) app.style.setProperty(SIZE_VAR[p], `${Math.round(px)}px`);
+    else app.style.removeProperty(SIZE_VAR[p]);
+  }
+}
+
+// A focusable separator says where it is (ARIA): the list's share of the room, in percent.
+function resizerValue() {
+  const bar = $('#pane-resizer');
+  const app = $('#app');
+  if (!bar || !app) return;
+  const list = $('.list-pane').getBoundingClientRect();
+  const room = pane() === 'bottom' ? app.clientHeight : app.clientWidth;
+  const now = room ? Math.round(100 * (pane() === 'bottom' ? list.height : list.width) / room) : 0;
+  bar.setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, now))));
+}
+
+function saveListSize(p, px) {
+  try {
+    if (px) localStorage.setItem(SIZE_KEY[p], String(Math.round(px)));
+    else localStorage.removeItem(SIZE_KEY[p]);
+  } catch { /* storage off: it lasts until the page reloads */ }
+  if (px) $('#app').style.setProperty(SIZE_VAR[p], `${Math.round(px)}px`);
+  else applyListSize();
+  setTimeout(resizerValue, 400);     // after the grid's animation
+}
+
+function bindPaneResizer() {
+  const bar = $('#pane-resizer');
+  const list = $('.list-pane');
+  const size = (p) => (p === 'bottom' ? list.getBoundingClientRect().height : list.getBoundingClientRect().width);
+  let drag = null;
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const p = pane();
+    drag = { p, start: p === 'bottom' ? e.clientY : e.clientX, from: size(p) };
+    bar.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-list');
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const delta = (drag.p === 'bottom' ? e.clientY : e.clientX) - drag.start;
+    $('#app').style.setProperty(SIZE_VAR[drag.p], `${Math.round(Math.max(120, drag.from + delta))}px`);
+  });
+  const end = () => {
+    if (!drag) return;
+    saveListSize(drag.p, size(drag.p));   // what the limits in app.css let it be
+    drag = null;
+    document.body.classList.remove('resizing-list');
+  };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+  bar.addEventListener('dblclick', () => saveListSize(pane(), null));
+  bar.addEventListener('focus', resizerValue);
+  bar.addEventListener('keydown', (e) => {
+    const p = pane();
+    const step = { right: { ArrowLeft: -24, ArrowRight: 24 }, bottom: { ArrowUp: -24, ArrowDown: 24 } }[p]?.[e.key];
+    if (e.key === 'Home') { e.preventDefault(); saveListSize(p, null); return; }
+    if (!step) return;
+    e.preventDefault();
+    // The grid animates the change: save what was asked for, not the size halfway there.
+    saveListSize(p, Math.max(120, size(p) + step));
+  });
 }
 
 function paneMenu(anchor) {
@@ -1811,6 +1888,8 @@ function bind() {
   $('#compose-btn').onclick = () => compose();
   $('#fab-compose').onclick = () => compose();
   bindPhoneNavigation();
+  applyListSize();
+  bindPaneResizer();
   bindListGestures();
   bindLongPress();
   $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };

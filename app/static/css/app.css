@@ -6,7 +6,9 @@ html, body { height: 100%; overflow: hidden; }
   --sidebar-w: 15.5rem;
   --list-w: 25rem;
   display: grid;
-  grid-template-columns: var(--sidebar-w) var(--list-w) minmax(0, 1fr);
+  /* --list-w may come from a drag (saved per device): never so wide the message has no room */
+  --list-col: clamp(18rem, var(--list-w), max(18rem, 100vw - var(--sidebar-w) - 24rem));
+  grid-template-columns: var(--sidebar-w) var(--list-col) minmax(0, 1fr);
   height: 100dvh;
   transition: grid-template-columns 320ms var(--ease);
 }
@@ -425,7 +427,7 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 .fab { display: none; }
 
 @media (max-width: 1180px) {
-  .app { grid-template-columns: 0 var(--list-w) minmax(0, 1fr); }
+  .app { --list-col: clamp(18rem, var(--list-w), max(18rem, 100vw - 24rem)); grid-template-columns: 0 var(--list-col) minmax(0, 1fr); }
   /* The sidebar floats as a drawer, so it no longer takes the first column: place the others */
   .app > .list-pane { grid-row: 1; grid-column: 2; }
   .app > .reader { grid-row: 1; grid-column: 3; }
@@ -674,7 +676,7 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
 
 @media (min-width: 761px) {
   /* Bottom: the list on top, the message below it */
-  .app.pane-bottom { --list-h: 38%; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: var(--list-h) minmax(0, 1fr); }
+  .app.pane-bottom { --list-h: 38%; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: clamp(7rem, var(--list-h), 100dvh - 12rem) minmax(0, 1fr); }
   .app.pane-bottom > .sidebar { grid-column: 1; grid-row: 1 / -1; }
   .app.pane-bottom > .list-pane { grid-column: 2; grid-row: 1; border-right: 0; border-bottom: 1px solid var(--border); }
   .app.pane-bottom > .reader { grid-column: 2; grid-row: 2; }
@@ -713,3 +715,17 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
   .app.pane-bottom, .app.pane-off { grid-template-columns: 0 minmax(0, 1fr); }
   .pane-bottom .msg .from, .pane-off .msg .from { flex-basis: 9rem; }
 }
+
+/* The edge of the list, dragged to resize it (right: its width; bottom: its height) */
+.list-pane { position: relative; }
+.pane-resizer { display: none; }
+@media (min-width: 761px) {
+  .pane-resizer { display: block; position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }
+  .pane-bottom .pane-resizer { top: auto; left: 0; width: auto; height: 7px; cursor: row-resize; }
+  .pane-off .pane-resizer, .app.focus .pane-resizer { display: none; }
+  .pane-resizer:hover, .pane-resizer:focus-visible, .resizing-list .pane-resizer { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
+}
+/* While dragging: no grid animation, no text selection, and the message frame doesn't take the pointer */
+.resizing-list .app { transition: none; }
+.resizing-list { user-select: none; -webkit-user-select: none; }
+.resizing-list iframe { pointer-events: none; }
