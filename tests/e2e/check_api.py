@@ -816,9 +816,12 @@ check("update check: the newest release tag, pre-releases skipped", r.get("lates
 ov = call("GET", "/api/admin/overview")
 check("update check: Admin → Welcome says a new version is out",
       any(n["title"] == "FukuMail 99.0.0 is out" and "git pull" in n["text"] for n in ov["notices"]), ov["notices"])
+check("update check: Admin → Welcome has Check now",
+      any(n.get("action") == {"label": "Check now", "post": "/api/plugins/update-check/check"} for n in ov["notices"]), ov["notices"])
 me = call("GET", "/api/me")
 check("update check: people are told too when the admin allows it",
       any(n["title"] == "FukuMail 99.0.0 is out" for n in me.get("notices", [])), me.get("notices"))
+check("update check: ...without a button", not any("action" in n for n in me.get("notices", [])), me.get("notices"))
 call("PUT", "/api/admin/plugins/update-check", {"enabled": False})
 check("update check: off again, nobody is told", not call("GET", "/api/me").get("notices"))
 

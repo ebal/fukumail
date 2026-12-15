@@ -95,8 +95,12 @@ def ago(seconds):
     return f"{days} day{'s' if days > 1 else ''} ago"
 
 
+CHECK_NOW = {"label": "Check now", "post": "/api/plugins/update-check/check"}
+
+
 def notices(state, settings, audience, current=__version__, now=None):
-    """What Admin → Welcome ("admin") or Settings → About ("user") shows."""
+    """What Admin → Welcome ("admin") or Settings → About ("user") shows. The admin's notes
+    have a Check now button (not while the first check is still to come)."""
     now = now or time.time()
     notes = str(settings.get("notes") or "")
     link = {"href": notes, "label": "What's new"} if notes.lower().startswith(("https://", "http://")) else None
@@ -112,13 +116,13 @@ def notices(state, settings, audience, current=__version__, now=None):
         return [{"title": "Checking for a new version", "text": "The first check runs within a minute.", "level": "info"}]
     if newer:
         return [{"title": f"FukuMail {show(latest)} is out",
-                 "text": f"This server runs {current}. {UPDATE_STEPS}", "level": "info", "link": link}]
+                 "text": f"This server runs {current}. {UPDATE_STEPS}", "level": "info", "link": link, "action": CHECK_NOW}]
     if state.get("error"):
         return [{"title": "Couldn't check for a new version",
-                 "text": f"{state['error']}. FukuMail tries again in a few hours.", "level": "warn"}]
+                 "text": f"{state['error']}. FukuMail tries again in a few hours.", "level": "warn", "action": CHECK_NOW}]
     return [{"title": "FukuMail is up to date",
              "text": f"{current} is the newest release (checked {ago(now - (state.get('checked_at') or now))}).",
-             "level": "ok"}]
+             "level": "ok", "action": CHECK_NOW}]
 
 
 def register(api):

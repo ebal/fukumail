@@ -256,8 +256,10 @@ class PluginManager:
 
     def notices(self, audience):
         """Short notes plugins want shown (the `notices` hook): `audience` is "admin" (Admin →
-        Welcome) or "user" (Settings → About). Each is {title, text, level, link}; anything
-        else is left out, and a link must be http(s) or a path in FukuMail."""
+        Welcome) or "user" (Settings → About). Each is {title, text, level, link, action};
+        anything else is left out, and a link must be http(s) or a path in FukuMail. An action
+        ({label, post}) is a button for admins only: it POSTs to one of the plugin's own routes
+        (/api/plugins/<id>/...), and the page is drawn again with the answer."""
         out = []
         for pid, found in self.call("notices", audience):
             for n in found or []:
@@ -268,6 +270,11 @@ class PluginManager:
                 link = n.get("link")
                 if isinstance(link, dict) and isinstance(link.get("href"), str) and SAFE_LINK.match(link["href"]):
                     item["link"] = {"href": link["href"][:500], "label": str(link.get("label") or "Open")[:60]}
+                action = n.get("action")
+                own = f"/api/plugins/{pid}/"
+                if (audience == "admin" and isinstance(action, dict) and isinstance(action.get("post"), str)
+                        and action["post"].startswith(own) and SAFE_LINK.match(action["post"]) and ".." not in action["post"]):
+                    item["action"] = {"post": action["post"][:300], "label": str(action.get("label") or "Run")[:40]}
                 out.append(item)
         return out[:10]
 

@@ -149,3 +149,33 @@ def test_core_notices_keep_only_safe_shapes(monkeypatch):
     assert out[2]["level"] == "info"
     monkeypatch.setattr(m, "is_enabled", lambda pid: False)
     assert m.notices("admin") == []           # a plugin that's off says nothing
+
+
+def test_notice_actions_are_for_admins_and_own_routes(monkeypatch):
+    m = PluginManager()
+    m.manifests["p"] = {"id": "p", "enabled_by_default": True}
+    api = PluginAPI(m, m.manifests["p"])
+
+    @api.hook("notices")
+    def give(audience):
+        return [
+            {"title": "Mine", "action": {"label": "Check now", "post": "/api/plugins/p/check"}},
+            {"title": "Someone else's", "action": {"label": "Go", "post": "/api/plugins/other/wipe"}},
+            {"title": "Core", "action": {"label": "Go", "post": "/api/admin/users"}},
+            {"title": "Climbing", "action": {"label": "Go", "post": "/api/plugins/p/../../admin/x"}},
+            {"title": "Elsewhere", "action": {"label": "Go", "post": "https://example.org/api/plugins/p/x"}},
+        ]
+    monkeypatch.setattr(m, "is_enabled", lambda pid: True)
+    out = m.notices("admin")
+    assert out[0]["action"] == {"label": "Check now", "post": "/api/plugins/p/check"}
+    assert all("action" not in n for n in out[1:])
+    assert all("action" not in n for n in m.notices("user"))       # people get no buttons
+
+
+def test_admin_notes_offer_check_now():
+    newer = {"latest": "0.39.0", "checked_at": 1000}
+    assert uc.notices(newer, ON, "admin", current="0.38.0")[0]["action"] == uc.CHECK_NOW
+    assert uc.notices({"error": "Down", "checked_at": 1000}, ON, "admin", current="0.38.0")[0]["action"] == uc.CHECK_NOW
+    assert uc.notices({"latest": "0.38.0", "checked_at": 1000}, ON, "admin", current="0.38.0", now=1100)[0]["action"] == uc.CHECK_NOW
+    assert "action" not in uc.notices(None, ON, "admin")[0]                        # the first check is on its way
+    assert "action" not in uc.notices(newer, ON, "user", current="0.38.0")[0]

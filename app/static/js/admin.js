@@ -74,8 +74,9 @@ const SEC = [['ssl', 'SSL/TLS'], ['starttls', 'STARTTLS'], ['none', 'None (unenc
 /* Notes from plugins (the `notices` hook): a new version is out, say. All text is escaped. */
 function noticeHtml(n) {
   const link = n.link ? ` <a href="${esc(n.link.href)}"${n.link.href.startsWith('/') ? '' : ' target="_blank" rel="noopener noreferrer"'}>${esc(n.link.label)}</a>` : '';
+  const action = n.action ? `<button class="btn btn-sm notice-action" data-notice-action="${esc(n.action.post)}">${esc(n.action.label)}</button>` : '';
   return `<div class="notice notice-${esc(n.level)}">${icon(n.level === 'warn' ? 'info' : n.level === 'ok' ? 'check' : 'zap')}
-    <div><strong>${esc(n.title)}</strong>${n.text ? `<div class="notice-text">${esc(n.text)}${link}</div>` : link}</div></div>`;
+    <div class="grow"><strong>${esc(n.title)}</strong>${n.text ? `<div class="notice-text">${esc(n.text)}${link}</div>` : link}</div>${action}</div>`;
 }
 
 /* ---------- pages ---------- */
@@ -337,8 +338,19 @@ function shell() {
     </nav><main class="admin-main"></main></div>`;
 
   root.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy], [data-use-url]');
+    const t = e.target.closest('[data-notice-action], [data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy], [data-use-url]');
     if (!t) return;
+    if (t.dataset.noticeAction) {    // a plugin notice's button (update-check: Check now), then draw the page again
+      const label = t.textContent;
+      t.disabled = true;
+      t.textContent = 'Working…';
+      try { await api(t.dataset.noticeAction, { method: 'POST' }); await show(current); } catch (err) {
+        toast(err.message, { error: true });
+        t.disabled = false;
+        t.textContent = label;
+      }
+      return;
+    }
     if (t.dataset.useUrl) {          // fill the Public URL with this page's address and save
       const form = t.closest('form');
       $('[data-key="app.base_url"]', form).value = t.dataset.useUrl;

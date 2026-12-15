@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   below, each with Show again.
 - Pin to top and Unpin are also in a message's menu in the list (right-click, or a long press
   on a phone). For plugins: `app.addRowMenuItems()` adds items to that menu.
+- New version check: a Check now button on Admin → Welcome. For plugins: an admin notice can
+  carry one button that calls the plugin's own route.
 
 ## [0.40.0] - 2026-12-15
 
