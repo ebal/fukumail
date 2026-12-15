@@ -193,10 +193,19 @@ class Client:
 PATH_SAFE = "/:@!$&'()*+,;="        # RFC 3986 pchar, besides letters, digits and -._~
 
 
+class _NoDoctype(ET.TreeBuilder):
+    """WebDAV answers never carry a DOCTYPE: refuse one in the parser, before any entity is
+    declared, so the check holds in every encoding (as in attachment-preview/office.py)."""
+    def doctype(self, name, pubid, system):
+        raise DavError("The server sent a WebDAV answer with a DOCTYPE, which isn't accepted")
+
+
 def multistatus(payload, base):
     """[{href (absolute path), status, props: {tag: element}}] from a 207 answer."""
+    parser = ET.XMLParser(target=_NoDoctype())
     try:
-        root = ET.fromstring(payload)
+        parser.feed(payload)
+        root = parser.close()
     except ET.ParseError as exc:
         raise DavError("The server sent something that isn't WebDAV") from exc
     out = []

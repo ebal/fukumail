@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - A removed person's mail can no longer reach the next person to sign in. FukuMail can give a removed account's number to the next new account, and the messages, folder names and counts it kept in memory for the old account stayed under that number. Its live inbox watcher also kept running and could fill the new account's list from the old server. That old server could have been one an attacker typed at sign-in, before the real owner took the address back. Removing a person now clears all of that and stops the watcher.
+- Calendar and contacts servers (the DAV plugin) can no longer send answers with a DOCTYPE. They are refused, as attached Office files already are, so entity tricks can't make FukuMail expand an answer in memory.
+- The README and `.env.example` now explain that the default `FORWARDED_ALLOW_IPS` trusts every Docker network on the host, and show how to trust only the reverse proxy's network. Otherwise any container on the host could fake a visitor's address to the sign-in rate limit.
 
 ## [0.36.0] - 2026-12-14
 

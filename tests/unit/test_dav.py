@@ -450,3 +450,12 @@ def test_suggest_todo_reads_due_and_priority():
     assert dl.suggest_todo("by next week", today=today) == ("2026-12-20", None)
     assert dl.suggest_todo("URGENT: fix the build", today=today) == (None, 1)
     assert dl.suggest_todo("Nice weather", "enjoy the sun", today=today) == (None, None)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_answer_with_a_doctype_is_refused(encoding):
+    bomb = ('<?xml version="1.0" encoding="%s"?><!DOCTYPE d [<!ENTITY a "aaaaaaaaaa">'
+            '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>'
+            '<d:multistatus xmlns:d="DAV:"><d:response><d:href>&b;</d:href></d:response></d:multistatus>') % encoding
+    with pytest.raises(dl.DavError, match="DOCTYPE"):
+        dl.multistatus(bomb.encode(encoding), "https://dav.example.org/dav/")

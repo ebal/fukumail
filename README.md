@@ -131,6 +131,14 @@ FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.16.0.0/12,192.168.1.10
 
 Never set it to `*`: anyone could then fake their address and get past the rate limit.
 
+The default trusts every Docker network on the host (`172.16.0.0/12`). If other containers run there, any of them could fake a visitor's address the same way. Trust only your proxy's network instead. This shows its range:
+
+```bash
+docker network inspect <network> -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+```
+
+Then put that range in `.env`, for example `FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.19.0.0/16`.
+
 ### Everyday use
 
 | Action | How |
