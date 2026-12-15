@@ -111,6 +111,7 @@ shown below, anything else text, a number or true/false; `null` clears a key):
 | `signatures` | `[{id, name, text}]`; the legacy single `signature` is still read |
 | `time_format` | `"auto"` (the browser's language), `"24"` or `"12"`: how every time is shown (Settings → Appearance, also in the calendar) |
 | `compose_format` | `"html"` (formatted, the default) or `"text"`: how new messages, replies and forwards start (Settings → Writing). Replies to plain-text mail are always plain text |
+| `reading_pane` | `"right"` (the default), `"bottom"` or `"off"`: where an open message shows on screens wider than a phone. Off shows the list or the message, full width, like a phone (Settings → Appearance, or the button in the list header) |
 | `nav_rail` | `true` when the sidebar is collapsed to icons (the arrow at its bottom, or `[`) |
 | `nav_collapsed` | Sidebar parts folded shut: `"<account>:<folder>"` for a folder with subfolders, `"acc:<id>"`, `"tags"`, `"apps"` or `"sec:<section id>"` for a whole section |
 | `folders_hidden` | `["<account>:<folder>"]`: folders left out of the sidebar (with their subfolders) until "Hidden folders" is clicked |

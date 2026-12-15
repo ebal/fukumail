@@ -20,6 +20,9 @@ from fukumail import service
     ("confirm_delete", False),
     ("theme", "dark"),
     ("identities", None),
+    ("reading_pane", "right"),
+    ("reading_pane", "bottom"),
+    ("reading_pane", "off"),
 ])
 def test_good_shapes_pass(key, value):
     service.check_pref(key, value)
@@ -44,3 +47,10 @@ def test_bad_shapes_refused(key, value):
         service.check_pref(key, value)
     assert e.value.status_code == 400
     assert key in e.value.detail or "identity" in e.value.detail
+
+
+@pytest.mark.parametrize("value", ["left", "Bottom", "", 1, True])
+def test_reading_pane_is_one_of_three(value):
+    with pytest.raises(HTTPException) as exc:
+        service.check_pref("reading_pane", value)
+    assert exc.value.status_code == 400

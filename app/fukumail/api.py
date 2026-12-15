@@ -291,6 +291,7 @@ PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "sig
              "compose_format",      # "html" (formatted, the default) | "text": how new messages start
              "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
              "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
+             "reading_pane",        # "right" (the default) | "bottom" | "off": where an open message shows
              }
 
 

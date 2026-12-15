@@ -665,3 +665,51 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
   .ed-tools .icon-btn { width: 2.75rem; height: 2.75rem; }
   .ed-link .btn { min-height: 2.4rem; }
 }
+
+/* ---------- reading pane: right (the default), bottom or off (prefs.reading_pane) ----------
+   Computers and tablets only: phones always show the list or the message (see max-width 760px). */
+@media (max-width: 760px) { .hide-phone { display: none !important; } }
+.pane-choice button { display: inline-flex; align-items: center; gap: .35rem; }
+.pane-choice .i { width: 1rem; height: 1rem; }
+
+@media (min-width: 761px) {
+  /* Bottom: the list on top, the message below it */
+  .app.pane-bottom { --list-h: 38%; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: var(--list-h) minmax(0, 1fr); }
+  .app.pane-bottom > .sidebar { grid-column: 1; grid-row: 1 / -1; }
+  .app.pane-bottom > .list-pane { grid-column: 2; grid-row: 1; border-right: 0; border-bottom: 1px solid var(--border); }
+  .app.pane-bottom > .reader { grid-column: 2; grid-row: 2; }
+  .app.pane-bottom.app-view > .reader { grid-row: 1 / -1; }
+
+  /* Off: the list or the message, full width, with Back (and Escape) between them */
+  .app.pane-off { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .app.pane-off > .sidebar { grid-column: 1; grid-row: 1; }
+  .app.pane-off > .list-pane, .app.pane-off > .reader { grid-column: 2; grid-row: 1; border-right: 0; }
+  .app.pane-off[data-view="list"] > .reader { visibility: hidden; }
+  .app.pane-off[data-view="message"] > .list-pane { visibility: hidden; }
+  .app.pane-off .reader-bar .back { display: inline-grid; }
+
+  /* Focus mode and plugin views still take the whole width */
+  .app.focus.pane-bottom { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); }
+  .app.focus.pane-off { grid-template-columns: 0 minmax(0, 1fr); }
+  .app.focus.pane-bottom > .reader, .app.focus.pane-off > .reader { grid-column: 2; }
+
+  /* With the whole width, a message takes one line: sender · subject — preview · date */
+  .pane-bottom .msg, .pane-off .msg { display: flex; align-items: center; gap: .7rem; padding-top: .45rem; padding-bottom: .45rem; border-radius: 10px; }
+  .pane-bottom .msg .line1, .pane-off .msg .line1 { display: contents; }
+  .pane-bottom .msg .avatar, .pane-off .msg .avatar { width: 1.75rem; height: 1.75rem; font-size: .68rem; margin: 0; flex: none; }
+  .pane-bottom .msg .from, .pane-off .msg .from { flex: 0 0 13rem; order: 1; }
+  .pane-bottom .msg .thread-count, .pane-off .msg .thread-count { order: 2; }
+  .pane-bottom .msg .flag, .pane-off .msg .flag { order: 3; }
+  .pane-bottom .msg .subject, .pane-off .msg .subject { order: 4; flex: 0 1 auto; max-width: 45%; }
+  .pane-bottom .msg .snippet, .pane-off .msg .snippet { order: 5; flex: 1 1 0; min-width: 0; }
+  .pane-bottom .msg .snippet::before, .pane-off .msg .snippet::before { content: "— "; }
+  .pane-bottom .msg .tags, .pane-off .msg .tags { order: 6; margin: 0; flex-wrap: nowrap; flex: none; }
+  .pane-bottom .msg .date, .pane-off .msg .date { order: 7; margin-left: auto; padding-left: .4rem; }
+  .pane-bottom .msg .row-actions, .pane-off .msg .row-actions { top: 50%; transform: translateY(-50%); }
+  .pane-bottom .msg.unread::before, .pane-off .msg.unread::before { top: calc(50% - .19rem); }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  /* Tablets: the sidebar is a drawer, so the first column has no width */
+  .app.pane-bottom, .app.pane-off { grid-template-columns: 0 minmax(0, 1fr); }
+  .pane-bottom .msg .from, .pane-off .msg .from { flex-basis: 9rem; }
+}

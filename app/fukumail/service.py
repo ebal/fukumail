@@ -572,6 +572,7 @@ _PREF_LISTS_OF_TEXT = {"row_actions", "nav_collapsed", "folders_hidden"}
 _PREF_OBJECTS_OF_OBJECTS = {"folder_actions"}
 _PREF_OBJECTS = {"plugin_prefs"}        # {plugin_id: anything}: each plugin keeps its own shape
 _PREF_TEXT = {"display_name"}
+_PREF_CHOICES = {"reading_pane": {"right", "bottom", "off"}}
 
 
 def check_pref(key, value):
@@ -598,6 +599,8 @@ def check_pref(key, value):
         what = "text, a number or true/false"
     if not ok:
         raise HTTPException(400, f"The preference {key} must be {what}.")
+    if key in _PREF_CHOICES and value not in _PREF_CHOICES[key]:
+        raise HTTPException(400, f"The preference {key} must be one of: {', '.join(sorted(_PREF_CHOICES[key]))}.")
     if key == "identities":
         for i in value:
             for field in ("name", "email", "reply_to"):

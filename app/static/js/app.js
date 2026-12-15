@@ -96,6 +96,7 @@ function applyPrefs() {
   root.style.setProperty('--font-scale', p.font_scale || 1);
   document.body.classList.toggle('density-compact', p.density === 'compact');
   document.body.classList.toggle('reading-serif', p.reading_font === 'serif');
+  applyPane();
   const link = $('#theme');
   const url = window.fukumailThemeUrl(p.theme || S.me?.app?.default_theme || 'auto', lightTheme(), darkTheme());
   if (!link.href.endsWith(url)) link.href = url;
@@ -1039,6 +1040,31 @@ async function newTag(items) {
 
 /* ======================================================================== reader */
 const phone = () => matchMedia('(max-width: 760px)').matches;
+
+/* Where an open message shows on screens wider than a phone: right of the list (the default),
+   below it, or off: the list or the message, full width, like a phone. Phones always use one
+   column, whatever is chosen. */
+const PANES = [['right', 'paneright', 'Right of the list'], ['bottom', 'panebottom', 'Below the list'], ['off', 'paneoff', 'Off: full-width list']];
+const pane = () => (['bottom', 'off'].includes(prefs().reading_pane) ? prefs().reading_pane : 'right');
+// One column at a time: the list or the message (a phone, or the reading pane turned off).
+const onePane = () => phone() || pane() === 'off';
+
+function applyPane() {
+  const app = $('#app');
+  if (!app) return;
+  const p = pane();
+  app.classList.toggle('pane-bottom', p === 'bottom');
+  app.classList.toggle('pane-off', p === 'off');
+  const btn = $('#pane-btn');
+  if (btn) btn.innerHTML = icon(PANES.find(([v]) => v === p)[1]);
+  // Turned off with nothing open: show the list, not an empty reader.
+  if (p === 'off' && !S.open && !S.cur?.view) app.dataset.view = 'list';
+}
+
+function paneMenu(anchor) {
+  menu(anchor, [{ title: 'Reading pane' }, ...PANES.map(([v, ic, label]) =>
+    ({ icon: ic, label, active: pane() === v, onClick: () => setPref('reading_pane', v) }))]);
+}
 let ownPop = false;   // a history.back() we started ourselves: its popstate has nothing left to do
 
 function readerBack() {
@@ -1070,7 +1096,7 @@ async function openMessage(item, { focusList = false } = {}) {
   el.empty.hidden = true;
   el.host.hidden = false;
   el.app.dataset.view = 'message';
-  if (phone() && history.state?.fukumail !== 'message') history.pushState({ fukumail: 'message' }, '');
+  if (onePane() && history.state?.fukumail !== 'message') history.pushState({ fukumail: 'message' }, '');
   el.host.innerHTML = `<div class="reader-bar" id="reader-bar"></div><div class="reader-scroll" id="reader-scroll"><div class="reader-inner" style="display:grid;place-items:center;min-height:40vh"><div class="spinner"></div></div></div>`;
   renderReaderBar();
   const url = '/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid });
@@ -1790,6 +1816,7 @@ function bind() {
   $('#settings-btn').onclick = () => { toggleDrawer(false); openSettings(appApi); };
   $('#refresh-btn').onclick = () => { loadFolders(); loadList(); };
   $('#select-btn').onclick = () => selectAll();
+  $('#pane-btn').onclick = (e) => paneMenu(e.currentTarget);
   el.emptyBtn.onclick = emptyFolder;
   // The name at the top is a link to the Inbox. The app reads the address only when it
   // starts, so a plain click opens the folder here; other clicks (new tab) are left alone.
@@ -1993,6 +2020,9 @@ function bind() {
       if ($('dialog[open]') || $('.menu')) return;
       if (S.focus) toggleFocus(false);
       else if (el.app.classList.contains('drawer-open')) toggleDrawer(false);
+      // The reading pane is off: Escape goes back from a message to the list.
+      else if (pane() === 'off' && !phone() && S.open && !S.cur.view && el.app.dataset.view === 'message'
+        && !e.target.closest?.('input, textarea, select, [contenteditable], .compose')) readerBack();
     }
   });
 }
