@@ -265,3 +265,41 @@ def test_typed_server_without_tls_on_the_internet_is_refused(env, monkeypatch, m
             imap.open_connection(server)
         else:
             smtp.check(server, "me", "pw", extra=False)
+
+
+def test_a_reused_account_id_starts_with_nothing_in_memory(env, monkeypatch):
+    """SQLite gives a removed account's id to the next one made: what FukuMail kept in memory
+    for the old account (mail, folder names, counts, its IDLE watcher) must not reach it."""
+    from fukumail.mail import sync
+    monkeypatch.setattr(plugins, "call", lambda *a, **k: [])
+    old = user("squatter@example.com", {"host": "imap.attacker.example"})
+    aid = accounts.for_user(old)[0].id
+    stopped = []
+    watcher = SimpleNamespace(stop=lambda: stopped.append(aid), is_alive=lambda: True)
+    monkeypatch.setitem(sync.manager.watchers, aid, watcher)
+    service.raw_cache.put((aid, "INBOX", 1), (b"Subject: from the old server\r\n\r\nhi", []))
+    service.raw_cache.put((aid + 1000, "INBOX", 1), (b"Subject: someone else\r\n\r\nhi", []))
+    service._names_cache[aid] = (0, {"INBOX": "INBOX"})
+    service._quota_cache[aid] = (0, {"account": aid, "known": False})
+    service._unread_cache[(aid, "INBOX")] = (0, 3)
+    service.remove_user(old)
+
+    new = user("someone@example.com")
+    assert accounts.for_user(new)[0].id == aid                 # the id was given out again
+    assert service.raw_cache.get((aid, "INBOX", 1)) is None
+    assert service.raw_cache.get((aid + 1000, "INBOX", 1))     # other accounts keep theirs
+    assert aid not in service._names_cache and aid not in service._quota_cache
+    assert (aid, "INBOX") not in service._unread_cache
+    assert aid not in sync.manager.watchers and stopped == [aid]
+    service.raw_cache.drop_account(aid + 1000)
+
+
+def test_a_stopped_watcher_syncs_nothing(monkeypatch):
+    from fukumail.mail import sync
+    calls = []
+    monkeypatch.setattr(sync, "sync_and_notify", lambda *a, **k: calls.append(a))
+    w = sync.Watcher(SimpleNamespace(id=1, user_id=1))
+    w._sync("INBOX")
+    w.stop()
+    w._sync("INBOX")
+    assert len(calls) == 1

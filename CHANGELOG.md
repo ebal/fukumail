@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A removed person's mail can no longer reach the next person to sign in. FukuMail can give a removed account's number to the next new account, and the messages, folder names and counts it kept in memory for the old account stayed under that number. Its live inbox watcher also kept running and could fill the new account's list from the old server. That old server could have been one an attacker typed at sign-in, before the real owner took the address back. Removing a person now clears all of that and stops the watcher.
+
 ## [0.36.0] - 2026-12-14
 
 ### Added

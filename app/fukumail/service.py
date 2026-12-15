@@ -81,6 +81,11 @@ class _RawCache:
             for key in [k for k in self.data if k[0] == account_id and k[1] == folder]:
                 self._pop(key)
 
+    def drop_account(self, account_id):
+        with self.lock:
+            for key in [k for k in self.data if k[0] == account_id]:
+                self._pop(key)
+
 
 raw_cache = _RawCache()
 
@@ -1293,12 +1298,25 @@ def remove_user(user_id):
             db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
         db.run("DELETE FROM folder_state WHERE account_id=?", (aid,))
         imap.pool.drop(aid)
+        forget_account(aid)
     # Account ids can be given out again, so per-account plugin data must go now.
     plugins.call("user_removed", user_id, ids)
     db.run("DELETE FROM sessions WHERE user_id=? AND kind='user'", (user_id,))
     db.run("DELETE FROM message_tags WHERE user_id=?", (user_id,))
     db.run("DELETE FROM plugin_data WHERE user_id=?", (user_id,))
     db.run("DELETE FROM users WHERE id=?", (user_id,))
+
+
+def forget_account(account_id):
+    """Drops what is kept in memory for an account: SQLite may give its id to the next
+    account made, which must not see this one's mail, folders or counts. Its IDLE watcher
+    stops too, so it can't fill the reused id's cache from the old server."""
+    raw_cache.drop_account(account_id)
+    _names_cache.pop(account_id, None)
+    _quota_cache.pop(account_id, None)
+    for key in [k for k in _unread_cache if k[0] == account_id]:
+        _unread_cache.pop(key, None)
+    sync.manager.forget(account_id)
 
 
 def sign_out_others(user, current_token):

@@ -171,7 +171,10 @@ class Watcher(threading.Thread):
         self.state["mode"] = "stopped"
 
     def _sync(self, inbox):
-        """A failed sync is logged; it must not end the IDLE session."""
+        """A failed sync is logged; it must not end the IDLE session. A stopped watcher
+        writes nothing: its account may be gone and its id given to someone else."""
+        if self.stopping:
+            return
         try:
             sync_and_notify(self.acc, inbox)
         except Exception as exc:  # noqa: BLE001
@@ -214,6 +217,15 @@ class Manager:
                     self.watchers[acc.id] = w
                     w.start()
         self.wake.set()   # an active user gets a sync round now
+
+    def forget(self, account_id):
+        """An account was removed: stop its watcher and forget when it was synced."""
+        with self._lock:
+            w = self.watchers.pop(account_id, None)
+            self._nudged = [(a, f) for a, f in self._nudged if a.id != account_id]
+        self.last_sync.pop(account_id, None)
+        if w:
+            w.stop()
 
     def watcher_state(self, account_id):
         w = self.watchers.get(account_id)
