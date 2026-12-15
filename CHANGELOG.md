@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-15
+
 ### Changed
 
 - Failed sign-ins are kept in the database, so restarting FukuMail no longer resets the sign-in limits. This covers people's addresses, each visitor, the admin sign-in per visitor, and two-step codes. The admin sign-in's limit across all visitors still clears on restart, so the administrator can always get back in.
