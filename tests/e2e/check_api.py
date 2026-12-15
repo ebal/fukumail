@@ -967,6 +967,21 @@ call("POST", f"{MU}/unmute", {"thread": "<party-1@friends.example>"}, expect=404
 call("POST", f"{MU}/mute", {"account": acc, "folder": "INBOX"}, expect=400)
 check("mute: MCP tool", "mute_conversation" in tools)
 
+# --- pin to top: a pinned message is listed first until it is unpinned ------------------
+PN = "/api/plugins/pin"
+party = until(lambda: inbox_item("Party plans"))
+call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX", "uid": party["uid"]})
+view = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={party['uid']}")
+check("pin: the reader knows it is pinned", view.get("plugins", {}).get("pin") == {"pinned": True}, view.get("plugins", {}).get("pin"))
+pinned = call("GET", f"{PN}/pinned?account={acc}&folder=INBOX")["items"]
+check("pin: listed for its folder", [i["subject"] for i in pinned] == ["Party plans"], pinned)
+check("pin: not in another folder", call("GET", f"{PN}/pinned?account={acc}&folder={quote(chosen)}")["items"] == [])
+call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX", "uid": party["uid"], "pinned": False})
+check("pin: unpinned", call("GET", f"{PN}/pinned?account={acc}&folder=INBOX")["items"] == [])
+call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX"}, expect=400)
+call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX", "uid": 999999}, expect=404)
+check("pin: MCP tools", {"pin_message", "list_pinned"} <= set(tools))
+
 # --- tracker stats: scan the Inbox, count pixels and tagged links ------------------
 TS = "/api/plugins/tracker-stats"
 with smtplib.SMTP("greenmail", 3025) as s:

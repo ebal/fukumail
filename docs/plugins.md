@@ -133,7 +133,8 @@ the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions
 (`startup`, `fulltext_provider`), `list-unsubscribe` (`message_view` plus a route), `push`
 (`new_mail`), `later` (a background thread, a page, and buttons in the composer and reader),
 `mute` (`new_mail` with a thread, `message_view`, and an export that `push` asks so muted
-conversations stay quiet), `undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
+conversations stay quiet), `pin` (a list transform that puts rows first and marks them, with
+`app.relist()` when its data changes), `undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
 `backup` (admin-only routes with `Depends(current_admin)`), `update-check` (`notices` and a daily
 check over the network, off by default), `screener` (`new_mail` with a
 thread, and filters through the Sieve plugin's exports).
@@ -198,6 +199,7 @@ FukuMail.plugin('hello', (app, settings) => {
 | `ready` | the app API |
 | `folder` | `{account, folder, label, role}` |
 | `list` | `{items, folder}` |
+| `removed` | `{keys}`: messages left the list (archived, moved, deleted), just before it is drawn again. Keys are `app.keyOf(item)` |
 | `message` | `{msg, el, banners, extra, reload(opts)}`; `extra` is the slot next to the sender's name |
 | `compose` | the composer |
 | `sent` | the payload that was sent |
@@ -224,6 +226,8 @@ app.addNavSection({
 
 // Change the message list before it is drawn (conversations groups by thread).
 // A row with `members: [...]` stands for several messages; every action applies to all.
+// A row's `marks: [{icon, label}]` show as small icons beside the date (pin uses one).
+// Transforms run whenever the list is drawn; call app.relist() when your own data changed.
 app.addListTransform((items, { folder }) => items);
 
 // Items for a folder's right-click menu in the sidebar (see folder-colors; on a phone, a
@@ -264,7 +268,7 @@ state in `api.storage(user.id)`. Admin settings in `plugin.yaml` are for the who
 `app.compose({to, subject, text})`, `app.editor({format, html, text, onChange, placeholder})` (a formatted-text editor of your own: put its `toolbar` and `el` on the page; `value()` gives `{text, html}`), `app.archive()`, `app.trash(items, {permanent})`,
 `app.junk()`, `app.notJunk()`, `app.toggleRead()`,
 `app.toggleFlag()`, `app.tagItems(tagId, add)`, `app.goRole('inbox')`, `app.toggleFocus()`, `app.toggleRail()`,
-`app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`,
+`app.fontStep(±0.05)`, `app.setViewMode('html'|'text')`, `app.openSettings(tab)`, `app.refresh()`, `app.relist()` (run the list transforms again),
 `app.openView(id)` (a page added with `addView`), `app.openMessage({account, folder, uid})` (opens that message in its folder),
 `app.search(q)` (searches all folders, as if typed in the search box).
 

@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replies then go straight to Archive, unread, with no push notification. A muted message
   says so, with an Unmute button; Settings → Muted lists them. Muting offers Undo. Agents
   can mute through the `mute_conversation` MCP tool.
+- Pin to top: the pin in the reader's toolbar keeps a message at the top of its folder, with a
+  small pin beside its date, until you unpin it. Agents can pin through the `pin_message` and
+  `list_pinned` MCP tools.
+- For plugins: rows can carry `marks` (small icons beside the date), `app.relist()` runs the
+  list transforms again, and a `removed` event says which messages left the list.
+
+### Fixed
+
+- With conversations grouped, scrolling to the end of a long folder loads more again, and
+  "Load more" shows when it should: both compared rows with messages.
 
 ## [0.39.0] - 2026-12-15
 

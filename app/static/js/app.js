@@ -479,7 +479,7 @@ function rowHtml(i) {
   const cls = ['msg', i.seen ? '' : 'unread', S.open?.key === key ? 'selected' : '', S.checked.has(key) ? 'checked' : ''].join(' ');
   return `<li class="${cls}" data-key="${esc(key)}" draggable="true"${S.open?.key === key ? ' aria-current="true"' : ''}>
     ${avatar(who)}
-    <div class="line1"><span class="from">${esc(displayName(who) || '(no sender)')}</span>${i.members?.length > 1 ? `<span class="thread-count" title="${i.members.length} messages in this conversation">${i.members.length}</span>` : ''}${i.flagged ? `<span class="flag">${icon('star')}</span>` : ''}<span class="date">${esc(shortDate(i.date))}</span></div>
+    <div class="line1"><span class="from">${esc(displayName(who) || '(no sender)')}</span>${i.members?.length > 1 ? `<span class="thread-count" title="${i.members.length} messages in this conversation">${i.members.length}</span>` : ''}${i.flagged ? `<span class="flag">${icon('star')}</span>` : ''}${(i.marks || []).map((m) => `<span class="mark" title="${esc(m.label)}" aria-label="${esc(m.label)}">${icon(m.icon)}</span>`).join('')}<span class="date">${esc(shortDate(i.date))}</span></div>
     ${rowActionsHtml(i)}
     <div class="subject">${i.has_attachments ? icon('clip') : ''}${i.answered ? icon('reply') : ''}<span class="s">${esc(i.subject || '(no subject)')}</span></div>
     ${i.snippet ? `<div class="snippet">${esc(i.snippet)}</div>` : ''}
@@ -532,7 +532,7 @@ function renderList() {
     return;
   }
   el.list.innerHTML = items.map(rowHtml).join('');
-  el.extra.innerHTML = (items.length < S.list.total ? '<div class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></div>' : '') + searchNote();
+  el.extra.innerHTML = (S.list.raw.length < S.list.total ? '<div class="list-foot"><button class="btn btn-sm" data-act="more">Load more</button></div>' : '') + searchNote();
   renderBulk();
 }
 
@@ -548,6 +548,7 @@ function removeItems(keys) {
   const shown = (i) => (i.members || [i]).some((m) => set.has(keyOf(m)));
   const idx = S.list.items.findIndex(shown);
   S.list.raw = S.list.raw.filter((i) => !set.has(keyOf(i)));
+  emit('removed', { keys: [...set] });
   S.list.items = transform(S.list.raw);
   S.list.total = Math.max(0, S.list.total - set.size);
   for (const k of keys) S.checked.delete(k);
@@ -2025,7 +2026,7 @@ function bind() {
   });
   el.list.addEventListener('dragend', () => $$('.dragging', el.list).forEach((x) => x.classList.remove('dragging')));
   el.scroll.addEventListener('scroll', () => {
-    if (S.list.loading || S.list.items.length >= S.list.total) return;
+    if (S.list.loading || S.list.raw.length >= S.list.total) return;
     if (el.scroll.scrollTop + el.scroll.clientHeight > el.scroll.scrollHeight - 300) loadList({ append: true });
   });
 
@@ -2161,7 +2162,8 @@ const appApi = {
     return true;
   },
   util: { textToHtml, displayName, shortDate, longDate, avatar, fileSize, debounce, hashIndex, timeOf, clockOptions, clock: getClock },
-  renderList, loadList, expand, moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
+  renderList, loadList, expand,
+  relist() { S.list.items = transform(S.list.raw); renderList(); },   // run the list transforms again (a plugin's data changed) moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
   tagMenu: (a) => tagMenu(a || $('[data-act="tag"]') || el.list),
   toggleRead: () => setFlag('\\Seen'), toggleFlag: () => setFlag('\\Flagged'), setFlag, tagItems,
   toggleFocus, setViewMode, goRole, goFolder, selectAll, selection, toggleCheck, keyOf, itemByKey, refresh: () => { loadFolders(); loadList(); },

@@ -1,0 +1,10 @@
+id: pin
+name: Pin to top
+description: >-
+  Pin a message to keep it at the top of its folder, like a quiet to-do, until you unpin
+  it. Pin and unpin from the message.
+version: 1.0.0
+author: FukuMail
+category: productivity
+enabled_by_default: true
+settings: []
