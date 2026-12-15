@@ -273,6 +273,7 @@ Built-in plugins:
 | `templates` | Saved replies and snippets, inserted from the composer with their formatting; `{first_name}`, `{my_name}` and `{date}` are filled in. Agents can list them over MCP |
 | `undo-send` | Holds a sent message a few seconds on the server, with an Undo button; each person picks the delay |
 | `push` | Push notifications for new mail (Web Push, end-to-end encrypted; needs HTTPS) |
+| `mute` | Mute a conversation from the reader: it leaves the Inbox, and new replies go straight to Archive, unread, without a notification. Settings → Muted lists them |
 | `backup` | A nightly, checked, compressed copy of the database in `data/backups` |
 | `update-check` | Off by default. Once a day, looks up FukuMail's release tags and says on Admin → Welcome when a newer version is out, with how to update. Optionally tells people in Settings → About too. It contacts GitHub, which sees your server's address; the tags address can point to a mirror. It never updates FukuMail by itself |
 | `feeds` | RSS and Atom feeds: folders, starred items, OPML, background updates, `j`/`k` to move between items |

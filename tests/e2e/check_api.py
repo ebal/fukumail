@@ -928,6 +928,45 @@ check("screener: MCP tools", {"list_new_senders", "screen_sender"} <= set(tools)
 call("POST", f"{SC}/forget", {"email": "stranger@unknown.example"})
 check("screener: turns off", call("PUT", f"{SC}/me", {"on": False}).get("on") is False)
 
+# --- mute a conversation: it leaves the Inbox, and new replies skip it --------------
+MU = "/api/plugins/mute"
+
+
+def deliver_thread(subject, msgid, reply_to=None):
+    refs = f"In-Reply-To: {reply_to}\r\nReferences: {reply_to}\r\n" if reply_to else ""
+    with smtplib.SMTP("greenmail", 3025) as s:
+        s.sendmail("ann@friends.example", ["me@example.com"],
+                   f"From: ann@friends.example\r\nTo: me@example.com\r\nSubject: {subject}\r\nMessage-ID: {msgid}\r\n{refs}\r\nHi\r\n".encode())
+
+
+def inbox_item(subject):
+    return next((i for i in call("GET", f"/api/messages?account={acc}&folder=INBOX&limit=30")["items"] if i["subject"] == subject), None)
+
+
+deliver_thread("Party plans", "<party-1@friends.example>")
+first = until(lambda: inbox_item("Party plans"))
+check("mute: the conversation arrives", first, first)
+view = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={first['uid']}") if first else {}
+check("mute: the reader knows it isn't muted", view.get("plugins", {}).get("mute") == {"thread": "<party-1@friends.example>", "muted": False},
+      view.get("plugins", {}).get("mute"))
+r = call("POST", f"{MU}/mute", {"account": acc, "folder": "INBOX", "uid": first["uid"]}) if first else {}
+check("mute: muting archives it", r.get("archived") == 1 and not inbox_item("Party plans"), r)
+check("mute: listed in Settings", [m["subject"] for m in call("GET", f"{MU}/muted")["muted"]] == ["Party plans"])
+deliver_thread("Re: Party plans", "<party-2@friends.example>", "<party-1@friends.example>")
+deliver("ann@friends.example", "Not muted")
+check("mute: other mail still comes to the Inbox", until(lambda: inbox_has("Not muted")))
+time.sleep(3)
+check("mute: a new reply skips the Inbox", not until(lambda: inbox_item("Re: Party plans"), secs=6))
+chosen = call("GET", "/api/me")["prefs"]["folder_actions"][str(acc)]["archive"]      # the person's archive folder
+in_archive = [i for i in call("GET", f"/api/messages?account={acc}&folder={quote(chosen)}&limit=50")["items"] if "Party plans" in i["subject"]]
+check("mute: ...it waits in Archive, unread", len(in_archive) == 2 and any(i["subject"] == "Re: Party plans" and not i.get("seen") for i in in_archive),
+      in_archive)
+r = call("POST", f"{MU}/unmute", {"thread": "<party-1@friends.example>", "undo": True})
+check("mute: Undo brings back what muting archived", r.get("back") == 1 and until(lambda: inbox_item("Party plans")), r)
+call("POST", f"{MU}/unmute", {"thread": "<party-1@friends.example>"}, expect=404)
+call("POST", f"{MU}/mute", {"account": acc, "folder": "INBOX"}, expect=400)
+check("mute: MCP tool", "mute_conversation" in tools)
+
 # --- tracker stats: scan the Inbox, count pixels and tagged links ------------------
 TS = "/api/plugins/tracker-stats"
 with smtplib.SMTP("greenmail", 3025) as s:

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mute a conversation: the bell in the reader's toolbar archives the conversation, and new
+  replies then go straight to Archive, unread, with no push notification. A muted message
+  says so, with an Unmute button; Settings → Muted lists them. Muting offers Undo. Agents
+  can mute through the `mute_conversation` MCP tool.
+
 ## [0.39.0] - 2026-12-15
 
 ### Added

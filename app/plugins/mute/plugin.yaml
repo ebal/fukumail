@@ -1,0 +1,11 @@
+id: mute
+name: Mute a conversation
+description: >-
+  Mute a conversation you don't need to follow: it leaves the Inbox, and new replies go
+  straight to Archive, unread, without a notification. Unmute it from the message or from
+  Settings → Muted.
+version: 1.0.0
+author: FukuMail
+category: productivity
+enabled_by_default: true
+settings: []

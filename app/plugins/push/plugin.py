@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException
 
 from fukumail import db, net, security
+from fukumail.plugins import plugins
 from fukumail.security import browser_user, current_user
 
 SCHEMA = """
@@ -177,10 +178,15 @@ def register(api):
     def new_mail(acc, folder, count):
         if folder.upper() != "INBOX" or not db.one("SELECT 1 FROM plugin_push_subs WHERE user_id=?", (acc.user_id,)):
             return
-        rows = db.q("""SELECT account_id, folder, uid, subject, from_name, from_addr, flags, date FROM messages
+        rows = db.q("""SELECT account_id, folder, uid, subject, from_name, from_addr, flags, date,
+                              COALESCE(NULLIF(thread, ''), msgid) thread FROM messages
                        WHERE account_id=? AND folder=? ORDER BY uid DESC LIMIT ?""", (acc.id, folder, min(int(count), 20)))
         cutoff = time.time() - RECENT
         fresh = [r for r in rows if "\\Seen" not in (r["flags"] or "") and (r["date"] or 0) >= cutoff]
+        muted = plugins.exported("mute").get("muted_threads")      # muted conversations stay quiet
+        if muted and fresh:
+            quiet = muted(acc.user_id, [r["thread"] for r in fresh])
+            fresh = [r for r in fresh if r["thread"] not in quiet]
         if fresh:
             message = notification(fresh, bool(api.settings.get("show_content", True)))
             threading.Thread(target=send_all, args=(acc.user_id, message), name="push", daemon=True).start()
