@@ -109,7 +109,7 @@ To run a second copy on the same machine, for example to try a new version, firs
 
 ### First-time setup (5 minutes)
 
-1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`). When setup is done, `ADMIN_ENABLED=false` in `.env` switches the admin area off until you need it again. The admin sign-in allows 5 wrong tries per visitor in 15 minutes, and 100 an hour from everyone together; a restart clears both.
+1. Open `http://<host>:8780/admin` and sign in with `ADMIN_PASSWORD`. To ask for a code from an authenticator app too, set `ADMIN_TOTP_SECRET` (see `.env.example`). When setup is done, `ADMIN_ENABLED=false` in `.env` switches the admin area off until you need it again. The admin sign-in allows 5 wrong tries per visitor in 15 minutes, and 100 an hour from everyone together. A restart clears only the second, so a flood of wrong guesses can't keep you out for long.
 2. **Mail servers**: check the IMAP and SMTP settings and press **Test** next to each. You should see `Connected in … ms`.
 3. **Plugins**: switch on what you want.
 4. Open `http://<host>:8780/` and sign in with your normal email address and password. FukuMail checks them against your mail server and stores them encrypted with `APP_SECRET`.
@@ -304,7 +304,7 @@ server works, such as Ollama.
 - Mail passwords are stored encrypted (Fernet, key derived from `APP_SECRET`) because the API, MCP and long sessions need them. Changing `APP_SECRET` signs everyone out.
 - HTML mail is sanitised server-side and shown in a sandboxed frame that can't run scripts. A strict CSP blocks remote loads unless allowed.
 - State-changing requests from the browser need an `X-FukuMail` header (CSRF protection). Sign-in is rate-limited: 5 failed tries for one address from one IP, and 30 from one IP for any addresses, then a wait of up to 15 minutes. People behind a shared address (an office) don't lock each other out.
-- **One container.** The sign-in and token rate limiters and the live-update bus live in one process: a restart clears failed-sign-in counts, and a second worker would halve every limit and split live updates in two. FukuMail is designed to scale up, not out.
+- **One container.** The live-update bus and the working copy of the sign-in rate limits live in one process. Failed sign-ins are also kept in the database, so a restart doesn't reset them, but a second worker would still split live updates in two and let each worker count on its own. FukuMail is designed to scale up, not out.
 - Don't expose port 8780 to the internet without HTTPS in front of it.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

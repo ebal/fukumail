@@ -286,6 +286,14 @@ MIGRATIONS = [
            detail TEXT NOT NULL DEFAULT '');
        CREATE INDEX IF NOT EXISTS agent_activity_user ON agent_activity(user_id, at);
        CREATE INDEX IF NOT EXISTS agent_activity_at ON agent_activity(at);""",
+    # 8: failed sign-ins (security.RateLimiter with a name), so a restart doesn't reset the
+    # count. A row lives one limiter window (15 minutes) and goes as new ones come in.
+    """CREATE TABLE IF NOT EXISTS login_failures (
+           limiter TEXT NOT NULL,
+           key TEXT NOT NULL,
+           at REAL NOT NULL);
+       CREATE INDEX IF NOT EXISTS login_failures_at ON login_failures(limiter, at);
+       CREATE INDEX IF NOT EXISTS login_failures_key ON login_failures(limiter, key);""",
 ]
 
 

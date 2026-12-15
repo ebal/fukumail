@@ -3,8 +3,10 @@ import base64
 import binascii
 import hashlib
 import hmac
+import logging
 import os
 import secrets
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -16,6 +18,8 @@ from fastapi import HTTPException, Request
 
 from . import db, legacy, tokens
 from .config import config
+
+log = logging.getLogger("fukumail.security")
 
 SESSION_COOKIE = "fukumail_session"
 ADMIN_COOKIE = "fukumail_admin"
@@ -294,14 +298,44 @@ class RateLimiter:
     """Slows down password guessing: after 5 failures from one address, wait.
 
     Remembers at most `max_keys` addresses, so many addresses can't grow it without end:
-    expired entries go first, then the ones whose last failure is oldest."""
+    expired entries go first, then the ones whose last failure is oldest.
 
-    def __init__(self, max_failures=5, window=900, max_keys=10000):
+    A limiter with a `name` also keeps its failures in the database (login_failures), so a
+    restart doesn't wipe the count: it reads back what is still inside its window the first
+    time it is used. The database is a copy: if it can't be written, the limit still holds
+    in memory and the sign-in goes on."""
+
+    def __init__(self, max_failures=5, window=900, max_keys=10000, name=None):
         self.max_failures = max_failures
         self.window = window
         self.max_keys = max_keys
+        self.name = name
         self._fails = {}
         self._lock = threading.Lock()
+        self._loaded = name is None
+
+    def _load(self):
+        """Once, under the lock: the failures still inside the window, newest keys kept."""
+        self._loaded = True
+        try:
+            rows = db.q("SELECT key, at FROM login_failures WHERE limiter=? AND at>? ORDER BY at",
+                        (self.name, time.time() - self.window))
+        except sqlite3.Error as exc:
+            log.warning("Can't read the %s sign-in failures: %s", self.name, exc)
+            return
+        for row in rows:
+            self._fails.setdefault(row["key"], []).append(row["at"])
+        if len(self._fails) > self.max_keys:
+            newest = sorted(self._fails.items(), key=lambda kv: kv[1][-1])[-self.max_keys:]
+            self._fails = dict(newest)
+
+    def _store(self, sql, params):
+        if self.name is None:
+            return
+        try:
+            db.run(sql, params)
+        except sqlite3.Error as exc:
+            log.warning("Can't save the %s sign-in failures: %s", self.name, exc)
 
     def _trim(self, now):
         if len(self._fails) < self.max_keys:
@@ -315,6 +349,8 @@ class RateLimiter:
     def check(self, key):
         now = time.time()
         with self._lock:
+            if not self._loaded:
+                self._load()
             fails = [t for t in self._fails.get(key, []) if now - t < self.window]
             if fails:
                 self._fails[key] = fails
@@ -327,25 +363,32 @@ class RateLimiter:
     def fail(self, key):
         now = time.time()
         with self._lock:
+            if not self._loaded:
+                self._load()
             if key not in self._fails:
                 self._trim(now)
             self._fails.setdefault(key, []).append(now)
+        # Expired rows go as new ones come, so the table holds one window's failures at most.
+        self._store("DELETE FROM login_failures WHERE limiter=? AND at<=?", (self.name, now - self.window))
+        self._store("INSERT INTO login_failures(limiter, key, at) VALUES(?,?,?)", (self.name, key, now))
 
     def ok(self, key):
         with self._lock:
             self._fails.pop(key, None)
+        self._store("DELETE FROM login_failures WHERE limiter=? AND key=?", (self.name, key))
 
 
-login_limiter = RateLimiter()                  # the admin sign-in: one password, so per visitor
+login_limiter = RateLimiter(name="admin-visitor")   # the admin sign-in: one password, so per visitor
 # ...and across all visitors: guesses spread over many addresses still meet a limit. Someone
-# could use it to keep the administrator out for an hour; restarting FukuMail clears it.
+# could use it to keep the administrator out for an hour; restarting FukuMail clears it, so
+# this one is kept in memory only.
 admin_limiter = RateLimiter(max_failures=100, window=3600)
 ADMIN_KEY = "admin"
 # People sign in per address and visitor, so one person's typos behind a shared address
 # (an office, carrier NAT) don't lock out everyone else there. The wider per-visitor limit
 # still stops someone trying many addresses from one place.
-user_limiter = RateLimiter()                   # 5 failures for one address from one visitor
-visitor_limiter = RateLimiter(max_failures=30)  # 30 failures from one visitor, any address
+user_limiter = RateLimiter(name="user")                      # 5 failures for one address from one visitor
+visitor_limiter = RateLimiter(max_failures=30, name="visitor")  # 30 failures from one visitor, any address
 
 
 def _user_key(ip, email):

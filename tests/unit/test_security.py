@@ -159,3 +159,74 @@ def test_https_checklist_item(monkeypatch, scheme, base_url, done):
     assert ("hint" in item) is (not done)
     if not done:
         assert "FORWARDED_ALLOW_IPS" in item["hint"]
+
+
+# ---- failed sign-ins kept in the database ------------------------------------------
+
+@pytest.fixture
+def fresh_db(tmp_path, monkeypatch):
+    from fukumail import db
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    yield db
+    db._local.conn.close()
+    db._local.conn = None
+
+
+def test_failures_survive_a_restart(fresh_db):
+    before = security.RateLimiter(max_failures=3, window=60, name="t")
+    for _ in range(3):
+        before.fail("198.51.100.7|a@example.com")
+    after = security.RateLimiter(max_failures=3, window=60, name="t")      # FukuMail started again
+    with pytest.raises(HTTPException) as exc:
+        after.check("198.51.100.7|a@example.com")
+    assert exc.value.status_code == 429
+    after.check("198.51.100.7|b@example.com")                              # other keys are free
+    security.RateLimiter(max_failures=3, window=60, name="other").check("198.51.100.7|a@example.com")
+
+
+def test_a_good_sign_in_clears_the_stored_failures(fresh_db):
+    rl = security.RateLimiter(max_failures=2, window=60, name="t")
+    rl.fail("k")
+    rl.fail("k")
+    rl.ok("k")
+    assert fresh_db.one("SELECT COUNT(*) n FROM login_failures")["n"] == 0
+    security.RateLimiter(max_failures=2, window=60, name="t").check("k")
+
+
+def test_expired_failures_are_neither_read_nor_kept(fresh_db, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(security.time, "time", lambda: now[0])
+    rl = security.RateLimiter(max_failures=2, window=60, name="t")
+    rl.fail("old")
+    rl.fail("old")
+    now[0] += 61
+    security.RateLimiter(max_failures=2, window=60, name="t").check("old")   # nothing read back
+    rl.fail("new")                                                          # and the old rows go
+    assert [r["key"] for r in fresh_db.q("SELECT key FROM login_failures")] == ["new"]
+
+
+def test_a_broken_database_still_limits_in_memory(fresh_db, monkeypatch, caplog):
+    import sqlite3
+
+    def broken(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(security.db, "run", broken)
+    monkeypatch.setattr(security.db, "q", broken)
+    rl = security.RateLimiter(max_failures=2, window=60, name="t")
+    rl.check("k")
+    rl.fail("k")
+    rl.fail("k")
+    with pytest.raises(HTTPException):
+        rl.check("k")
+    assert "sign-in failures" in caplog.text
+
+
+def test_which_limiters_are_kept(fresh_db):
+    assert security.user_limiter.name and security.visitor_limiter.name and security.login_limiter.name
+    assert security.admin_limiter.name is None      # a restart must still let the administrator in
+    rl = security.RateLimiter(max_failures=2, window=60)
+    rl.fail("k")
+    assert fresh_db.one("SELECT COUNT(*) n FROM login_failures")["n"] == 0

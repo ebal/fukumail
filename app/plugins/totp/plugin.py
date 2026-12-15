@@ -37,7 +37,7 @@ RECOVERY_CODES = 10
 FRESH = 600                 # seconds after signing in when the password needn't be typed again
 PENDING = 900               # seconds a key shown for setup stays the same across reloads
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"          # no 0/o, 1/l/i
-codes_limiter = RateLimiter(max_failures=5, window=900)
+codes_limiter = RateLimiter(max_failures=5, window=900, name="totp")   # kept across restarts
 
 
 _check_lock = threading.Lock()
