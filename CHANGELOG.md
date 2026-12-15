@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-15
+
 ### Added
 
 - Mute a conversation: the bell in the reader's toolbar archives the conversation, and new
