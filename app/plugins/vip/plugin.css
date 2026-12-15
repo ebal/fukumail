@@ -1,0 +1,3 @@
+/* VIP senders: the badge beside a VIP's name in the reader */
+.vip-badge { gap: .25rem; margin-left: .4rem; color: var(--accent); background: var(--accent-soft); border: 0; vertical-align: middle; }
+.vip-badge .i { width: .8rem; height: .8rem; }

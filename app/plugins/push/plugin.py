@@ -187,6 +187,9 @@ def register(api):
         if muted and fresh:
             quiet = muted(acc.user_id, [r["thread"] for r in fresh])
             fresh = [r for r in fresh if r["thread"] not in quiet]
+        only = plugins.exported("vip").get("push_filter")         # "only VIPs" leaves the rest quiet
+        if only and fresh:
+            fresh = only(acc.user_id, fresh)
         if fresh:
             message = notification(fresh, bool(api.settings.get("show_content", True)))
             threading.Thread(target=send_all, args=(acc.user_id, message), name="push", daemon=True).start()

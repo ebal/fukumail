@@ -982,6 +982,27 @@ call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX"}, expect=400)
 call("POST", f"{PN}/pin", {"account": acc, "folder": "INBOX", "uid": 999999}, expect=404)
 check("pin: MCP tools", {"pin_message", "list_pinned"} <= set(tools))
 
+# --- VIP senders: a short list per person -------------------------------------------------
+VP = "/api/plugins/vip"
+check("vip: none at first", call("GET", f"{VP}/")["vips"] == [])
+view = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={party['uid']}")
+check("vip: the reader knows the sender isn't one", view.get("plugins", {}).get("vip") == {"email": "ann@friends.example", "vip": False},
+      view.get("plugins", {}).get("vip"))
+r = call("POST", f"{VP}/set", {"email": "Ann@Friends.example", "name": "Ann"})
+check("vip: added, lower-case", r == {"ok": True, "email": "ann@friends.example", "vip": True}, r)
+view = call("GET", f"/api/message?account={acc}&folder=INBOX&uid={party['uid']}")
+check("vip: the reader says so", view.get("plugins", {}).get("vip", {}).get("vip") is True)
+found = call("GET", f"/api/messages?folder=__unified__&q={quote('from:ann@friends.example')}&limit=50")["items"]
+check("vip: the VIP view finds their mail", any(i["subject"] == "Party plans" for i in found), [i["subject"] for i in found])
+check("vip: only VIPs notify", call("POST", f"{VP}/settings", {"push_only": True}).get("push_only") is True
+      and call("GET", f"{VP}/")["push_only"] is True)
+call("POST", f"{VP}/settings", {"push_only": False})
+call("POST", f"{VP}/set", {"email": "not an address"}, expect=400)
+call("POST", f"{VP}/set", {"email": "ann@friends.example", "vip": False})
+call("POST", f"{VP}/set", {"email": "ann@friends.example", "vip": False}, expect=404)
+check("vip: removed", call("GET", f"{VP}/")["vips"] == [])
+check("vip: MCP tools", {"list_vips", "set_vip"} <= set(tools))
+
 # --- tracker stats: scan the Inbox, count pixels and tagged links ------------------
 TS = "/api/plugins/tracker-stats"
 with smtplib.SMTP("greenmail", 3025) as s:

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pin to top: the pin in the reader's toolbar keeps a message at the top of its folder, with a
   small pin beside its date, until you unpin it. Agents can pin through the `pin_message` and
   `list_pinned` MCP tools.
+- VIP senders: mark the few people who matter most from the reader's toolbar or Settings →
+  VIP. Their mail gets a VIP badge, the VIP view in the sidebar shows it from every Inbox,
+  and push notifications can come only for them. Agents can use the `list_vips` and
+  `set_vip` MCP tools.
 - For plugins: rows can carry `marks` (small icons beside the date), `app.relist()` runs the
   list transforms again, and a `removed` event says which messages left the list.
 

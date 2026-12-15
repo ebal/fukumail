@@ -134,7 +134,8 @@ the message or the send. Examples: `dav` (pages under Apps, `contact_suggestions
 (`new_mail`), `later` (a background thread, a page, and buttons in the composer and reader),
 `mute` (`new_mail` with a thread, `message_view`, and an export that `push` asks so muted
 conversations stay quiet), `pin` (a list transform that puts rows first and marks them, with
-`app.relist()` when its data changes), `undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
+`app.relist()` when its data changes), `vip` (a sidebar section that is a search, row marks, and an export
+`push` asks before it notifies), `undo-send` (a `beforeSend` interceptor that takes over sending, with a one-second background thread),
 `backup` (admin-only routes with `Depends(current_admin)`), `update-check` (`notices` and a daily
 check over the network, off by default), `screener` (`new_mail` with a
 thread, and filters through the Sieve plugin's exports).

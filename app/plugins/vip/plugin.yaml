@@ -1,0 +1,10 @@
+id: vip
+name: VIP senders
+description: >-
+  Mark the few people who matter most as VIPs. Their mail gets a small badge, the VIP view
+  in the sidebar shows it from every Inbox, and push notifications can come only for them.
+version: 1.0.0
+author: FukuMail
+category: productivity
+enabled_by_default: true
+settings: []
