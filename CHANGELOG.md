@@ -145,7 +145,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **Breaking:** POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/halcyon.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.
+- **Breaking:** POP3. FukuMail speaks only IMAP now: features such as server-side filters, the Screener, tracker stats and instant new mail need IMAP, and POP3 mail had to be kept in FukuMail's own database. Signing in with POP3 is refused with a clear message, and so is an account that was set up with POP3: signing in again with the IMAP server of the same address moves it over. Mail that a POP3 account downloaded stays in the `local_messages` table of `data/fukumail.db`, untouched. `mail.pop3` in `config.yaml` is ignored, with a warning in the log, and so is `mail.imap.enabled`.
 
 ## [0.30.0] - 2026-12-12
 
@@ -367,8 +367,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A fresh clone now starts. Git didn't keep the empty `data/` folder, so Docker created it as root and Halcyon, which runs as your user, couldn't create its database. The folder is now part of the repository, so it belongs to whoever clones it.
-- If the data folder can't be written anyway, Halcyon stops with one sentence that says how to fix it, instead of a traceback: set `PUID` and `PGID` in `.env` to the folder's owner, or `chown` a folder Docker made as root.
+- A fresh clone now starts. Git didn't keep the empty `data/` folder, so Docker created it as root and FukuMail, which runs as your user, couldn't create its database. The folder is now part of the repository, so it belongs to whoever clones it.
+- If the data folder can't be written anyway, FukuMail stops with one sentence that says how to fix it, instead of a traceback: set `PUID` and `PGID` in `.env` to the folder's owner, or `chown` a folder Docker made as root.
 
 ### Changed
 
@@ -406,14 +406,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Licence: Halcyon is now free software under the GNU Affero General Public License v3.0 (`LICENSE`).
+- Licence: FukuMail is now free software under the GNU Affero General Public License v3.0 (`LICENSE`).
 - `SECURITY.md`: which versions get security fixes, and how to report a vulnerability privately.
 
 ## [0.18.1] - 2026-12-09
 
 ### Fixed
 
-- Sending on Wi-Fi without internet (on a plane before you pay, or at a hotel sign-in page): with Undo send on, the message failed with "You are offline" instead of going to the Outbox. It goes to the Outbox now, and the Outbox is sent as soon as Halcyon reaches the server again, without a restart. Before, it waited for the phone to report a change of network, which never comes on such Wi-Fi.
+- Sending on Wi-Fi without internet (on a plane before you pay, or at a hotel sign-in page): with Undo send on, the message failed with "You are offline" instead of going to the Outbox. It goes to the Outbox now, and the Outbox is sent as soon as FukuMail reaches the server again, without a restart. Before, it waited for the phone to report a change of network, which never comes on such Wi-Fi.
 
 ## [0.18.0] - 2026-12-09
 
@@ -446,27 +446,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Faster start-up. Halcyon draws the folders and the message list at once from what the device saved last time, then brings them up to date. A saved message opens at once too. On a connection with 80 ms delay, a reload went from about 1.4 s to 0.3 s before the first message shows, and opening a message from 200 ms to 10 ms.
+- Faster start-up. FukuMail draws the folders and the message list at once from what the device saved last time, then brings them up to date. A saved message opens at once too. On a connection with 80 ms delay, a reload went from about 1.4 s to 0.3 s before the first message shows, and opening a message from 200 ms to 10 ms.
 - Less to download: app and plugin files are cached by the browser until they change, and larger responses are compressed. The first load went from 460 KB to 124 KB, and a reload on the LAN from 232 KB to 8 KB.
 
 ### Fixed
 
 - Every theme now meets WCAG AA contrast: faint text (dates, hints) reaches 4.5:1 on every surface, selected and checked rows included, secondary text stays a clear step above it, and button labels reach 4.5:1 on the accent. Colours moved only as far as needed, so each theme keeps its hues. `scripts/make_theme.py` applies the same rule to new themes. Lighthouse accessibility is now 100.
 - Builds can be reproduced: the image installs exact, hash-checked versions from `app/requirements.lock` (made with `scripts/lock.sh`), and `app/requirements.txt` gives every dependency an upper bound.
-- Halcyon looks names up through Docker (the host's resolvers) again, not Google's and Quad9's, so mail servers with LAN-only names work. Set `dns:` in `docker-compose.yml` if a server can't be found.
+- FukuMail looks names up through Docker (the host's resolvers) again, not Google's and Quad9's, so mail servers with LAN-only names work. Set `dns:` in `docker-compose.yml` if a server can't be found.
 - Screen readers get a clean message list: "Load more", search notes and the empty state now sit under the list instead of inside it.
 - Easier to read: the "New message" label is white again (it was grey on purple), and the sidebar's section titles and account names are darker.
 - The app and sign-in pages have a description for search engines and link previews.
-- Database upgrades now run in one transaction each. Before, a restart part-way through one could leave it half done, and Halcyon then failed to start.
+- Database upgrades now run in one transaction each. Before, a restart part-way through one could leave it half done, and FukuMail then failed to start.
 
 ### Security
 
 - Turning API tokens off (Admin → "Allow API tokens") now turns them off for AI agents on `/mcp` too, not only for the REST API.
-- Fix a way around the sign-in rate limit: Halcyon believed `X-Forwarded-For` from anyone, so each attempt could claim a new address. It now believes only the proxies in `FORWARDED_ALLOW_IPS` (by default this host and Docker's networks; set it in `.env` for a proxy on another machine).
+- Fix a way around the sign-in rate limit: FukuMail believed `X-Forwarded-For` from anyone, so each attempt could claim a new address. It now believes only the proxies in `FORWARDED_ALLOW_IPS` (by default this host and Docker's networks; set it in `.env` for a proxy on another machine).
 - Keep the rate limiter's memory bounded, however many addresses fail to sign in.
-- One-click unsubscribe and push notifications now connect to the address they checked, so a DNS server can't point them at machines on Halcyon's network (DNS rebinding). Feeds, CalDAV/CardDAV and sending servers share the same check.
-- With "Let people enter their own servers at sign-in" on, a server someone types can no longer sign them in as a person who already uses Halcyon with a different server. Such a server accepts any password, so it opened that person's Halcyon: their tokens, sending servers and saved passwords. Moving someone to a new server now needs the administrator (Admin → Users).
-- Servers typed at sign-in can't be on private networks any more, so the sign-in page can't be used to probe the machines next to Halcyon. This covers reading mail (IMAP, POP3), sending and filters, and each connection goes to the address that was checked. The new `mail.allow_custom_private` setting allows LAN servers.
+- One-click unsubscribe and push notifications now connect to the address they checked, so a DNS server can't point them at machines on FukuMail's network (DNS rebinding). Feeds, CalDAV/CardDAV and sending servers share the same check.
+- With "Let people enter their own servers at sign-in" on, a server someone types can no longer sign them in as a person who already uses FukuMail with a different server. Such a server accepts any password, so it opened that person's FukuMail: their tokens, sending servers and saved passwords. Moving someone to a new server now needs the administrator (Admin → Users).
+- Servers typed at sign-in can't be on private networks any more, so the sign-in page can't be used to probe the machines next to FukuMail. This covers reading mail (IMAP, POP3), sending and filters, and each connection goes to the address that was checked. The new `mail.allow_custom_private` setting allows LAN servers.
 - Mail saved for offline reading is removed when the session ends (expired or revoked) or the sign-in page opens, not only on Sign out, so the next person on a shared device can't read it. Sign out also drops attachments from the browser's cache. Unsent drafts and the outbox are kept.
 
 ## [0.16.0] - 2026-12-05
@@ -475,7 +475,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - iPhone home-screen icon (`apple-touch-icon.png`, also in the web app manifest) and app title.
 - A round **New message** button at the bottom of the list on phones; before, writing started from the folder drawer.
-- On phones, an open message is a step in the browser history: Safari's swipe from the edge, Android's back button, and a swipe right on the message go back to the list instead of leaving Halcyon.
+- On phones, an open message is a step in the browser history: Safari's swipe from the edge, Android's back button, and a swipe right on the message go back to the list instead of leaving FukuMail.
 - Touch screens: swipe a message in the list right to archive it or left to delete it, with Undo. A short swipe springs back; Safari's edge swipe stays the browser's Back.
 - Touch screens: pull the message list down at the top to refresh it.
 
@@ -487,7 +487,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Phones: compose fits the part of the screen the keyboard leaves free, so **Send** stays visible while you type.
 - Touch screens: buttons are at least 44 points, as Apple recommends; filters, menu rows and the Cc/Bcc links are bigger too.
 - The browser's bar colour follows the theme, so it is no longer lavender in dark themes.
-- The Notifications tab tells iPhone users exactly how to add Halcyon to the Home Screen.
+- The Notifications tab tells iPhone users exactly how to add FukuMail to the Home Screen.
 
 ### Fixed
 
@@ -506,7 +506,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Send later and snooze (`later` plugin). The clock next to **Send** schedules a message (later today, tomorrow morning or afternoon, next week, or any time); its attachments, forwarded ones included, are kept with it. The clock above a message snoozes it: it moves to a **Snoozed** folder on the mail server, so it leaves the Inbox on every device, and comes back unread where it was. **Later** under Apps lists both, with Send now, Edit (back to Drafts), Try again and Back now. A send interrupted by a restart is never retried blindly: it is marked failed with a note to check Sent.
-- Push notifications (`push` plugin): a notification on your phone or computer when new mail reaches your Inbox, even with Halcyon closed. Standard Web Push, encrypted for each browser (RFC 8291) and signed with the server's own VAPID key (RFC 8292). Turn it on per device in Settings → Notifications; admins can hide the sender and subject. Needs HTTPS.
+- Push notifications (`push` plugin): a notification on your phone or computer when new mail reaches your Inbox, even with FukuMail closed. Standard Web Push, encrypted for each browser (RFC 8291) and signed with the server's own VAPID key (RFC 8292). Turn it on per device in Settings → Notifications; admins can hide the sender and subject. Needs HTTPS.
 - Phishing warnings (`phishing-check` plugin): a banner when the sender's domain imitates one you know (look-alike letters, other alphabets, `paypal-secure`), when the sender's name shows another address, when replies would go to a free mail address, and when a link says one site but opens another, a bare IP address or a domain hidden after a known one. Protects well-known brands, the domains you often get mail from (counted in the background every 6 hours, so opening a message never waits), and any the admin adds.
 - Office previews in `attachment-preview`: Word, Excel and PowerPoint files and their OpenDocument versions show their headings, paragraphs (bold, italic, lists), tables, sheets (with tabs, dates as dates) and slide text. Read with the standard library, with no LibreOffice; zip and XML input is size-checked and DOCTYPEs are refused.
 - Nightly backup (`backup` plugin): a checked, gzipped copy of the database in `data/backups` at 03:00, keeping the last 7. It uses `VACUUM INTO`, so mail sync isn't blocked while it runs. Admins can make one now with `POST /api/plugins/backup/run`.
@@ -515,13 +515,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The service worker shows push notifications and opens Halcyon when one is clicked.
+- The service worker shows push notifications and opens FukuMail when one is clicked.
 
 ## [0.14.0] - 2026-12-03
 
 ### Added
 
-- One time format for all of Halcyon: Settings → Appearance → **Time format** (Automatic, 24-hour or AM/PM), saved per person (`time_format` preference). The message list, message dates, reply and forward headers, the calendar, Mail Wrapped and the search index status all follow it, and they redraw as soon as it changes. The calendar's own choice from 0.12.0 now sets this one and is carried over once.
+- One time format for all of FukuMail: Settings → Appearance → **Time format** (Automatic, 24-hour or AM/PM), saved per person (`time_format` preference). The message list, message dates, reply and forward headers, the calendar, Mail Wrapped and the search index status all follow it, and they redraw as soon as it changes. The calendar's own choice from 0.12.0 now sets this one and is carried over once.
 - Previews for pictures (PNG, JPEG, GIF, WebP) and text files next to PDFs. Arrows and `←`/`→` move through all previewable attachments of a message; click a picture to see it at its actual size. Text is shown as text (escaped), never as HTML, and SVG is never previewed.
 - PDFs on browsers without a PDF viewer (such as Chrome on Android): the pages are drawn on the server with poppler's `pdftoppm` and load as you scroll (up to 200 pages, kept in a small cache). Admins can switch this off (`render_pdf`). The Docker image now includes `poppler-utils`.
 - `app.util.timeOf`, `app.util.clockOptions`, `app.util.clock` and a `clock` event for plugins.
@@ -538,8 +538,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Searching inside a folder was slow (4–5 seconds in a 9,000-message Inbox) because every search went to the mail server, even for folders Halcyon has fully cached. Searches in a cached folder now run on the local cache and body index, and only mail the index hasn't read yet (up to 500 new messages) is searched on the server, by UID. Searches by sender, subject, date, size, flags, attachments and tags never ask the server.
-- Halcyon's index covers headers, the message text and attachment names; the mail server also looks inside attachments and every part of a message. A word search answered from the index says so under the results, with **Search the mail server too** to run it there (also `deep=1` on `GET /api/messages`).
+- Searching inside a folder was slow (4–5 seconds in a 9,000-message Inbox) because every search went to the mail server, even for folders FukuMail has fully cached. Searches in a cached folder now run on the local cache and body index, and only mail the index hasn't read yet (up to 500 new messages) is searched on the server, by UID. Searches by sender, subject, date, size, flags, attachments and tags never ask the server.
+- FukuMail's index covers headers, the message text and attachment names; the mail server also looks inside attachments and every part of a message. A word search answered from the index says so under the results, with **Search the mail server too** to run it there (also `deep=1` on `GET /api/messages`).
 - A search typed within 30 seconds of the folder's last sync doesn't wait for another check with the server.
 - The search box showed two clear buttons in Chromium-based browsers.
 - While typing, search waits for 2 characters (or an operator such as `is:unread`), instead of searching for a single letter; Enter still searches anything.
@@ -552,7 +552,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- PDF preview plugin (`pdf-preview`): a click on a PDF attachment opens it in a large preview inside Halcyon, shown by the browser's own PDF viewer (zoom, search, print). Several PDFs in a message: arrows or `←`/`→` move between them; `Esc` closes. Open in a new tab and Download are in its bar. Browsers without a PDF viewer (such as Chrome on Android) get Open and Download buttons instead. Only files whose bytes really are a PDF are served for the viewer, always as `application/pdf` with `nosniff`; admins set the largest size (40 MB by default).
+- PDF preview plugin (`pdf-preview`): a click on a PDF attachment opens it in a large preview inside FukuMail, shown by the browser's own PDF viewer (zoom, search, print). Several PDFs in a message: arrows or `←`/`→` move between them; `Esc` closes. Open in a new tab and Download are in its bar. Browsers without a PDF viewer (such as Chrome on Android) get Open and Download buttons instead. Only files whose bytes really are a PDF are served for the viewer, always as `application/pdf` with `nosniff`; admins set the largest size (40 MB by default).
 - A `file` icon.
 
 ### Fixed
@@ -577,7 +577,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Feeds plugin (`feeds`): follow websites and blogs through RSS or Atom. **Feeds** under Apps has three panes (feeds and folders, items, reader) and an unread count in the sidebar. Paste a site's address and Halcyon finds its feed. Folders, starred items, search in titles, mark all read, "Send by email", and keys `j`/`k`/`s`/`m`/`o`/`r`/`Shift+A`. Settings → Feeds renames feeds, moves them between folders, unfollows, and imports or exports OPML.
+- Feeds plugin (`feeds`): follow websites and blogs through RSS or Atom. **Feeds** under Apps has three panes (feeds and folders, items, reader) and an unread count in the sidebar. Paste a site's address and FukuMail finds its feed. Folders, starred items, search in titles, mark all read, "Send by email", and keys `j`/`k`/`s`/`m`/`o`/`r`/`Shift+A`. Settings → Feeds renames feeds, moves them between folders, unfollows, and imports or exports OPML.
 - Feeds are checked in the background (every 30 minutes by default) with ETag and Last-Modified, so unchanged feeds cost a 304. Feeds that keep failing are checked less often, and their error shows next to them. Old read items the feed no longer lists are removed after `keep_days`; starred items stay.
 - Item HTML is sanitised when stored and shown in a sandboxed frame with its own Content-Security-Policy; podcasts and video enclosures play in it. Admins can switch images off.
 - Fetching refuses private addresses (at every redirect) unless `allow_private` is on, caps downloads at 8 MB, and stops compressed bombs.
@@ -594,7 +594,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Different passwords for reading and sending mail. At sign-in, untick "Use this password for sending mail too" to enter a separate SMTP password. Later, Settings → Accounts → Edit next to "Your mail server" sets the SMTP username and password, or goes back to the same password.
-- Extra sending (SMTP) servers in Settings → Accounts: name, server, port, security, sign-in on or off, username, and the same password as for reading mail or its own. Halcyon signs in once to check a server before saving it; nothing is sent. Pick the default with the round button; removing the default goes back to the account's own server.
+- Extra sending (SMTP) servers in Settings → Accounts: name, server, port, security, sign-in on or off, username, and the same password as for reading mail or its own. FukuMail signs in once to check a server before saving it; nothing is sent. Pick the default with the round button; removing the default goes back to the account's own server.
 - A sending server per From address: Writing → Send as gets a "Send through" choice once there is more than one server.
 - Settings → Accounts → Change password stores a new mail password after the mail server accepts it.
 - `mail.user_smtp` (`enabled`, `allow_private`) in config.yaml and Admin → Mail servers. Servers people add connect only to public addresses unless `allow_private` is on.
@@ -608,13 +608,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Admin → Configuration file: the effective configuration is no longer a cut-off JSON box. Each section (app, mail, sync, plugins…) is a foldable table of setting and value. Every value is marked with where it comes from (changed in admin, config.yaml, or Halcyon's default). There is a filter, an "Only changed here" switch, and a "Use config.yaml" button on each section with admin changes. Passwords and tokens are never shown. The raw JSON is still there, in full, with a Copy button.
+- Admin → Configuration file: the effective configuration is no longer a cut-off JSON box. Each section (app, mail, sync, plugins…) is a foldable table of setting and value. Every value is marked with where it comes from (changed in admin, config.yaml, or FukuMail's default). There is a filter, an "Only changed here" switch, and a "Use config.yaml" button on each section with admin changes. Passwords and tokens are never shown. The raw JSON is still there, in full, with a Copy button.
 
 ## [0.8.2] - 2026-12-03
 
 ### Fixed
 
-- The API reference at `/api/docs` (linked from Admin → API & MCP) was a blank page: FastAPI's Swagger UI loads its code from a CDN and runs an inline script, both blocked by Halcyon's Content-Security-Policy. It is now Halcyon's own page, drawn from `/api/openapi.json` with no outside code. It groups endpoints by area, lists parameters and JSON body fields, has a filter, and a "Try it" form that sends requests with your session.
+- The API reference at `/api/docs` (linked from Admin → API & MCP) was a blank page: FastAPI's Swagger UI loads its code from a CDN and runs an inline script, both blocked by FukuMail's Content-Security-Policy. It is now FukuMail's own page, drawn from `/api/openapi.json` with no outside code. It groups endpoints by area, lists parameters and JSON body fields, has a filter, and a "Try it" form that sends requests with your session.
 
 ## [0.8.1] - 2026-12-03
 
@@ -648,22 +648,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Editing a contact could be refused as "changed meanwhile" when nobody else had changed it: the local copy kept the old ETag if a background sync was running while saving. The saved card is now read back at once.
-- A contact changed elsewhere (Mac Contacts often rewrites cards) no longer blocks an edit when only fields Halcyon doesn't edit changed; the edit is applied on top. A real conflict is still refused.
+- A contact changed elsewhere (Mac Contacts often rewrites cards) no longer blocks an edit when only fields FukuMail doesn't edit changed; the edit is applied on top. A real conflict is still refused.
 
 ## [0.7.0] - 2026-12-03
 
 ### Added
 
 - Calendars & contacts plugin (`dav`), for any CalDAV/CardDAV server (Nextcloud, Radicale, Baïkal, SOGo, Fastmail, iCloud and others):
-  - Several accounts per person. Halcyon finds every calendar and address book in them; show or hide each one and give it a colour. Make new calendars and address books from Settings.
+  - Several accounts per person. FukuMail finds every calendar and address book in them; show or hide each one and give it a colour. Make new calendars and address books from Settings.
   - A Calendar page with month, week and agenda views. Add, edit and delete events, move them to another calendar, and make them repeat. For a repeating event, delete one occurrence or the whole series. Read-only calendars are shown but not editable.
-  - A Contacts page with search: view, add, edit and delete contacts. Photos and fields Halcyon doesn't edit are kept. "Add sender to contacts" above a message.
+  - A Contacts page with search: view, add, edit and delete contacts. Photos and fields FukuMail doesn't edit are kept. "Add sender to contacts" above a message.
   - Invitations (`.ics` in a message) get a banner with an "Add to calendar" button.
   - Address book contacts come first in the composer's address suggestions.
   - Edits are guarded by ETags, so a change made elsewhere meanwhile isn't overwritten.
   - MCP tools `list_calendars`, `list_events`, `create_event` and `search_contacts`.
   - Passwords are stored encrypted with `APP_SECRET`. Servers on private networks are refused unless the administrator turns on `allow_private`.
-  - Basic and Digest sign-in (Baïkal uses Digest). Besides the address given and `/.well-known/`, Halcyon looks in `/dav.php/`, `/html/dav.php/`, `/remote.php/dav/` and `/dav/`, so a Baïkal installed with its folder as the web root is found too.
+  - Basic and Digest sign-in (Baïkal uses Digest). Besides the address given and `/.well-known/`, FukuMail looks in `/dav.php/`, `/html/dav.php/`, `/remote.php/dav/` and `/dav/`, so a Baïkal installed with its folder as the web root is found too.
   - A failed connection is logged with the server name and the reason (never the password).
 - `contact_suggestions` plugin hook.
 - The end-to-end test stack now also runs Radicale, to test calendars and contacts against a real CalDAV/CardDAV server.
@@ -672,17 +672,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Address suggestions merge plugin results with people you've had mail from, without duplicates.
 - New dependencies: `icalendar` and `recurring-ical-events`.
-- `docker-compose.yml` gives the Halcyon container its own DNS servers (8.8.8.8, 9.9.9.9), since the Docker daemon's resolver failed for some domains.
+- `docker-compose.yml` gives the FukuMail container its own DNS servers (8.8.8.8, 9.9.9.9), since the Docker daemon's resolver failed for some domains.
 
 ## [0.6.0] - 2026-12-03
 
 ### Added
 
-- Filters & vacation reply plugin (`sieve`), stored on the mail server over ManageSieve, so the rules run as mail arrives even when Halcyon is closed:
+- Filters & vacation reply plugin (`sieve`), stored on the mail server over ManageSieve, so the rules run as mail arrives even when FukuMail is closed:
   - Filters match From, To, Cc, Subject, List-Id, any header or size (all or any of several conditions). They can move, copy, mark as read, star, forward (keeping a copy or not) or delete, and optionally stop the filters below. Filters can be switched on and off and reordered.
   - A vacation reply with optional start and end dates, a subject, how often the same sender gets it, and extra addresses to answer for.
   - "Filter messages like this" above a message starts a filter for that sender, or for the mailing list.
-  - Filters you already had from another program keep running: Halcyon's script includes them, or asks before replacing them when the server can't.
+  - Filters you already had from another program keep running: FukuMail's script includes them, or asks before replacing them when the server can't.
   - Routes `GET`/`PUT /api/plugins/sieve/state` and `POST /api/plugins/sieve/preview`; MCP tools `get_mail_filters` and `set_vacation_reply`.
 - The end-to-end test stack now also runs Dovecot, to test filters against a real Sieve server.
 
@@ -718,7 +718,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Background sync uses its own IMAP connections, so it never slows down your clicks. Expect up to three connections per account while you have Halcyon open.
+- Background sync uses its own IMAP connections, so it never slows down your clicks. Expect up to three connections per account while you have FukuMail open.
 
 ## [0.3.0] - 2026-12-03
 
