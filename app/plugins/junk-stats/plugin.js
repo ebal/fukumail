@@ -46,14 +46,21 @@ FukuMail.plugin('junk-stats', (app) => {
       <p class="jk-legend"><span class="jk-key all"></span>Junk <span class="jk-key failed"></span>Faked sender (failed SPF and DKIM, or DMARC)</p>`;
   }
 
-  function maybe(list) {
-    if (!list.length) return '';
+  function maybe(list, hidden = []) {
+    if (!list.length && !hidden.length) return '';
+    const hiddenRows = hidden.map((x) => `<li>${app.util.avatar({ name: x.name, email: x.email })}
+        <span class="jk-who"><b>${esc(x.name || x.email)}</b><span class="faint">${esc(x.name ? x.email : '')}</span></span>
+        <button class="btn btn-sm btn-ghost" data-jk-unhide="${esc(x.email)}" data-name="${esc(x.name || '')}">Show again</button></li>`).join('');
+    const more = hidden.length ? `<details class="jk-hidden"><summary>${plural(hidden.length, 'sender', 'senders')} you marked as junk</summary>
+        <ul class="jk-people">${hiddenRows}</ul></details>` : '';
+    if (!list.length) return `<section class="jk-maybe jk-maybe-quiet">${more}</section>`;
     return `<section class="jk-maybe"><h2>${icon('alert')}Maybe not spam</h2>
       <p class="hint">These senders passed DKIM or DMARC, and you know them: you wrote to them, or have their mail outside Junk.</p>
       <ul class="jk-people">${list.map((x) => `<li>${app.util.avatar({ name: x.name, email: x.email })}
         <span class="jk-who"><b>${esc(x.name || x.email)}</b><span class="faint">${esc(x.name ? x.email : '')}${x.messages > 1 ? ` · ${plural(x.messages, 'message', 'messages')}` : ''}</span></span>
         <button class="btn btn-sm btn-ghost" data-jk-open="${esc(JSON.stringify(x.latest))}">Open</button>
-        <button class="btn btn-sm" data-jk-notjunk="${esc(JSON.stringify(x.latest))}" data-email="${esc(x.email)}">${icon('inbox')}Not junk</button></li>`).join('')}</ul></section>`;
+        <button class="btn btn-sm btn-ghost" data-jk-hide="${esc(x.email)}" data-name="${esc(x.name || '')}" data-tip="Stop asking about this sender. The mail stays in Junk">${icon('junk')}It's junk</button>
+        <button class="btn btn-sm" data-jk-notjunk="${esc(JSON.stringify(x.latest))}" data-email="${esc(x.email)}">${icon('inbox')}Not junk</button></li>`).join('')}</ul>${more}</section>`;
   }
 
   function sharePanel(s) {
@@ -109,7 +116,7 @@ FukuMail.plugin('junk-stats', (app) => {
         ${addresses(s)}
       </div>
       ${sharePanel(s)}`;
-    el.innerHTML = `<div class="reader-inner jk-page">${head}${noFolder}${scanning}${maybe(s.maybe_not_spam)}${noAuth}${body}</div>`;
+    el.innerHTML = `<div class="reader-inner jk-page">${head}${noFolder}${scanning}${maybe(s.maybe_not_spam, s.maybe_hidden || [])}${noAuth}${body}</div>`;
     if (s.junk) loadLinks(el);
   }
 
@@ -186,6 +193,22 @@ FukuMail.plugin('junk-stats', (app) => {
     if (per) { period = per.dataset.period; load(el); return; }
     const open = t.closest('[data-jk-open]');
     if (open) { app.openMessage(JSON.parse(open.dataset.jkOpen)); return; }
+    const hd = t.closest('[data-jk-hide], [data-jk-unhide]');
+    if (hd) {
+      const hide = !!hd.dataset.jkHide;
+      const email = hd.dataset.jkHide || hd.dataset.jkUnhide;
+      const name = hd.dataset.name || '';
+      const set = async (on) => {
+        await api(`${P}/hide`, { method: 'POST', body: { email, name, hide: on } });
+        load(el);
+      };
+      try {
+        await set(hide);
+        toast(hide ? `${name || email} won't be suggested again. The mail stays in Junk` : `${name || email} can be suggested again`,
+          { action: 'Undo', timeout: 6000, onAction: () => set(!hide).catch((err) => toast(err.message, { error: true })) });
+      } catch (err) { toast(err.message, { error: true }); }
+      return;
+    }
     const nj = t.closest('[data-jk-notjunk]');
     if (nj) {
       const m = JSON.parse(nj.dataset.jkNotjunk);

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Junk report: "Maybe not spam" has an It's junk button. It stops suggesting that sender for
+  good, and their mail stays in Junk. Undo is offered, and the senders you marked are listed
+  below, each with Show again.
+
 ## [0.40.0] - 2026-12-15
 
 ### Added

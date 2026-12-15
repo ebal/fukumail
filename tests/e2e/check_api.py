@@ -1062,6 +1062,10 @@ im.append(junk, None, None, (
     "From: Bank <alert@bank-secure.example>\r\nTo: me@example.com\r\nSubject: Verify now\r\nMessage-ID: <spam-1@bank-secure.example>\r\n"
     f"Date: {email.utils.formatdate()}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
     '<a href="https://login.bank-secure.example/v">Verify</a> <a href="mailto:x@example.com">mail</a>\r\n').encode())
+im.append(junk, None, None, (                     # from someone you know, and genuine: "maybe not spam"
+    "Authentication-Results: mx.example.com; spf=pass; dkim=pass; dmarc=pass\r\n"
+    "From: Ann <ann@friends.example>\r\nTo: me@example.com\r\nSubject: Win a prize\r\nMessage-ID: <prize-1@friends.example>\r\n"
+    f"Date: {email.utils.formatdate()}\r\nContent-Type: text/plain\r\n\r\nClick here\r\n").encode())
 im.logout()
 check("junk report: scan starts", call("POST", f"{JS}/scan").get("started") is True)
 end = time.time() + 90
@@ -1075,6 +1079,19 @@ check("junk report: link domain, sender domain and server",
       any(d["domain"] == "bank-secure.example" for d in j_["link_domains"])
       and any(d["domain"] == "bank-secure.example" and d["failed"] for d in j_["sender_domains"])
       and any(x["server"] == "cheaphost.example" for x in j_["relays"]), j_)
+maybe_ = [x["email"] for x in j_.get("maybe_not_spam", [])]
+check("junk report: maybe not spam lists a sender you know", "ann@friends.example" in maybe_, maybe_)
+call("POST", f"{JS}/hide", {"email": "ann@friends.example", "name": "Ann"})
+j2 = call("GET", f"{JS}/stats?period=7d")
+check("junk report: It's junk hides them for good",
+      "ann@friends.example" not in [x["email"] for x in j2["maybe_not_spam"]]
+      and [x["email"] for x in j2["maybe_hidden"]] == ["ann@friends.example"], j2.get("maybe_hidden"))
+check("junk report: ...and the mail stays in Junk",
+      any(i["subject"] == "Win a prize" for i in call("GET", f"/api/messages?account={acc}&folder={quote(junk)}&limit=50")["items"]))
+call("POST", f"{JS}/hide", {"email": "ann@friends.example", "hide": False})
+check("junk report: Show again brings them back", "ann@friends.example" in [x["email"] for x in call("GET", f"{JS}/stats?period=7d")["maybe_not_spam"]])
+call("POST", f"{JS}/hide", {"email": "ann@friends.example", "hide": False}, expect=404)
+call("POST", f"{JS}/hide", {"email": "nobody"}, expect=400)
 check("junk report: refuses an unknown period", call("GET", f"{JS}/stats?period=forever", expect=400) is not None)
 md = call("GET", f"{JS}/share?period=7d&format=md", raw=True)
 check("junk report: shared text has the spam, defanged, and nothing of mine",

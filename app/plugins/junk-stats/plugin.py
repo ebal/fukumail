@@ -9,7 +9,8 @@ and the domains its links point to (never opened). Records stay after Junk is em
 the numbers keep growing even when the server deletes old Junk.
 
 "Maybe not spam" lists senders still in Junk who pass DKIM or DMARC and whom you know (you
-wrote to them, or have mail from them outside Junk), with a Not junk button.
+wrote to them, or have mail from them outside Junk), with a Not junk button, and an "It's
+junk" button that hides the sender from the list for good (until they are shown again).
 
 The report can be shared: share() builds a copy with nothing personal in it (no addresses
 of yours, no names, no subjects, no "maybe not spam"), as Markdown, CSV, JSON or a
@@ -427,10 +428,36 @@ def stats(user_id, period="30d", top=TOP, leave_out=()):
     }
 
 
+MAX_HIDDEN = 500          # senders someone said "It's junk" to; the oldest are forgotten past this
+
+
+def hidden_senders(user_id):
+    """{email: {name, at}}: senders this person said "It's junk" to."""
+    return store(user_id).get("hidden") or {}
+
+
+def hide_sender(user_id, email, name="", hide=True):
+    """ "It's junk" (hide=True) or "Show again" (hide=False) for one sender."""
+    email = str(email or "").strip().lower()
+    if "@" not in email or len(email) > 254:
+        raise HTTPException(400, "Say which sender: an email address")
+    mine = dict(hidden_senders(user_id))
+    if hide:
+        mine[email] = {"name": str(name or "")[:120], "at": int(time.time())}
+        if len(mine) > MAX_HIDDEN:
+            mine = dict(sorted(mine.items(), key=lambda kv: kv[1].get("at", 0))[-MAX_HIDDEN:])
+    elif mine.pop(email, None) is None:
+        raise HTTPException(404, "That sender isn't hidden")
+    store(user_id).set("hidden", mine)
+    return {"ok": True, "email": email, "hidden": hide}
+
+
 def maybe_not_spam(user_id, limit=20):
     """Senders still in Junk who pass DKIM or DMARC and whom you know: you wrote to them, or
-    have mail from them outside Junk. Newest first, with their latest message in Junk."""
+    have mail from them outside Junk. Newest first, with their latest message in Junk.
+    Senders you said "It's junk" to are left out."""
     own = own_addresses(user_id)
+    gone = set(hidden_senders(user_id))
     out = []
     for acc in accounts.for_user(user_id):
         fs = junk_folders(user_id, acc)
@@ -442,7 +469,7 @@ def maybe_not_spam(user_id, limit=20):
                         ORDER BY m.date DESC""", (*fs, user_id, acc.id))
         seen = {}
         for r in rows:
-            if r["sender"] in own:
+            if r["sender"] in own or r["sender"].lower() in gone:
                 continue
             s = seen.get(r["sender"])
             if s:
@@ -742,7 +769,9 @@ def register(api):
     @api.router.get("/stats")                     # → GET /api/plugins/junk-stats/stats
     def get_stats(period: str = "30d", user=Depends(current_user)):
         st = state(user)
-        return {**stats(user.id, period), "maybe_not_spam": maybe_not_spam(user.id) if st["started"] else [], **st}
+        hidden = [{"email": e, **v} for e, v in sorted(hidden_senders(user.id).items(), key=lambda kv: -kv[1].get("at", 0))]
+        return {**stats(user.id, period), "maybe_not_spam": maybe_not_spam(user.id) if st["started"] else [],
+                "maybe_hidden": hidden if st["started"] else [], **st}
 
     @api.router.post("/scan")
     def start_scan(user=Depends(current_user)):
@@ -768,6 +797,12 @@ def register(api):
         out = service.junk(user, account, folder, [uid], False)      # checks the account is theirs
         cache.forget(account, folder, [uid])
         return out
+
+    @api.router.post("/hide")
+    def hide(body: dict = Body(...), user=Depends(current_user)):
+        """ "It's junk" for a "maybe not spam" sender: off this list for good; hide: false shows them again.
+        The message stays in Junk."""
+        return hide_sender(user.id, body.get("email"), body.get("name") or "", body.get("hide", True) is not False)
 
     @api.router.post("/rule")
     def add_rule(body: dict = Body(...), user=Depends(browser_user)):

@@ -147,6 +147,39 @@ def test_maybe_not_spam_needs_a_pass_and_someone_you_know(fresh):
     assert js.maybe_not_spam(1) == []
 
 
+def test_its_junk_hides_a_sender_for_good(fresh):
+    good = raw(sender="Anna <anna@friend.example>", auth="mx.home.example; spf=pass; dkim=pass; dmarc=pass", html="<p>Win</p>")
+    put(1, "anna@friend.example")
+    put(10, "anna@friend.example", folder="INBOX", date=NOW - 86400)
+    js.scan_batch(1, ACC, FakeBackend({1: good}), pause=0, folders=["Junk"])
+    assert [s["email"] for s in js.maybe_not_spam(1)] == ["anna@friend.example"]
+    assert js.hide_sender(1, " Anna@Friend.example ", "Anna") == {"ok": True, "email": "anna@friend.example", "hidden": True}
+    assert js.maybe_not_spam(1) == []
+    assert db.one("SELECT folder FROM messages WHERE uid=1")["folder"] == "Junk"        # the mail stays in Junk
+    later = raw(sender="Anna <anna@friend.example>", auth="mx.home.example; spf=pass; dkim=pass; dmarc=pass", html="<p>Again</p>")
+    put(2, "anna@friend.example")
+    js.scan_batch(1, ACC, FakeBackend({1: good, 2: later}), pause=0, folders=["Junk"])
+    assert js.maybe_not_spam(1) == []                                                   # new junk from her: still not asked
+    assert list(js.hidden_senders(1)) == ["anna@friend.example"]
+    js.hide_sender(1, "anna@friend.example", hide=False)                                # Show again
+    assert [s["email"] for s in js.maybe_not_spam(1)] == ["anna@friend.example"]
+    with pytest.raises(HTTPException) as e:
+        js.hide_sender(1, "anna@friend.example", hide=False)
+    assert e.value.status_code == 404
+    with pytest.raises(HTTPException) as e:
+        js.hide_sender(1, "not an address")
+    assert e.value.status_code == 400
+    assert js.hidden_senders(2) == {}                                                   # per person
+
+
+def test_hidden_senders_are_capped(fresh, monkeypatch):
+    monkeypatch.setattr(js, "MAX_HIDDEN", 2)
+    for n in range(3):
+        js.hide_sender(1, f"s{n}@x.example")
+        js.store(1).set("hidden", {k: {**v, "at": i} for i, (k, v) in enumerate(js.hidden_senders(1).items())})
+    assert set(js.hidden_senders(1)) == {"s1@x.example", "s2@x.example"}
+
+
 def test_share_leaves_out_everything_personal(fresh):
     put(1, "alerts@bank-secure.example")
     put(2, "me@home.example")                                                          # spam forged as you
