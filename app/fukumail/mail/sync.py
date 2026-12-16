@@ -21,7 +21,7 @@ import time
 
 from .. import db
 from ..config import config
-from . import accounts, imap
+from . import accounts, cache, imap
 
 log = logging.getLogger("fukumail.sync")
 
@@ -289,6 +289,7 @@ class Manager:
             self._failed(acc.id, str(exc))
             return
         self.state.update(running=True, last_error=None)
+        self._drop_gone_folders(acc, be, folders)
         failed = False
         try:
             for f in folders:      # inbox first, then drafts, sent, archive... (folders() order)
@@ -305,6 +306,25 @@ class Manager:
             self.state.update(running=False, last_round=int(time.time()))
         if not failed:
             self.errors.pop(acc.id, None)      # a clean round: the last problem is over
+
+    def _drop_gone_folders(self, acc, be, folders):
+        """A folder deleted from another mail client: forget its cached messages (search
+        would still find them) and its sync state. FukuMail's own Delete folder already does."""
+        listed = {f["id"] for f in folders}
+        known = [r["folder"] for r in db.q("SELECT folder FROM folder_state WHERE account_id=?", (acc.id,))]
+        missing = [f for f in known if f not in listed]
+        if not missing:
+            return
+        try:
+            gone = be.gone(missing)
+        except Exception as exc:  # noqa: BLE001 - server trouble: keep everything, ask next round
+            log.info("Couldn't check missing folders of account %s: %s", acc.id, exc)
+            return
+        from ..service import raw_cache       # service imports this module
+        for folder in gone:
+            cache.drop_folder(acc.id, folder)
+            raw_cache.drop_folder(acc.id, folder)
+            log.info("Folder %s of account %s is gone from the server; forgot its cached messages", folder, acc.id)
 
     def _failed(self, account_id, error):
         """Remember an account's last sync failure for Admin (overview), not only in the log."""

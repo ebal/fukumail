@@ -92,6 +92,10 @@ wait for IMAP:
   every `sync.active_seconds` while the owner has a page open and every
   `sync.background_minutes` otherwise. It uses its own connection pool (`bg_pool`),
   so it never holds up a person's request.
+- **Folders deleted elsewhere**: a folder with sync state that the folder list no longer
+  shows is asked about with STATUS. Only when the server refuses it does the sync drop its
+  cached messages (in batches of 500), its body cache and its sync state (last, so a
+  cleanup that stops halfway is retried). A network error keeps everything.
 - **Push**: while someone has FukuMail open, a `Watcher` thread per account IDLEs on
   the inbox over its own connection (`imap.Idler`, because Python 3.13's imaplib has no
   IDLE) and syncs as soon as the server reports a change. Servers without IDLE are

@@ -848,6 +848,41 @@ check("admin sync: how often, and the write-ahead log's size",
       sync_ov["active_seconds"] >= 30 and isinstance(ov["wal_bytes"], int) and ov["wal_warn_bytes"] > 0,
       {k: sync_ov[k] for k in ("active_seconds", "background_minutes", "push")})
 
+# --- a folder deleted from another mail client is forgotten by the next sync round ---
+import imaplib  # noqa: E402
+
+
+def folder_cached(name):
+    return next((f for f in call("GET", "/api/sync/status")["accounts"][0]["folders"] if f["folder"] == name), None)
+
+
+GONE = "Gone elsewhere"
+gone_q = urllib.parse.quote(GONE)
+im = imaplib.IMAP4("greenmail", 3143)
+im.login("me@example.com", "pw")
+im.create(f'"{GONE}"')
+im.append(f'"{GONE}"', None, None,
+          b"From: Ada <ada@example.org>\r\nTo: me@example.com\r\nSubject: Quixotic plans\r\n\r\nOld project notes\r\n")
+call("GET", f"/api/messages?account={acc}&folder={gone_q}")      # opening it asks the sync to cache it
+end = time.time() + 40
+while time.time() < end and not (folder_cached(GONE) or {}).get("cached"):
+    time.sleep(2)
+check("deleted elsewhere: the folder was cached first", (folder_cached(GONE) or {}).get("cached") == 1, folder_cached(GONE))
+found = call("GET", "/api/messages?folder=__all__&q=quixotic")
+check("deleted elsewhere: search finds its mail while it exists", found["total"] == 1, found["total"])
+im.delete(f'"{GONE}"')
+im.logout()
+call("PUT", "/api/admin/config", {"sync": {"active_seconds": 30}})   # a round every 30 s, not every 2 minutes
+threading.Thread(target=listen, daemon=True).start()                 # a page open, so the account counts as active
+end = time.time() + 90
+while time.time() < end and folder_cached(GONE):
+    time.sleep(3)
+check("deleted elsewhere: the next round forgets the folder", folder_cached(GONE) is None, folder_cached(GONE))
+found = call("GET", "/api/messages?folder=__all__&q=quixotic")
+check("deleted elsewhere: search no longer finds its mail", found["total"] == 0, [i["subject"] for i in found["items"]])
+check("deleted elsewhere: other folders are kept", (folder_cached("INBOX") or {}).get("cached", 0) >= 1, folder_cached("INBOX"))
+call("DELETE", "/api/admin/config/overrides?section=sync")
+
 # --- loading fast: caching, versioned modules, compression --------------------------
 release = call("GET", "/api/public-config")["version"]
 # Static addresses carry the build: the release plus a hash of the app's files.
@@ -1076,7 +1111,6 @@ check("tracker stats: checked again, same findings", not s_["scanning"] and any(
 
 # --- junk report: scan Junk, read links, senders and servers, share without anything personal ---
 import email.utils  # noqa: E402
-import imaplib  # noqa: E402
 
 JS = "/api/plugins/junk-stats"
 check("junk report: waits for a scan", call("GET", f"{JS}/stats").get("started") is False)

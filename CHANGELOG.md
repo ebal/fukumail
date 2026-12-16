@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A folder deleted from another mail client is now forgotten by the next sync: its messages
+  no longer turn up in search, and Admin's sync card no longer counts it. FukuMail first asks
+  the server to confirm the folder is gone, so a short folder list never empties the cache.
+
 ## [0.43.0] - 2026-12-16
 
 ### Added

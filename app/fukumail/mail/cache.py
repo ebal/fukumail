@@ -85,8 +85,10 @@ def rename_folder(account_id, old, new, delim="/"):
 
 
 def drop_folder(account_id, folder):
-    """A folder is gone: forget its cached headers and sync state."""
-    forget(account_id, folder)
+    """A folder is gone: forget its cached headers and sync state. The headers go in batches,
+    so a big folder doesn't hold the write lock (the search index is updated row by row); the
+    sync state goes last, so if this stops halfway the sync finds the folder again."""
+    forget(account_id, folder, cached_uids(account_id, folder))
     db.run("DELETE FROM folder_state WHERE account_id=? AND folder=?", (account_id, folder))
 
 

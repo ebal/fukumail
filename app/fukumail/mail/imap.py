@@ -556,6 +556,14 @@ class ImapBackend:
                 return role
         return None
 
+    def gone(self, folders):
+        """Which of these folders the server says don't exist. A folder missing from LIST is
+        only reported gone when STATUS on it is refused too, so a short or odd LIST never
+        empties the cache; a network error raises, and nothing is reported."""
+        def work(conn):
+            return [f for f in folders if conn.status(quote(f), "(MESSAGES)")[0] != "OK"]
+        return self.run(work) if folders else []
+
     @staticmethod
     def _status(conn, folder):
         try:
