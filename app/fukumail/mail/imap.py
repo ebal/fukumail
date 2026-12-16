@@ -12,6 +12,7 @@ from email.utils import parsedate_to_datetime
 
 from .. import net
 from ..errors import BadInput
+from ..timing import measure
 from . import cache, query
 from .parse import summary_from_headers
 
@@ -144,7 +145,15 @@ def server_pin(server: dict, port: int):
                         if "private" in str(exc) else str(exc)) from exc
 
 
-class _PinnedIMAP(imaplib.IMAP4):
+class _Timed:
+    """Counts the time each IMAP command waits on the server (see timing.py)."""
+
+    def _simple_command(self, name, *args):
+        with measure("imap"):
+            return super()._simple_command(name, *args)
+
+
+class _PinnedIMAP(_Timed, imaplib.IMAP4):
     """IMAP to `host`, connected to the address `pin` when one was checked."""
 
     def __init__(self, host, port, pin, timeout):
@@ -155,7 +164,7 @@ class _PinnedIMAP(imaplib.IMAP4):
         return socket.create_connection((self._pin or self.host, self.port), timeout)
 
 
-class _PinnedIMAPSSL(imaplib.IMAP4_SSL):
+class _PinnedIMAPSSL(_Timed, imaplib.IMAP4_SSL):
     """IMAP over TLS: connected to `pin`, while the certificate is checked for `host`."""
 
     def __init__(self, host, port, pin, ssl_context, timeout):
@@ -175,12 +184,13 @@ def open_connection(server: dict, verify=True, timeout=20):
     if server.get("_custom") and sec == "none" and pin and not net.blocked(pin):
         raise MailError(f"{host} would get your password unencrypted over the internet. Choose SSL/TLS or STARTTLS.")
     try:
-        if sec == "ssl":
-            conn = _PinnedIMAPSSL(host, port, pin, tls_context(verify), timeout)
-        else:
-            conn = _PinnedIMAP(host, port, pin, timeout)
-            if sec == "starttls":
-                conn.starttls(ssl_context=tls_context(verify))
+        with measure("imap"):        # the connection, TLS and the server's greeting
+            if sec == "ssl":
+                conn = _PinnedIMAPSSL(host, port, pin, tls_context(verify), timeout)
+            else:
+                conn = _PinnedIMAP(host, port, pin, timeout)
+                if sec == "starttls":
+                    conn.starttls(ssl_context=tls_context(verify))
     except (OSError, imaplib.IMAP4.error) as exc:
         hint = cert_name_hint(host, exc)
         raise MailError(f"Can't reach IMAP server {host}:{port} ({exc})" + (f" {hint}" if hint else "")) from exc

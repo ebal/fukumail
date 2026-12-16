@@ -7,6 +7,7 @@ from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
 from ..errors import BadInput
 from ..net import BlockedAddress, blocked, resolve
+from ..timing import measure
 from .imap import MailError, cert_name_hint, security_of, server_pin, tls_context
 
 
@@ -107,6 +108,7 @@ def _quit(conn):
             pass
 
 
+@measure("smtp")
 def check(server, username, password, verify=True, allow_private=False, extra=True):
     """Connects and signs in, without sending: is this server, username and password right?"""
     port = int(server.get("port") or 587)
@@ -128,6 +130,7 @@ def check(server, username, password, verify=True, allow_private=False, extra=Tr
     return True
 
 
+@measure("smtp")
 def send(account, msg: EmailMessage, server_id=None):
     conn = _connect(account, server_id)
     try:
@@ -144,6 +147,7 @@ def send(account, msg: EmailMessage, server_id=None):
     return refused
 
 
+@measure("smtp")
 def probe(server, verify=True):
     started = time.time()
     conn = _open(server, verify, timeout=10)

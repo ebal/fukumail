@@ -235,6 +235,35 @@ Actions always call `expand(items)` to turn rows into real messages first. Plugi
 - **Sign-out.** A `401` empties `fukumail-api`, the sign-in page clears it too, and
   `/api/logout` sends `Clear-Site-Data: "cache"`.
 
+## Where the time goes (Server-Timing)
+
+Every `/api/*` and `/mcp` response carries a `Server-Timing` header. Browser developer tools
+show it under a request's Timing tab:
+
+```
+Server-Timing: total;dur=184.2, db;dur=3.1;desc="14 queries", imap;dur=152.7;desc="2 commands",
+               plugins;dur=21.4;desc="11 hook calls", plugin-sender-trust;dur=18.9;desc="message_view"
+```
+
+- **`total`**: the whole request, in milliseconds.
+- **`db`**: SQLite (`db.q`, `one`, `run`, `many`).
+- **`imap`**: waiting on the mail server: opening a connection (TLS and greeting) and
+  every IMAP command.
+- **`smtp`**: sending, and checking a sending server.
+- **`plugins`**: plugin hooks. The 8 slowest plugins each get an entry (`plugin-<id>`)
+  with the hooks they ran.
+
+The parts can overlap: a hook's time includes its own database and mail-server time, so
+they don't add up to `total`. A measurement inside one of the same kind (STARTTLS while
+opening an IMAP connection) counts once. Only names and durations are sent, never what a
+message says. Background work (sync, IDLE, scheduled sends) isn't part of a request, so it
+isn't measured.
+
+`timing.py` keeps one `Timings` per request in a context variable that FastAPI carries
+into its worker threads. To measure something new, wrap it in
+`with timing.measure("db")` (or `imap`, `smtp`); outside a request that costs one lookup
+and does nothing.
+
 ## Testing
 
 ```bash

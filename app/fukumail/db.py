@@ -11,6 +11,7 @@ import threading
 import time
 
 from . import legacy
+from .timing import measure
 
 log = logging.getLogger("fukumail.db")
 
@@ -365,24 +366,32 @@ def init():
 
 
 def q(sql, params=()):
-    return conn().execute(sql, params).fetchall()
+    with measure("db"):
+        return conn().execute(sql, params).fetchall()
 
 
 def one(sql, params=()):
-    cur = conn().execute(sql, params)
-    try:
-        return cur.fetchone()
-    finally:
-        cur.close()   # end the read at once, so it doesn't keep an old snapshot (and the WAL) alive
+    with measure("db"):
+        cur = conn().execute(sql, params)
+        try:
+            return cur.fetchone()
+        finally:
+            cur.close()   # end the read at once, so it doesn't keep an old snapshot (and the WAL) alive
 
 
 def run(sql, params=()):
-    if not _is_write(sql):
-        return conn().execute(sql, params)
-    return _write(lambda: conn().execute(sql, params), sql)
+    with measure("db"):
+        if not _is_write(sql):
+            return conn().execute(sql, params)
+        return _write(lambda: conn().execute(sql, params), sql)
 
 
 def many(sql, rows):
+    with measure("db"):
+        return _many(sql, rows)
+
+
+def _many(sql, rows):
     rows = list(rows)
 
     def tx():

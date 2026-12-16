@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from . import db
 from .config import config
+from .timing import measure
 
 log = logging.getLogger("fukumail.plugins")
 NOTICE_LEVELS = ("info", "ok", "warn")
@@ -249,7 +250,8 @@ class PluginManager:
             if not self.is_enabled(pid):
                 continue
             try:
-                results.append((pid, fn(*args, **kwargs)))
+                with measure("plugins", pid, name):
+                    results.append((pid, fn(*args, **kwargs)))
             except Exception:
                 log.exception("Plugin %s hook %s failed", pid, name)
         return results
@@ -296,7 +298,8 @@ class PluginManager:
             if not self.is_enabled(pid):
                 continue
             try:
-                msg = fn(user_id, code)
+                with measure("plugins", pid, "login_check"):
+                    msg = fn(user_id, code)
             except HTTPException:
                 raise
             except Exception:
@@ -315,7 +318,8 @@ class PluginManager:
             if not self.is_enabled(pid):
                 continue
             try:
-                msg = fn(user)
+                with measure("plugins", pid, "access_check"):
+                    msg = fn(user)
             except HTTPException:
                 raise
             except Exception:
@@ -340,7 +344,8 @@ class PluginManager:
             if not self.is_enabled(pid):
                 continue
             try:
-                out = fn(value, *args, **kwargs)
+                with measure("plugins", pid, name):
+                    out = fn(value, *args, **kwargs)
                 if out is not None:
                     value = out
             except Exception:

@@ -288,3 +288,8 @@ Icon names are listed in `app/static/js/icons.js`. Style plugins with the theme 
 tests for pure functions in `tests/unit/` (the `load_plugin('id')` helper imports a
 plugin's `plugin.py`), and an end-to-end check in `tests/e2e/check_api.py` if it adds
 routes or hooks.
+
+Each API response's `Server-Timing` header shows how long your plugin's hooks took
+(`plugin-<id>`, for the slowest plugins of that request), in the browser's developer tools.
+A hook that runs when a message opens (`message_view`, `transform_html`) holds up the
+reader, so keep slow work, like network lookups, cached or out of it.

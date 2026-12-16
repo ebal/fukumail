@@ -54,6 +54,19 @@ check("inbox lists 10", inbox["total"] == 10, inbox["total"])
 items = {i["subject"]: i for i in inbox["items"]}
 check("thread keys", items["Lunch on Thursday?"]["thread"] == [i for i in inbox["items"] if i["subject"] == "Re: Lunch on Thursday?"][0]["thread"])
 
+# --- Server-Timing: opening a message for the first time says where its time went
+first = items["Lunch on Thursday?"]
+with opener.open(urllib.request.Request(
+        f"{BASE}/api/message?account={acc}&folder=INBOX&uid={first['uid']}", headers={"X-FukuMail": "1"}), timeout=60) as timed_resp:
+    timing_header = timed_resp.headers.get("Server-Timing", "")
+timing_names = set(re.findall(r'(?:^|, )([\w-]+);dur=', timing_header))
+check("Server-Timing on an API response: total, db, imap and plugins",
+      {"total", "db", "imap", "plugins"} <= timing_names, timing_header)
+check("Server-Timing names a plugin hook", 'plugin-sender-trust;' in timing_header and "message_view" in timing_header,
+      timing_header)
+with opener.open(urllib.request.Request(f"{BASE}/healthz"), timeout=60) as health_resp:
+    check("no Server-Timing outside the API", health_resp.headers.get("Server-Timing") is None)
+
 
 def q(query, folder="INBOX"):
     from urllib.parse import quote

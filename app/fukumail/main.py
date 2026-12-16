@@ -12,7 +12,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, admin, api, db, legacy, mcp, service, themes
+from . import __version__, admin, api, db, legacy, mcp, service, themes, timing
 from .config import config
 from .errors import BadInput
 from .mail import sync
@@ -69,6 +69,11 @@ async def security_headers(request: Request, call_next):
     elif path.startswith("/static/") and "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = static_cache(request)
     return response
+
+
+# Where an API request's time went, for the browser's developer tools (timing.py). Added
+# after security_headers, so it wraps it (and the activity log it writes); only GZip is outside.
+app.middleware("http")(timing.server_timing)
 
 
 # --- static files: cached for a year when versioned, checked each time when not ----------

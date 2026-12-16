@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- API responses say where their time went, in a `Server-Timing` header that browser
+  developer tools show: the database, the mail server (IMAP and SMTP), plugins, and the whole
+  request. Only names and durations, never what a message says.
+
 ## [0.41.2] - 2026-12-16
 
 ### Changed
