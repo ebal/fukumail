@@ -37,6 +37,43 @@ browser (ES modules, no build)                    server (FastAPI, Python 3.13)
 - **No build step.** The browser loads `static/js/*.js` as ES modules. Plugins'
   `plugin.js` and `plugin.css` are served under `/plugins/<id>/`.
 
+## Who talks HTTP
+
+In short: the outside uses the API for everything, and the core uses it for nothing.
+
+```
+  ┌───────────── outside: talks HTTP ───────────────┐
+  │  the web app      AI agents        scripts      │
+  │  (browser)        (MCP)            (API token)  │
+  └───────┬──────────────┬─────────────────┬────────┘
+          │ /api/...     │ /mcp            │ /api/...
+  ┌───────▼──────────────▼─────────────────▼────────┐
+  │  doors:  api.py              mcp.py             │  thin: check who it is,
+  │                                                 │  read the request, pass it on
+  ├─────────────────────────────────────────────────┤
+  │  core:   service.py   (+ plugins, via hooks)    │  the rules: how to send, what a
+  │                                                 │  tag is, who may do what
+  ├─────────────────────────────────────────────────┤
+  │  storage and mail:  SQLite      IMAP / SMTP     │  the database, and the mail server
+  └─────────────────────────────────────────────────┘
+```
+
+- **The browser only talks through the API.** The web app asks `/api/...` for
+  everything: folders, messages, sending, settings. It gets JSON back and never touches
+  the database or the mail server. A few answers aren't JSON: a message's body is a small
+  HTML document for the sandboxed frame (`/api/message/body`), and new mail arrives over
+  a stream that stays open (`/api/events`).
+- **The doors are thin.** `api.py` (the browser and scripts) and `mcp.py` (agents) check
+  who is asking and what they may do, then hand the job to `service.py`. A feature written
+  once in the core works through both doors.
+- **The core doesn't use HTTP.** `service.py` reads and writes SQLite directly and talks
+  to the mail server in its own protocols: IMAP to read, SMTP to send.
+- **Work nobody asked for calls the core directly**, as a plain function call, not a
+  request through a door: the background sync thread and the IMAP IDLE watchers
+  (`mail/sync.py`), a scheduled message when it is due (the `later` plugin calls
+  `service.send`), and plugin hooks ("when a message is opened, call me"). A plugin may
+  also add a door of its own under `/api/plugins/<id>/` for its part of the web app.
+
 ## Sync and live updates
 
 `mail/sync.py` keeps the header cache in step with the server, so most lists never
