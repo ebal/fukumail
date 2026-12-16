@@ -25,7 +25,7 @@ the code.
   `var(--danger)`) and never hard-coded colours, so all 17 themes keep working.
   Generate new themes with `scripts/make_theme.py`.
 - **Schema changes are migrations**: append to `db.MIGRATIONS`. Don't edit shipped ones.
-- **New user preference?** Add the key to `api.PREF_KEYS` and to the table in
+- **New user preference?** Add the key to `service.PREF_KEYS` and to the table in
   `docs/architecture.md`.
 - **Security**:
   - Mail HTML is untrusted. It goes through `parse.sanitize_html`, then the

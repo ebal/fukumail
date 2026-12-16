@@ -4,9 +4,7 @@ Interactive docs: /api/docs
 """
 import asyncio
 import json
-import logging
 import re
-import time
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -14,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, db, service, themes, tokens
+from . import __version__, service, themes, tokens
 from .config import config
 from .mail import accounts
 from .mail import imap as imapmod
@@ -26,7 +24,6 @@ from .security import (SESSION_COOKIE, User, browser_user, client_ip, create_ses
                        login_check, login_failed, login_ok, set_cookie)
 
 router = APIRouter(prefix="/api")
-log = logging.getLogger("fukumail.api")
 
 
 # --- sign in --------------------------------------------------------------------
@@ -88,35 +85,17 @@ def login(body: LoginBody, request: Request, response: Response):
             except MailError as exc:
                 login_failed(ip, email)
                 raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
-    existing = db.one("SELECT id FROM users WHERE email=?", (email,))
-    # The administrator's server just accepted this address, but its FukuMail user was made
-    # through a server someone typed (which may take any password): start afresh, so nothing
-    # that user set up (API tokens, sending servers, a second step) carries over. Checked
-    # before the second step, which that user may have turned on too.
-    if existing and not incoming and accounts.typed_elsewhere(email, protocol):
-        log.warning("%s signed in through the configured server; removing the FukuMail user made "
-                    "for it through a server typed at sign-in", email)
-        service.remove_user(existing["id"])
-        existing = None
+    existing = service.user_for_sign_in(email, protocol, incoming)
     # 428: the password is right, and a second step is needed (or that code was wrong). The
     # step belongs to the mailbox: a new address for it is asked too.
-    need = service.second_step(existing["id"] if existing else None, protocol, incoming, username, body.code)
+    need = service.second_step(existing, protocol, incoming, username, body.code)
     if need:
         if body.code:
             login_failed(ip, email)
         raise HTTPException(428, need)
     login_ok(ip, email)
-
-    now = int(time.time())
-    # A different password than the one stored: the old one may have leaked, so whoever
-    # signed in with it is signed out.
-    if existing and service.mail_password_changed(existing["id"], email, body.password):
-        service.end_sessions(existing["id"])
-    db.run("INSERT INTO users(email, created_at, last_login) VALUES(?,?,?) "
-           "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
-    user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
-    accounts.save(user_id, email, username, protocol, body.password, incoming, smtp_cfg, body.smtp_password or None)
-    imapmod.pool.drop(db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"])
+    user_id = service.finish_sign_in(existing, email, username, protocol, body.password, incoming, smtp_cfg,
+                                     body.smtp_password)
     days = config.get("app.session_days", 30)
     token = create_session(user_id, "user", days, request.headers.get("user-agent", ""))
     set_cookie(response, request, SESSION_COOKIE, token, days)
@@ -277,37 +256,9 @@ def put_smtp_default(account_id: int, body: DefaultSmtpBody, user: User = Depend
     return service.default_smtp(user, account_id, body.id)
 
 
-# What the browser may store per person. Keep in step with docs/architecture.md.
-PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "signature", "reading_font",
-             "mark_read", "prefetch", "plugin_prefs",
-             "folder_actions",      # {account_id: {archive, junk, trash, delete, junk_keywords}}
-             "confirm_delete",      # ask before deleting for good
-             "identities",          # [{id, name, email, reply_to, signature, default}]
-             "signatures",          # [{id, name, text}]
-             "row_actions",         # quick actions on list rows (hover)
-             "after_action",        # "next" | "previous" | "list"
-             "theme_light", "theme_dark",  # what the light/dark toggle switches between
-             "nav_rail",            # true: the sidebar is collapsed to icons (wide screens)
-             "time_format",         # "auto" | "24" | "12": how times are shown everywhere
-             "compose_format",      # "html" (formatted, the default) | "text": how new messages start
-             "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
-             "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
-             "reading_pane",        # "right" (the default) | "bottom" | "off": where an open message shows
-             }
-
-
 @router.put("/me/prefs")
 def update_prefs(body: dict, user: User = Depends(browser_user)):
-    prefs = dict(user.prefs)
-    for key, value in body.items():
-        if key in PREF_KEYS:
-            service.check_pref(key, value)
-            prefs[key] = value
-    blob = json.dumps(prefs)
-    if len(blob) > 64_000:
-        raise HTTPException(413, "Preferences too large")
-    db.run("UPDATE users SET prefs=? WHERE id=?", (blob, user.id))
-    return {"ok": True, "prefs": prefs}
+    return {"ok": True, "prefs": service.save_prefs(user, body)}
 
 
 # --- folders & messages ---------------------------------------------------------
@@ -556,7 +507,7 @@ def edit_tag(tag_id: int, body: TagDef, user: User = Depends(current_user)):
 
 @router.delete("/tags/{tag_id}")
 def remove_tag(tag_id: int, user: User = Depends(current_user)):
-    db.run("DELETE FROM tags WHERE id=? AND user_id=?", (tag_id, user.id))
+    service.delete_tag(user, tag_id)
     return {"ok": True}
 
 
@@ -635,7 +586,7 @@ def renew_token(token_id: int, body: RenewBody, user: User = Depends(browser_use
 
 @router.delete("/tokens/{token_id}")
 def revoke_token(token_id: int, user: User = Depends(browser_user)):
-    db.run("DELETE FROM api_tokens WHERE id=? AND user_id=?", (token_id, user.id))
+    service.revoke_api_token(user, token_id)
     return {"ok": True}
 
 

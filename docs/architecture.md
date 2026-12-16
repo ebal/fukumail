@@ -94,7 +94,7 @@ add a new one. Plugins create their own tables with `CREATE TABLE IF NOT EXISTS`
 
 ## User preferences
 
-Saved through `PUT /api/me/prefs`. Only keys in `api.PREF_KEYS` are accepted, and
+Saved through `PUT /api/me/prefs`. Only keys in `service.PREF_KEYS` are accepted, and
 `service.check_pref` refuses a value of the wrong shape with a 400 (lists and objects as
 shown below, anything else text, a number or true/false; `null` clears a key):
 

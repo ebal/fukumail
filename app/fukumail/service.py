@@ -187,6 +187,12 @@ def update_tag(user, tag_id, name, color=None):
     return dict(db.one("SELECT id, name, color FROM tags WHERE id=?", (int(tag_id),)))
 
 
+def delete_tag(user, tag_id):
+    """Delete one of the person's tags (its marks on messages go with it). A tag that
+    isn't theirs, or doesn't exist, is left alone."""
+    db.run("DELETE FROM tags WHERE id=? AND user_id=?", (int(tag_id), user.id))
+
+
 def _tag_id(user, ref, create=True):
     """A tag by id or by name. Adding a tag by name creates it on first use (handy for
     agents); removing one by a name that doesn't exist gives None, and creates nothing."""
@@ -564,6 +570,41 @@ def move(user, account_id, folder, uids, dest):
 
 
 # --- preferences ----------------------------------------------------------------
+
+# What the browser may store per person. Keep in step with docs/architecture.md.
+PREF_KEYS = {"theme", "font_scale", "density", "view_mode", "display_name", "signature", "reading_font",
+             "mark_read", "prefetch", "plugin_prefs",
+             "folder_actions",      # {account_id: {archive, junk, trash, delete, junk_keywords}}
+             "confirm_delete",      # ask before deleting for good
+             "identities",          # [{id, name, email, reply_to, signature, default}]
+             "signatures",          # [{id, name, text}]
+             "row_actions",         # quick actions on list rows (hover)
+             "after_action",        # "next" | "previous" | "list"
+             "theme_light", "theme_dark",  # what the light/dark toggle switches between
+             "nav_rail",            # true: the sidebar is collapsed to icons (wide screens)
+             "time_format",         # "auto" | "24" | "12": how times are shown everywhere
+             "compose_format",      # "html" (formatted, the default) | "text": how new messages start
+             "nav_collapsed",       # ["<account>:<folder>", "acc:<id>", "tags", "apps", "sec:<id>"] folded in the sidebar
+             "folders_hidden",      # ["<account>:<folder>"] left out of the sidebar
+             "reading_pane",        # "right" (the default) | "bottom" | "off": where an open message shows
+             }
+PREFS_MAX_BYTES = 64_000
+
+
+def save_prefs(user, changes):
+    """Merge `changes` into the person's preferences and store them. Keys not in PREF_KEYS
+    are ignored; a value of the wrong shape is refused (check_pref). Returns the prefs."""
+    prefs = dict(user.prefs)
+    for key, value in changes.items():
+        if key in PREF_KEYS:
+            check_pref(key, value)
+            prefs[key] = value
+    blob = json.dumps(prefs)
+    if len(blob) > PREFS_MAX_BYTES:
+        raise HTTPException(413, "Preferences too large")
+    db.run("UPDATE users SET prefs=? WHERE id=?", (blob, user.id))
+    return prefs
+
 
 # The shape of preferences the server reads or that hold structure. A wrong shape would
 # break sending or the folder buttons later (a 500), so it is refused when saved.
@@ -1105,6 +1146,12 @@ def renew_api_token(user, token_id, days):
     return {"ok": True, "expires_at": expires}
 
 
+def revoke_api_token(user, token_id):
+    """Delete one of the person's API tokens; it stops working at once. A token that isn't
+    theirs, or doesn't exist, is left alone."""
+    db.run("DELETE FROM api_tokens WHERE id=? AND user_id=?", (int(token_id), user.id))
+
+
 def _browser_only(user):
     """Sending-server settings decide where the mail password is sent, so a stolen API token
     must not reach them: only a signed-in browser may change them."""
@@ -1255,6 +1302,42 @@ def sessions(user, current_token=None):
                 (user.id, int(time.time())))
     return [{"created_at": r["created_at"], "expires_at": r["expires_at"], "user_agent": r["user_agent"] or "",
              "current": r["token_hash"] == mine} for r in rows]
+
+
+def user_for_sign_in(email, protocol, incoming):
+    """The id of the FukuMail user for an address whose mail password was just accepted, or
+    None for someone new.
+
+    The administrator's server accepted this address, but its FukuMail user was made through
+    a server someone typed (which may take any password): that user is removed, so nothing
+    they set up (API tokens, sending servers, a second step) carries over, and None is
+    returned. Called before the second step, which that user may have turned on too."""
+    existing = db.one("SELECT id FROM users WHERE email=?", (email,))
+    if not existing:
+        return None
+    if not incoming and accounts.typed_elsewhere(email, protocol):
+        log.warning("%s signed in through the configured server; removing the FukuMail user made "
+                    "for it through a server typed at sign-in", email)
+        remove_user(existing["id"])
+        return None
+    return existing["id"]
+
+
+def finish_sign_in(existing_id, email, username, protocol, password, incoming, smtp_cfg, smtp_password=None):
+    """Store a sign-in that passed every check: the user (made on first sign-in), the account
+    with its encrypted passwords, and a fresh mail connection. Returns the user id.
+
+    A different password than the one stored means the old one may have leaked, so whoever
+    signed in with it is signed out."""
+    if existing_id and mail_password_changed(existing_id, email, password):
+        end_sessions(existing_id)
+    now = int(time.time())
+    db.run("INSERT INTO users(email, created_at, last_login) VALUES(?,?,?) "
+           "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
+    user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
+    accounts.save(user_id, email, username, protocol, password, incoming, smtp_cfg, smtp_password or None)
+    imap.pool.drop(db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"])
+    return user_id
 
 
 def second_step(user_id, protocol, incoming, username, code):
