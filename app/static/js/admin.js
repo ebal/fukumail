@@ -79,6 +79,55 @@ function noticeHtml(n) {
     <div class="grow"><strong>${esc(n.title)}</strong>${n.text ? `<div class="notice-text">${esc(n.text)}${link}</div>` : link}</div>${action}</div>`;
 }
 
+/* ---------- mail sync (Admin → Welcome) ---------- */
+const relTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+// "3 minutes ago", "yesterday"; older than a day: the date.
+function ago(epoch) {
+  if (!epoch) return 'never';
+  const mins = Math.round((Date.now() / 1000 - epoch) / 60);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return relTime.format(-mins, 'minute');
+  if (mins < 60 * 24) return relTime.format(-Math.round(mins / 60), 'hour');
+  return shortDate(epoch);
+}
+
+const PUSH = {
+  idle: 'Push on (IDLE)', polling: 'Checked every 30 seconds (the server has no IDLE)', starting: 'Push starting',
+  retrying: 'Push retrying', off: 'Push off: nobody has FukuMail open', stopped: 'Push off: nobody has FukuMail open',
+};
+
+function every(seconds) {
+  return seconds % 60 ? `${seconds} seconds` : seconds === 60 ? 'minute' : `${seconds / 60} minutes`;
+}
+
+function syncCard(o) {
+  const s = o.sync;
+  const when = s.running ? 'Syncing now.' : s.last_round ? `Last round ${ago(s.last_round)}.` : 'No round yet.';
+  const how = `Every ${every(s.active_seconds)} while someone has FukuMail open, ${s.background_minutes ? `every ${every(s.background_minutes * 60)} otherwise` : 'not otherwise'}.`
+    + (s.push ? '' : ' Push (IDLE) is turned off.');
+  const walWarn = o.wal_bytes > o.wal_warn_bytes;
+  const rows = s.accounts.map((a) => {
+    const problem = a.error || a.push === 'retrying';
+    const cached = a.folders && a.complete === a.folders;
+    const mark = problem ? 'warn' : cached ? 'done' : 'todo';
+    const facts = [`Last synced ${ago(a.synced_at)}`,
+      a.folders ? `${a.complete} of ${a.folders} folders fully cached` : 'No folders cached yet',
+      s.push ? PUSH[a.push] || a.push : ''].filter(Boolean);
+    const errors = [a.error && `Last error ${ago(a.error_at)}: ${a.error}`, a.push === 'retrying' && a.push_error && `Push: ${a.push_error}`]
+      .filter(Boolean);
+    return `<div class="check sync-row"><span class="mark ${mark}">${icon(problem ? 'info' : cached ? 'check' : 'refresh')}</span>
+      <span style="flex:1;min-width:0"><span class="sync-email">${esc(a.email)}</span><span class="check-hint">${esc(facts.join(' · '))}</span>
+      ${errors.map((e) => `<span class="check-hint sync-error">${esc(e)}</span>`).join('')}</span></div>`;
+  }).join('');
+  return `<div class="card section" id="sync-card"><h2>${icon('refresh')}Mail sync</h2>
+    <p class="desc">${esc(when)} ${esc(how)}</p>
+    ${rows || '<p class="muted" style="margin:0">No mail accounts yet: they appear once someone signs in.</p>'}
+    ${s.more ? `<p class="desc sync-more">And ${s.more.toLocaleString()} more. Accounts with a problem are listed first.</p>` : ''}
+    <p class="desc sync-wal${walWarn ? ' sync-error' : ''}">Write-ahead log: ${esc(fileSize(o.wal_bytes))}${walWarn
+    ? `, above ${esc(fileSize(o.wal_warn_bytes))}. Something may be keeping a read open, which stops FukuMail from emptying it.` : '.'}</p></div>`;
+}
+
 /* ---------- pages ---------- */
 async function pageOverview() {
   const o = await api('/api/admin/overview');
@@ -92,6 +141,7 @@ async function pageOverview() {
       <div class="stat"><div class="n">${o.plugins_enabled}/${o.plugins_total}</div><div class="l">plugins on</div></div>
       <div class="stat"><div class="n">${fileSize(o.db_bytes)}</div><div class="l">database</div></div>
     </div>
+    ${syncCard(o)}
     <div class="card section"><h2>${icon('check')}Setup checklist</h2><p class="desc">Work down the list; each step links to where you do it.</p>
       ${o.checklist.map((c) => `<div class="check"><span class="mark ${c.done ? 'done' : 'todo'}">${icon(c.done ? 'check' : 'minus')}</span><span style="flex:1">${esc(c.label)}${!c.done && c.hint ? `<span class="check-hint">${esc(c.hint)}</span>` : ''}</span>
         ${c.done || c.hint ? '' : c.choices ? `<span class="check-choices">${c.choices.map(([v, l]) => `<button class="btn btn-sm${v === 'required' ? ' btn-primary' : ''}" data-two-step="${esc(v)}">${esc(l)}</button>`).join('')}</span>`

@@ -100,6 +100,13 @@ wait for IMAP:
   changed}` on `bus`. `GET /api/events` streams them to the browser (server-sent
   events), which refreshes counts and the list and emits `mail` to plugins. While the
   stream is up, the browser doesn't poll.
+- **Watching it**: Admin → Welcome has a Mail sync card (`sync.overview()`, through
+  `GET /api/admin/overview`). Per IMAP account it shows when it was last synced, how many
+  folders are fully cached, the push state, and the last error. The scheduler keeps that
+  error in `manager.errors` until the account has a clean round. Accounts with a problem
+  come first, and at most 50 are listed. The card also shows the size of the write-ahead
+  log, and warns when it stays above `db.WAL_TRUNCATE_AT`. Each person sees their own
+  accounts in `GET /api/sync/status`.
 
 FukuMail runs as one process, so `bus` lives in memory. Running several workers would
 need a shared bus such as Redis.

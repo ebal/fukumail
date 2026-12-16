@@ -29,6 +29,14 @@ body { min-height: 100dvh; }
 .check .mark.todo { background: var(--surface-2); color: var(--text-3); }
 .check:has(.check-hint) { align-items: flex-start; }
 .check-hint { display: block; margin-top: .2rem; font-size: .84rem; color: var(--text-3); }
+.check .mark.warn { background: var(--warn-soft); color: var(--warn); }
+/* Mail sync on Admin → Welcome: one row per account; long addresses and errors wrap on a phone. */
+.sync-row { align-items: flex-start; }
+.sync-email { overflow-wrap: anywhere; }
+.sync-error { color: var(--warn); overflow-wrap: anywhere; }
+.sync-more { margin: .8rem 0 0; }
+.sync-wal { margin: .8rem 0 0; }
+.section .sync-wal.sync-error { color: var(--warn); }
 .use-url { margin-top: .45rem; }
 .check:has(.check-choices) { flex-wrap: wrap; }
 .check-choices { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }

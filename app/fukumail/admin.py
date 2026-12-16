@@ -10,6 +10,7 @@ from . import __version__, db, service, themes
 from .config import CONFIG_PATH, config
 from .mail import imap as imapmod
 from .mail import smtp as smtpmod
+from .mail import sync
 from .mail.imap import MailError
 from .plugins import plugins
 from .security import (ADMIN_COOKIE, ADMIN_KEY, admin_limiter, check_admin_code, check_admin_password, client_ip,
@@ -60,6 +61,8 @@ def admin_logout(request: Request, response: Response):
 @router.get("/overview", dependencies=[Depends(current_admin)])
 def overview(request: Request):
     db_size = os.path.getsize(db.DB_PATH) if os.path.exists(db.DB_PATH) else 0
+    wal = db.DB_PATH + "-wal"
+    wal_size = os.path.getsize(wal) if os.path.exists(wal) else 0
     configured = bool(config.get("mail.imap.host"))
     return {
         "version": __version__,
@@ -70,6 +73,11 @@ def overview(request: Request):
         "cached_messages": db.one("SELECT COUNT(*) AS n FROM messages")["n"],
         "api_tokens": db.one("SELECT COUNT(*) AS n FROM api_tokens")["n"],
         "db_bytes": db_size,
+        # The write-ahead log: FukuMail tries to empty it once it passes wal_warn_bytes; staying above
+        # means something keeps a read open (a stuck sync, say).
+        "wal_bytes": wal_size,
+        "wal_warn_bytes": db.WAL_TRUNCATE_AT,
+        "sync": sync.overview(),
         "plugins_enabled": len(plugins.enabled_ids()),
         "plugins_total": len(plugins.manifests),
         "notices": plugins.notices("admin"),

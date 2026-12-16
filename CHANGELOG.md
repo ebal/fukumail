@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Admin → Welcome shows how mail sync is doing: per account, when it was last synced, how
+  many folders are fully cached, whether push (IDLE) is on, and the last error, which stays
+  until a sync goes through cleanly. Accounts with a problem come first. The card also
+  shows the size of the database's write-ahead log, and warns when it stays large.
+
 ## [0.42.0] - 2026-12-16
 
 ### Added

@@ -200,6 +200,7 @@ class Manager:
         self.watchers = {}      # account_id -> Watcher
         self.wake = threading.Event()
         self.last_sync = {}     # account_id -> time of the last full round
+        self.errors = {}        # account_id -> {"at", "error"}: the last failure, until a clean round
         self.state = {"running": False, "last_round": 0, "folders_synced": 0, "last_error": None}
         self._nudged = []       # (account, folder) to sync before anything else
 
@@ -224,6 +225,7 @@ class Manager:
             w = self.watchers.pop(account_id, None)
             self._nudged = [(a, f) for a, f in self._nudged if a.id != account_id]
         self.last_sync.pop(account_id, None)
+        self.errors.pop(account_id, None)
         if w:
             w.stop()
 
@@ -284,8 +286,10 @@ class Manager:
             folders = be.folders()
         except Exception as exc:  # noqa: BLE001 - server down, bad password: next round
             log.info("Skipping sync of account %s: %s", acc.id, exc)
+            self._failed(acc.id, str(exc))
             return
         self.state.update(running=True, last_error=None)
+        failed = False
         try:
             for f in folders:      # inbox first, then drafts, sent, archive... (folders() order)
                 try:
@@ -294,9 +298,17 @@ class Manager:
                 except Exception as exc:  # noqa: BLE001 - one bad folder shouldn't stop the rest
                     log.info("Sync of %s/%s failed: %s", acc.id, f["id"], exc)
                     self.state["last_error"] = f"{f['path']}: {exc}"
+                    self._failed(acc.id, f"{f['path']}: {exc}")
+                    failed = True
                 self._drain_nudges()
         finally:
             self.state.update(running=False, last_round=int(time.time()))
+        if not failed:
+            self.errors.pop(acc.id, None)      # a clean round: the last problem is over
+
+    def _failed(self, account_id, error):
+        """Remember an account's last sync failure for Admin (overview), not only in the log."""
+        self.errors[account_id] = {"at": int(time.time()), "error": error[:300]}
 
 
 manager = Manager()
@@ -318,3 +330,35 @@ def status(user):
                     "folders": [{"folder": r["folder"], "complete": bool(r["complete"]), "synced_at": r["synced_at"],
                                  "server": r["exists_count"], "cached": r["cached"]} for r in rows]})
     return {"accounts": out, "background": dict(manager.state)}
+
+
+OVERVIEW_ACCOUNTS = 50      # Admin lists this many accounts, those with a problem first
+
+
+def overview():
+    """For Admin → Welcome: how the background sync is set up and doing, and per mail account
+    when it was last synced, how many folders are fully cached, push (IDLE) and the last
+    error. Accounts with a problem come first; at most OVERVIEW_ACCOUNTS are listed."""
+    rows = db.q("""SELECT a.id, a.email, COUNT(s.folder) AS folders, COALESCE(SUM(s.complete), 0) AS complete,
+                          MAX(s.synced_at) AS synced_at
+                   FROM accounts a LEFT JOIN folder_state s ON s.account_id = a.id
+                   WHERE a.protocol = 'imap' GROUP BY a.id""")
+    out = []
+    for r in rows:
+        push = manager.watcher_state(r["id"])
+        err = manager.errors.get(r["id"])
+        out.append({"email": r["email"], "folders": r["folders"], "complete": r["complete"],
+                    "synced_at": r["synced_at"] or None, "round_at": int(manager.last_sync.get(r["id"], 0)) or None,
+                    "push": push.get("mode", "off"), "push_error": push.get("error"),
+                    "error": err["error"] if err else None, "error_at": err["at"] if err else None})
+    out.sort(key=lambda a: (not (a["error"] or a["push"] == "retrying"), a["email"].lower()))
+    state = dict(manager.state)
+    return {
+        "running": bool(state.get("running")),
+        "last_round": state.get("last_round") or None,
+        "active_seconds": max(30, int(config.get("sync.active_seconds", 120) or 120)),
+        "background_minutes": int(config.get("sync.background_minutes", 15) or 0),
+        "push": bool(config.get("sync.push", True)),
+        "accounts": out[:OVERVIEW_ACCOUNTS],
+        "more": max(0, len(out) - OVERVIEW_ACCOUNTS),
+    }

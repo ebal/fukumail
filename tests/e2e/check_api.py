@@ -838,6 +838,16 @@ check("update check: ...without a button", not any("action" in n for n in me.get
 call("PUT", "/api/admin/plugins/update-check", {"enabled": False})
 check("update check: off again, nobody is told", not call("GET", "/api/me").get("notices"))
 
+# --- Admin → Welcome: mail sync, per account ------------------------------------
+sync_ov = ov["sync"]
+mine = next((a for a in sync_ov["accounts"] if a["email"] == "me@example.com"), None)
+check("admin sync: the test account is listed", mine is not None, sync_ov)
+check("admin sync: its folders are cached and it was synced",
+      bool(mine) and mine["folders"] >= 1 and mine["synced_at"] and not mine["error"], mine)
+check("admin sync: how often, and the write-ahead log's size",
+      sync_ov["active_seconds"] >= 30 and isinstance(ov["wal_bytes"], int) and ov["wal_warn_bytes"] > 0,
+      {k: sync_ov[k] for k in ("active_seconds", "background_minutes", "push")})
+
 # --- loading fast: caching, versioned modules, compression --------------------------
 release = call("GET", "/api/public-config")["version"]
 # Static addresses carry the build: the release plus a hash of the app's files.
