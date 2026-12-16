@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-16
+
 ### Fixed
 
 - Sending, saving a draft or scheduling a message of the wrong shape (a line break in the
