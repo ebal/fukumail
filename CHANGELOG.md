@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending, saving a draft or scheduling a message of the wrong shape (a line break in the
+  subject, recipients that aren't a list of addresses) is refused with a clear message
+  instead of a server error.
+
 ## [0.41.0] - 2026-12-16
 
 ### Added

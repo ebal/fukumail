@@ -1,9 +1,11 @@
 """SMTP sending (SSL, STARTTLS or plain) and building outgoing messages."""
+import re
 import smtplib
 import time
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, getaddresses, make_msgid
 
+from ..errors import BadInput
 from ..net import BlockedAddress, blocked, resolve
 from .imap import MailError, cert_name_hint, security_of, server_pin, tls_context
 
@@ -155,6 +157,39 @@ def probe(server, verify=True):
     return {"ok": True, "ms": int((time.time() - started) * 1000), "capabilities": caps}
 
 
+_ADDRESS_FIELDS = ("to", "cc", "bcc")
+_HEADER_FIELDS = ("subject", "in_reply_to", "references")
+_LINE_BREAK = re.compile(r"[\r\n\0]")
+
+
+def check_payload(payload):
+    """Refuse a message of the wrong shape with BadInput (a 400), not a 500 from deep inside
+    the email package: recipients are lists of text, the header fields are text without a
+    line break (a header can't carry one), the body is text."""
+    if not isinstance(payload, dict):
+        raise BadInput("The message must be a JSON object")
+    for key in _ADDRESS_FIELDS:
+        values = payload.get(key)
+        if values is None:
+            continue
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise BadInput(f"{key} must be a list of addresses")
+        if any(_LINE_BREAK.search(v) for v in values):
+            raise BadInput(f"An address in {key} contains a line break")
+    for key in _HEADER_FIELDS:
+        value = payload.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise BadInput(f"{key} must be text")
+        if _LINE_BREAK.search(value):
+            raise BadInput("The subject can't contain a line break" if key == "subject"
+                           else f"{key} can't contain a line break")
+    if not isinstance(payload.get("text") or "", str):
+        raise BadInput("text must be text")
+    return payload
+
+
 def _addr_header(values):
     pairs = getaddresses([v for v in values or [] if v and v.strip()])
     return ", ".join(formataddr((n, a)) for n, a in pairs if a)
@@ -164,6 +199,7 @@ def build(account, sender, payload: dict, attachments=()):
     """sender: {"name", "email", "reply_to"} (see service.identity).
     payload: to/cc/bcc (lists of strings), subject, text, html (optional),
     in_reply_to, references. attachments: (filename, content_type, bytes)."""
+    check_payload(payload)
     if isinstance(sender, str):          # older callers passed just a display name
         sender = {"name": sender, "email": account.email}
     from_addr = sender.get("email") or account.email
@@ -201,4 +237,5 @@ def build(account, sender, payload: dict, attachments=()):
 
 
 def recipients_present(payload):
+    check_payload(payload)
     return any(v and v.strip() for key in ("to", "cc", "bcc") for v in payload.get(key) or [])

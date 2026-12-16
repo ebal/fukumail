@@ -102,6 +102,7 @@ def find_uid(account_id, folder, msgid):
 def schedule(user, payload, uploads, send_at):
     """Store a message to send at `send_at`; returns its id."""
     service.check_may_send(user, "schedule mail")
+    smtp.check_payload(payload)
     acc, be = service._backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")

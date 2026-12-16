@@ -769,7 +769,7 @@ def _forwarded_attachments(user, ref):
 @mail_errors
 def send(user, payload, uploads=()):
     check_may_send(user)
-    payload = _with_html(payload)
+    payload = _with_html(smtp.check_payload(payload))
     acc, be = _backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")
@@ -813,7 +813,7 @@ def send(user, payload, uploads=()):
 
 @mail_errors
 def save_draft(user, payload, uploads=()):
-    payload = _with_html(payload)
+    payload = _with_html(smtp.check_payload(payload))
     acc, be = _backend(user, payload.get("account"))
     msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, list(uploads))
     drafts = be.role_folder("drafts", create_name="Drafts")
