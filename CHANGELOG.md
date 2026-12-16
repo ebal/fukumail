@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.2] - 2026-12-16
+
+### Changed
+
+- Internal: the REST API's database work moved into the shared service layer, which the
+  MCP server uses too. Nothing changes in how FukuMail works.
+
 ## [0.41.1] - 2026-12-16
 
 ### Fixed
