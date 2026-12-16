@@ -1,7 +1,9 @@
-"""A message of the wrong shape is refused with a 400 (BadInput), not a 500."""
+"""A message of the wrong shape is refused with a 400 (BadInput), not a 500; and the
+unsubscribe email goes to one address only."""
 from types import SimpleNamespace
 
 import pytest
+from conftest import load_plugin
 
 from fukumail import service
 from fukumail.errors import BadInput
@@ -50,3 +52,34 @@ def test_good_payload_still_builds():
     assert msg["To"] == "Ada <ada@example.org>"
     assert msg["References"] == "<z@b.example> <a@b.example>"
 
+
+# --- unsubscribe by email ------------------------------------------------------------
+
+unsub = load_plugin("list-unsubscribe")
+
+
+@pytest.mark.parametrize("url, want", [
+    ("mailto:leave@list.example", ("leave@list.example", "unsubscribe")),
+    ("MAILTO:leave@list.example?subject=Remove%20me", ("leave@list.example", "Remove me")),
+    ("mailto:leave@list.example?subject=a%0D%0ABcc:%20x@evil.example", ("leave@list.example", "a Bcc: x@evil.example")),
+    ("mailto:a@x.example,b@y.example", None),               # several addresses
+    ("mailto:a@x.example%2Cb@y.example", None),             # a second one behind an encoded comma
+    ("mailto:a@x.example?to=b@y.example", None),            # or added with to=
+    ("mailto:a@x.example?cc=b@y.example", None),            # or with cc / bcc
+    ("mailto:a@x.example?BCC=b@y.example", None),
+    ("mailto:a@x.example%0D%0ABcc:b@y.example", None),      # a line break in the address
+    ("mailto:", None),
+    ("mailto:not-an-address", None),
+    ("https://list.example/u", None),
+])
+def test_mailto_target(url, want):
+    assert unsub.mailto_target(url) == want
+
+
+def test_options_skips_an_unusable_mailto():
+    parsed = {"list_unsubscribe": "<mailto:a@x.example,b@y.example>, <mailto:leave@list.example>, <https://list.example/u>",
+              "headers": []}
+    opts = unsub.options(parsed)
+    assert opts["mailto"] == ("leave@list.example", "unsubscribe")
+    assert opts["web"] == "https://list.example/u"
+    assert unsub.options({"list_unsubscribe": "<mailto:a@x.example?cc=b@y.example>", "headers": []})["mailto"] is None

@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subject, recipients that aren't a list of addresses) is refused with a clear message
   instead of a server error.
 
+### Security
+
+- Unsubscribing by email writes to one address only. A mailing list's unsubscribe link that
+  names several addresses, or adds cc or bcc, isn't used: the unsubscribe page is offered
+  instead.
+
 ## [0.41.0] - 2026-12-16
 
 ### Added

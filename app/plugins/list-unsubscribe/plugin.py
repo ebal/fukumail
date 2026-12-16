@@ -5,6 +5,7 @@ private, loopback and link-local targets are refused (no requests into your netw
 """
 import http.client
 import re
+from email.utils import getaddresses
 from urllib.parse import unquote, urlsplit
 
 from fastapi import Depends, HTTPException
@@ -15,10 +16,38 @@ from fukumail.mail import parse
 from fukumail.security import current_user
 
 TARGETS = re.compile(r"<([^>]+)>")
+LINE_BREAK = re.compile(r"[\r\n\0]")
+
+
+def mailto_target(url):
+    """(address, subject) for a mailto: unsubscribe link (RFC 6068), or None when FukuMail
+    won't send it for you: exactly one address (a link may name several, or add cc and bcc,
+    and one click shouldn't write to a list of strangers), without line breaks. A line
+    break in the subject becomes a space."""
+    if not url.lower().startswith("mailto:"):
+        return None
+    addr, _, query = url[7:].partition("?")
+    addrs = [unquote(a) for a in addr.split(",") if a.strip()]
+    subject = "unsubscribe"
+    for field in query.split("&") if query else []:
+        key, _, value = field.partition("=")
+        key = unquote(key).strip().lower()
+        if key == "to":
+            addrs += [unquote(a) for a in value.split(",") if a.strip()]
+        elif key in ("cc", "bcc"):
+            return None
+        elif key == "subject" and unquote(value).strip():
+            subject = " ".join(LINE_BREAK.sub(" ", unquote(value)).split())[:200]
+    if len(addrs) != 1 or LINE_BREAK.search(addrs[0]):
+        return None
+    pairs = getaddresses(addrs)           # a decoded %2C can still hide a second address
+    if len(pairs) != 1 or "@" not in pairs[0][1]:
+        return None
+    return pairs[0][1], subject
 
 
 def options(parsed):
-    """{"one_click": url|None, "mailto": addr|None, "web": url|None} from the headers."""
+    """{"one_click": url|None, "mailto": (address, subject)|None, "web": url|None} from the headers."""
     header = parsed.get("list_unsubscribe") or ""
     post = ""
     for k, v in parsed.get("headers") or []:
@@ -27,7 +56,7 @@ def options(parsed):
     urls = TARGETS.findall(header)
     https = next((u for u in urls if u.lower().startswith("https://")), None)
     http = next((u for u in urls if u.lower().startswith("http")), None)
-    mailto = next((u for u in urls if u.lower().startswith("mailto:")), None)
+    mailto = next((t for t in map(mailto_target, urls) if t), None)
     return {
         "one_click": https if https and "one-click" in post.lower().replace(" ", "") else None,
         "mailto": mailto,
@@ -75,11 +104,8 @@ def register(api):
             one_click(opts["one_click"])
             how = "one-click"
         elif opts["mailto"]:
-            addr, _, query = opts["mailto"][7:].partition("?")
-            subject = re.search(r"(?:^|&)subject=([^&]*)", query, re.I)
-            service.send(user, {"account": body.account, "to": [unquote(addr)],
-                                "subject": unquote(subject.group(1)) if subject else "unsubscribe",
-                                "text": "unsubscribe"})
+            addr, subject = opts["mailto"]
+            service.send(user, {"account": body.account, "to": [addr], "subject": subject, "text": "unsubscribe"})
             how = "email"
         else:
             raise HTTPException(400, "This sender only offers an unsubscribe page")
