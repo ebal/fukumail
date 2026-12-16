@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-16
+
 ### Added
 
 - Junk report: "Maybe not spam" has an It's junk button. It stops suggesting that sender for
