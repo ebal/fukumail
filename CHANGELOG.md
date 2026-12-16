@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-16
+
 ### Fixed
 
 - A folder deleted from another mail client is now forgotten by the next sync: its messages
