@@ -494,13 +494,15 @@ body:has(.compose:not([hidden]):not(.minimized)) .toasts { bottom: 4.5rem; }
   /* A row of choices doesn't fit beside its label on a phone: put it underneath */
   .setting:has(.segmented) { flex-wrap: wrap; gap: .6rem; }
 
-  /* The toolbar fits the screen: back, reply, archive, delete, move, and More for the rest */
+  /* The toolbar fits the screen: back, reply, archive, junk, delete, move, and More for the rest */
   .only-phone { display: inline-grid !important; }
   .reader-bar { overflow: visible; mask-image: none; gap: 0; }
   .reader-bar .tb-x { display: none !important; }
   .reader-bar .tb-group { padding: 0 .15rem; }
   .reader-bar .tb-group ~ .tb-group::before { display: none; }
   .reader-bar [data-act="more-actions"] { margin-left: auto; }
+  /* Seven 44px buttons need about 340px: below that, Junk goes under More */
+  @media (max-width: 350px) { .reader-bar .tb-n { display: none; } }
 
   /* New message: a round button over the list, where the thumb is */
   .fab {

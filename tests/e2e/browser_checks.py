@@ -144,6 +144,33 @@ def check_phone_nav_and_fab(page):
     assert page.locator(".sidebar").is_visible(), "the drawer does not open"
 
 
+def check_phone_reader_toolbar(page):
+    """An open message shows Junk next to Archive and Delete, and every button fits the screen."""
+    size = page.viewport_size
+    page.locator("li.msg").first.click()
+    page.wait_for_selector("#reader-bar [data-act=archive]", timeout=15000)
+    page.wait_for_timeout(400)          # the message slides in
+    junk = page.locator('#reader-bar [data-act="junk"]')
+    fits = """() => [...document.querySelectorAll('#reader-bar button')].map((b) => b.getBoundingClientRect())
+        .filter((r) => r.width).every((r) => r.left >= 0 && r.right <= innerWidth)"""
+    assert junk.is_visible(), "no Junk button in the toolbar of a message"
+    assert page.evaluate(fits), "the toolbar is wider than the phone"
+    page.set_viewport_size({"width": 320, "height": 568})
+    assert page.evaluate(fits), "the toolbar is wider than a 320px phone"
+    assert not junk.is_visible(), "Junk does not leave the toolbar on a 320px phone"
+    page.click('#reader-bar [data-act="more-actions"]')
+    assert page.locator(".menu").get_by_text("Junk", exact=True).is_visible(), "Junk is not under More on a 320px phone"
+    page.keyboard.press("Escape")
+    page.set_viewport_size(size)
+    page.click('#reader-bar [data-act="back"]')
+    page.wait_for_timeout(400)
+
+
+PHONE_CHECKS = [
+    ("phone: Junk in the message toolbar", check_phone_reader_toolbar),
+    ("phone: the drawer and the compose button", check_phone_nav_and_fab),
+]
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -190,13 +217,15 @@ def main():
         mctx = browser.new_context(**p.devices["iPhone 14"])
         mpage = mctx.new_page()
         login(mpage)
-        if not ONLY or "phone: the drawer and the compose button" in ONLY:
+        for name, fn in PHONE_CHECKS:
+            if ONLY and name not in ONLY:
+                continue
             try:
-                check_phone_nav_and_fab(mpage)
-                print("ok  ", "phone: the drawer and the compose button")
+                fn(mpage)
+                print("ok  ", name)
             except Exception as exc:  # noqa: BLE001
-                failures.append("phone")
-                print("FAIL phone: the drawer and the compose button ->", str(exc).splitlines()[0][:160])
+                failures.append(name)
+                print("FAIL", name, "->", str(exc).splitlines()[0][:160])
         mctx.close()
         browser.close()
     if failures:

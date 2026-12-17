@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On a phone, the toolbar of an open message now shows Junk (or Not junk in the Junk folder)
+  next to Archive and Delete, instead of under More. Very narrow phones keep it under More.
+
 ## [0.43.1] - 2026-12-16
 
 ### Fixed

@@ -185,7 +185,7 @@ With the keyboard-shortcuts plugin on, press `?` for the full list (`e` archive,
 2. Tap **Share**, then **Add to Home Screen**. Open FukuMail from its new icon from now on: it runs full screen, like an app.
 3. In **Settings → Notifications**, tap **Turn on** and allow notifications. iOS shows web notifications only for apps on the Home Screen.
 
-In a message, the toolbar keeps Back, Reply, Archive, Delete and Move; everything else is under **⋯**. Swipe right to go back to the list. The round pen button at the bottom right writes a new message.
+In a message, the toolbar keeps Back, Reply, Archive, Junk, Delete and Move; everything else is under **⋯**. Swipe right to go back to the list. The round pen button at the bottom right writes a new message.
 
 In the list, swipe a message right to archive it or left to delete it (**Undo** in the note that appears), and pull the list down to refresh it.
 

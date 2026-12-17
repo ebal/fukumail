@@ -1220,10 +1220,11 @@ function renderReaderBar() {
   const tb = (act, ic, label, extra = '', pressed) => `<button class="icon-btn ${extra}" data-act="${act}" aria-label="${esc(label)}" data-tip="${esc(label)}"${pressed !== undefined ? ` aria-pressed="${!!pressed}"` : ''}>${icon(ic, pressed && act === 'flag' ? 'i-fill' : '')}</button>`;
   const many = (m.to?.length || 0) + (m.cc?.length || 0) > 1;
   // Grouped, always visible: answer · put away · organise · mark · reading · view
-  // On phones only the everyday actions show; the ones marked tb-x go into the More menu.
+  // On phones only the everyday actions show; the ones marked tb-x go into the More menu,
+  // and on the narrowest phones the one marked tb-n does too.
   let html = tb('back', 'back', 'Back', 'back');
   html += `<div class="tb-group">${tb('reply', 'reply', 'Reply')}${many ? tb('replyall', 'replyall', 'Reply all', 'tb-x') : ''}${tb('forward', 'forward', 'Forward', 'tb-x')}</div>`;
-  html += `<div class="tb-group">${tb('archive', 'archive', `Archive (to ${actionFolderName(m.account, 'archive')})`)}${junkButton('tb-x')}${tb('trash', 'trash', deleteLabel(), 'danger')}</div>`;
+  html += `<div class="tb-group">${tb('archive', 'archive', `Archive (to ${actionFolderName(m.account, 'archive')})`)}${junkButton('tb-n')}${tb('trash', 'trash', deleteLabel(), 'danger')}</div>`;
   html += `<div class="tb-group">${tb('move', 'folder', 'Move to…')}${tb('tag', 'tag', 'Tag…', 'tb-x')}</div>`;
   html += `<div class="tb-group tb-x">${tb('read', m.seen ? 'mail' : 'mailopen', m.seen ? 'Mark unread' : 'Mark read')}${tb('flag', 'star', m.flagged ? 'Unflag' : 'Flag', '', !!m.flagged)}</div>`;
   html += tb('more-actions', 'more', 'More', 'only-phone');
@@ -1242,7 +1243,7 @@ function renderReaderBar() {
   bar.innerHTML = html;
 }
 
-// Phones: the toolbar buttons that don't fit (hidden, tb-x) as one menu. Each item clicks the
+// Phones: the toolbar buttons that don't fit (hidden, tb-x or tb-n) as one menu. Each item clicks the
 // real button, so plugin actions and menus (Move, Tag, Snooze) work the same; a menu whose
 // button is hidden opens at the More button instead (see menu() in util.js).
 function readerMoreMenu(anchor) {
@@ -1251,7 +1252,7 @@ function readerMoreMenu(anchor) {
   const items = [];
   let group = null;
   for (const b of $$('button', bar)) {
-    if (b.getClientRects().length || !b.closest('.tb-x, button.tb-x')) continue;
+    if (b.getClientRects().length || !b.closest('.tb-x, .tb-n')) continue;
     const g = b.closest('.tb-group, .segmented');
     if (items.length && g !== group) items.push('-');
     group = g;
