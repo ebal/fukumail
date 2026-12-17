@@ -1560,12 +1560,20 @@ async function openDraftFromServer(item) {
   try {
     const msg = await api('/api/message?' + qs({ account: item.account, folder: item.folder, uid: item.uid }));
     const fmt = (p) => (p.name ? `${p.name} <${p.email}>` : p.email);
+    // Saving replaces the draft on the server, so the composer needs everything in it: the files
+    // too (inline ones as well). If one can't be fetched the draft stays closed, and stays whole.
+    if (msg.attachments?.length) toast('Opening the draft and its attachments…');
+    const files = await Promise.all((msg.attachments || []).map(async (a) => {
+      const res = await api('/api/attachment?' + qs({ account: item.account, folder: item.folder, uid: item.uid, part: a.part }), { raw: true });
+      const blob = new Blob([await res.arrayBuffer()], { type: a.content_type });
+      return { name: a.filename, type: a.content_type, size: blob.size, blob };
+    }));
     const html = msg.has_html ? (await api('/api/message/compose?' + qs({ account: item.account, folder: item.folder, uid: item.uid }))).html : '';
     compose({
       format: html ? 'html' : 'text', html,
       identity: identities().find((i) => i.email.toLowerCase() === (msg.from?.email || '').toLowerCase())?.id ?? '',
       signature: '',
-      account: msg.account, to: (msg.to || []).map(fmt), cc: (msg.cc || []).map(fmt), subject: msg.subject,
+      account: msg.account, to: (msg.to || []).map(fmt), cc: (msg.cc || []).map(fmt), bcc: (msg.bcc || []).map(fmt), files, subject: msg.subject,
       text: msg.text, in_reply_to: msg.in_reply_to, references: msg.references, draft_uid: msg.uid,
     });
   } catch (e) { toast(e.message, { error: true }); }

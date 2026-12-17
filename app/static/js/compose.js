@@ -340,8 +340,8 @@ export class Composer {
       const res = await api('/api/drafts', { method: 'POST', form: this.form(this.payload()) });
       this.draftUid = res.uid || null;
       this.dirty = false;
-      this.status.textContent = 'Draft saved';
-      if (manual) toast('Draft saved');
+      this.status.textContent = res.warning || 'Draft saved';
+      if (manual) toast(res.warning || 'Draft saved', { error: !!res.warning });
     } catch (e) {
       if (manual) toast(e.message, { error: true });
     }

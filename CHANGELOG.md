@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a phone, the toolbar of an open message now shows Junk (or Not junk in the Junk folder)
   next to Archive and Delete, instead of under More. Very narrow phones keep it under More.
 
+### Fixed
+
+- Opening a draft from Drafts brings back its attachments and Bcc. They were left out, and
+  saving the draft again deleted them from the server.
+- A forwarded message saved as a draft keeps the attachments of the original.
+
 ## [0.43.1] - 2026-12-16
 
 ### Fixed

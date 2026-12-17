@@ -856,7 +856,17 @@ def send(user, payload, uploads=()):
 def save_draft(user, payload, uploads=()):
     payload = _with_html(smtp.check_payload(payload))
     acc, be = _backend(user, payload.get("account"))
-    msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, list(uploads))
+    files, warning = list(uploads), None
+    fwd = payload.get("forward_of")
+    if fwd and payload.get("include_attachments", True):
+        # A draft doesn't remember which message it forwards, so it carries the files itself.
+        # When they can't be read, the text is still worth saving.
+        try:
+            files += _forwarded_attachments(user, fwd)
+        except (MailError, HTTPException, KeyError, TypeError, ValueError) as exc:
+            log.warning("Draft saved without the forwarded attachments: %s", exc)
+            warning = "Draft saved, but without the forwarded attachments"
+    msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, files)
     drafts = be.role_folder("drafts", create_name="Drafts")
     uid = be.append(drafts, msg.as_bytes(), ("\\Draft", "\\Seen"))
     if payload.get("draft_uid"):
@@ -864,7 +874,7 @@ def save_draft(user, payload, uploads=()):
             be.delete(drafts, [int(payload["draft_uid"])], trash=drafts)
         except MailError:
             pass
-    return {"ok": True, "folder": drafts, "uid": uid}
+    return {"ok": True, "folder": drafts, "uid": uid, "warning": warning}
 
 
 SENT_WEIGHT = 3          # writing to someone says more than being written to

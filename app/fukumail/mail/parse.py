@@ -202,6 +202,7 @@ def parse_message(raw: bytes) -> dict:
         "from": frm,
         "to": addresses(msg.get("To")),
         "cc": addresses(msg.get("Cc")),
+        "bcc": addresses(msg.get("Bcc")),       # on drafts and your own sent mail
         "reply_to": addresses(msg.get("Reply-To")),
         "date": parse_date(msg.get("Date")),
         "in_reply_to": (msg.get("In-Reply-To") or "").strip(),

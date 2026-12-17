@@ -4,6 +4,7 @@ Runs against a FukuMail filled by tests/e2e/demo.py inside the compose stack, in
 browser. Each check prints "ok <name>" or raises; the script exits 1 when any fails.
 Only=<comma,separated,names> runs a subset, for debugging.
 """
+import json
 import os
 import sys
 
@@ -171,6 +172,47 @@ PHONE_CHECKS = [
     ("phone: the drawer and the compose button", check_phone_nav_and_fab),
 ]
 
+def check_draft_keeps_files_and_bcc(page):
+    """A draft opened from Drafts, changed and saved again still has its files and Bcc."""
+    req, hdr = page.request, {"X-FukuMail": "1"}
+    acc = req.get(BASE + "/api/me").json()["accounts"][0]["id"]
+    pdf = b"%PDF-1.4 draft check"
+    mail = {"account": acc, "to": ["ada@example.org"], "bcc": ["boss@example.org"], "subject": "Draft with a file", "text": "see file"}
+
+    def save(message, **files):
+        res = req.post(BASE + "/api/drafts", headers=hdr, multipart={"message": json.dumps(message), **files})
+        assert res.ok, res.text()
+        return res.json()
+
+    def stored(folder, subject):
+        items = req.get(f"{BASE}/api/messages?account={acc}&folder={folder}").json()["items"]
+        found = [i for i in items if i["subject"] == subject]
+        assert len(found) == 1, f"{len(found)} drafts called {subject}"
+        ref = f"account={acc}&folder={folder}&uid={found[0]['uid']}"
+        msg = req.get(f"{BASE}/api/message?{ref}").json()
+        assert [a["filename"] for a in msg["attachments"]] == ["contract.pdf"], f"{subject}: the attachment is gone"
+        assert req.get(f"{BASE}/api/attachment?{ref}&part={msg['attachments'][0]['part']}").body() == pdf, f"{subject}: the attachment changed"
+        return msg
+
+    first = save(mail, attachments={"name": "contract.pdf", "mimeType": "application/pdf", "buffer": pdf})
+    folder = first["folder"]
+    page.locator(".nav-item", has_text="Drafts").first.click()
+    page.get_by_text("Draft with a file").first.click()
+    page.wait_for_selector(".compose-files .chip", timeout=15000)
+    page.fill('.compose input[aria-label="Subject"]', "Draft changed")
+    with page.expect_response(lambda r: "/api/drafts" in r.url):
+        page.click('.compose [data-c="save"]')
+    msg = stored(folder, "Draft changed")
+    assert [p["email"] for p in msg["bcc"]] == ["boss@example.org"], "the Bcc is gone"
+    # A forward saved as a draft takes the original's files along.
+    save({"account": acc, "to": [], "subject": "Forward kept", "text": "x",
+          "forward_of": {"account": acc, "folder": folder, "uid": msg["uid"]}})
+    stored(folder, "Forward kept")
+    page.once("dialog", lambda d: d.accept())
+    page.click('.compose [data-c="discard"]')
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -180,6 +222,7 @@ CHECKS = [
     ("a dark theme darkens the mail", check_dark_theme_darkens_mail),
     ("the settings nav scrolls on its own", check_settings_nav_scrolls),
     ("compose, send, and find it in Sent", check_compose_send_sent),
+    ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
 ]
 
 
