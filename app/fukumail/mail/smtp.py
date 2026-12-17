@@ -132,6 +132,8 @@ def check(server, username, password, verify=True, allow_private=False, extra=Tr
 
 @measure("smtp")
 def send(account, msg: EmailMessage, server_id=None):
+    """Send it. Returns the recipients the server refused while it took the message for the
+    others: [{"email", "reason"}], empty when everyone was accepted."""
     conn = _connect(account, server_id)
     try:
         refused = conn.send_message(msg)
@@ -144,7 +146,14 @@ def send(account, msg: EmailMessage, server_id=None):
             conn.quit()
         except Exception:
             pass
-    return refused
+    return [{"email": addr, "reason": _reason(answer)} for addr, answer in refused.items()]
+
+
+def _reason(answer):
+    """A server's answer, (code, bytes), as one short line."""
+    code, text = answer
+    text = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
+    return " ".join(f"{code} {text}".split())[:200]
 
 
 @measure("smtp")

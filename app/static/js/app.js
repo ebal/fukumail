@@ -1597,8 +1597,9 @@ async function sendOutbox() {
         const fd = new FormData();
         fd.append('message', JSON.stringify(it.payload));
         for (const f of it.files || []) fd.append('attachments', f.blob, f.name);
-        await api('/api/send', { method: 'POST', form: fd });
+        const res = await api('/api/send', { method: 'POST', form: fd });
         sent++;
+        if (res.warning) toast(res.warning, { error: true, timeout: 12000 });
       } else if (it.kind === 'op') {
         await api(it.run.path, { method: 'POST', body: it.run.body });
       }

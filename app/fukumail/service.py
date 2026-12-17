@@ -807,6 +807,20 @@ def _forwarded_attachments(user, ref):
     return out
 
 
+def _notify_refused(acc, be, msg, refused):
+    """Put a "Not delivered" notice in the Inbox, like a bounce. The message may have gone out
+    long after Send was pressed (undo send, send later, the outbox), with nobody looking."""
+    people = "\n".join(f"  {r['email']}\n    {r['reason']}" for r in refused)
+    text = (f"Your message was sent, but the mail server refused these recipients:\n\n{people}\n\n"
+            f"Subject: {msg['Subject']}\nSent: {msg['Date']}\n\n"
+            "Everyone else was accepted. Check the addresses, and send it again only to the ones above.\n")
+    note = smtp.build(acc, {"name": "FukuMail", "email": acc.email},
+                      {"to": [acc.email], "subject": f"Not delivered: {msg['Subject'] or '(no subject)'}", "text": text,
+                       "in_reply_to": msg["Message-ID"]})
+    note["Auto-Submitted"] = "auto-generated"
+    be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
+
+
 @mail_errors
 def send(user, payload, uploads=()):
     check_may_send(user)
@@ -827,14 +841,20 @@ def send(user, payload, uploads=()):
         if isinstance(result, str):
             raise HTTPException(400, result)
     # The sending server: the one asked for, else the From address's, else the account's default.
-    smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
-    warning = None
+    refused = smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
+    warnings = []
+    if refused:
+        warnings.append("Sent, but not to " + ", ".join(f"{r['email']} ({r['reason']})" for r in refused))
+        try:
+            _notify_refused(acc, be, msg, refused)
+        except Exception as exc:          # the message is out: this must not look like a failed send
+            log.warning("Couldn't save the notice about refused recipients: %s", exc)
     if config.get("mail.save_sent", True):
         try:
             sent = be.role_folder("sent", create_name="Sent")
             be.append(sent, msg.as_bytes(), ("\\Seen",))
         except MailError as exc:
-            warning = f"Sent, but couldn't save a copy to Sent: {exc}"
+            warnings.append(f"Sent, but couldn't save a copy to Sent: {exc}")
     reply = payload.get("reply_of")
     if reply:
         try:
@@ -849,7 +869,7 @@ def send(user, payload, uploads=()):
         except MailError:
             pass
     plugins.call("after_send", Context(user, acc), msg)
-    return {"ok": True, "message_id": msg["Message-ID"], "warning": warning}
+    return {"ok": True, "message_id": msg["Message-ID"], "warning": ". ".join(warnings) or None, "refused": refused}
 
 
 @mail_errors

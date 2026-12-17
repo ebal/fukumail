@@ -129,7 +129,7 @@ FukuMail.plugin('later', (app) => {
       b.disabled = true;
       const id = b.dataset.id;
       try {
-        if (b.dataset.l === 'now') { const r = await api(`${P}/send/${id}/now`, { method: 'POST' }); toast(r.warning || 'Sent'); }
+        if (b.dataset.l === 'now') { const r = await api(`${P}/send/${id}/now`, { method: 'POST' }); toast(r.warning || 'Sent', r.warning ? { error: true, timeout: 12000 } : {}); }
         if (b.dataset.l === 'edit') { await api(`${P}/send/${id}/edit`, { method: 'POST' }); toast('Moved back to Drafts: open it there to change it'); }
         if (b.dataset.l === 'retry') { await api(`${P}/send/${id}/retry`, { method: 'POST', body: {} }); toast('Sending again'); }
         if (b.dataset.l === 'wake') { const r = await api(`${P}/snooze/${id}/wake`, { method: 'POST' }); toast(r.found === false ? 'It was moved out of Snoozed already' : 'It\'s back'); app.refresh(); }

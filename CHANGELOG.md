@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening a draft from Drafts brings back its attachments and Bcc. They were left out, and
   saving the draft again deleted them from the server.
 - A forwarded message saved as a draft keeps the attachments of the original.
+- When the mail server refuses some of the recipients, FukuMail says who and why instead of
+  just "Sent", and puts a "Not delivered" notice in your Inbox. `/api/send` lists them in
+  `refused`.
 
 ## [0.43.1] - 2026-12-16
 

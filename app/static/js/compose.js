@@ -363,7 +363,7 @@ export class Composer {
       if (!navigator.onLine) throw Object.assign(new Error('offline'), { offline: true });
       const res = await api('/api/send', { method: 'POST', form: this.form(payload) });
       this.finish();
-      toast(res.warning || 'Sent');
+      toast(res.warning || 'Sent', res.warning ? { error: true, timeout: 12000 } : {});
       this.app.emit('sent', payload);
       if (payload.reply_of) this.app.refresh();
     } catch (e) {

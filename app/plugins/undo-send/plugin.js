@@ -66,7 +66,7 @@ FukuMail.plugin('undo-send', (app, settings) => {
     if (undone) return false;
     if (s.status === 'sent') {
       await composer.finish();
-      app.toast(s.result || 'Sent');
+      app.toast(s.result || 'Sent', s.result ? { error: true, timeout: 12000 } : {});
       app.emit('sent', payload);
       if (payload.reply_of) app.refresh();
     } else if (s.status === 'failed') {
