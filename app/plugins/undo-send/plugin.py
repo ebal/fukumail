@@ -106,7 +106,6 @@ def send_due(log, now=None):
             if not user:
                 raise RuntimeError("the account is gone")
             res = service.send(user, payload, files) or {}
-            db.run("UPDATE plugin_undo_send SET status='sent', result=? WHERE id=?", ((res.get("warning") or "")[:500], r["id"]))
         except Exception as exc:
             error = _detail(exc)
             try:
@@ -117,6 +116,8 @@ def send_due(log, now=None):
                 error += f". Saving it to Drafts failed too: {_detail(draft_exc)}"
             db.run("UPDATE plugin_undo_send SET status='failed', result=? WHERE id=?", (error[:500], r["id"]))
             log.warning("Held message %s wasn't sent: %s", r["id"], error)
+        else:       # outside the try: a problem writing this down must not turn a sent message into a draft
+            db.run("UPDATE plugin_undo_send SET status='sent', result=? WHERE id=?", ((res.get("warning") or "")[:500], r["id"]))
         db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
     db.run("DELETE FROM plugin_undo_send WHERE status IN ('sent', 'failed') AND send_at<?", (now - KEEP,))
     return len(rows)

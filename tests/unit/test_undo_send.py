@@ -132,3 +132,20 @@ def test_restart_never_sends_twice(fresh, monkeypatch):
     us.register(api)
     us.send_due(log, now=send_at + 5)
     assert sent == [] and us.status(ME, hid)["status"] == "failed" and "restarted" in us.status(ME, hid)["result"]
+
+
+def test_a_sent_message_never_becomes_a_draft(fresh, monkeypatch):
+    real = us.db.run
+
+    def run(sql, params=()):
+        if "status='sent'" in sql:
+            raise RuntimeError("database is locked")
+        return real(sql, params)
+    monkeypatch.setattr(us.service, "send", lambda u, p, f: {"ok": True})
+    monkeypatch.setattr(us.service, "save_draft", lambda *a: pytest.fail("a sent message was saved as a draft"))
+    hid, send_at = us.hold(ME, MSG, [], 5, now=1_000_000)
+    monkeypatch.setattr(us.db, "run", run)
+    with pytest.raises(RuntimeError):
+        us.send_due(log, now=send_at)
+    monkeypatch.setattr(us.db, "run", real)
+    assert us.status(ME, hid)["status"] == "sending"         # not waiting: it is never sent again

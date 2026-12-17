@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS plugin_later_sends (
     account_id INTEGER NOT NULL,
     send_at INTEGER NOT NULL,
     payload TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'waiting',      -- waiting | sending | failed
+    status TEXT NOT NULL DEFAULT 'waiting',      -- waiting | sending | editing | failed
     error TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL
 );
@@ -63,6 +63,7 @@ CREATE INDEX IF NOT EXISTS plugin_later_snoozes_due ON plugin_later_snoozes(stat
 TICK = 20                      # seconds between checks
 MAX_AHEAD = 400 * 86400        # furthest a message can be scheduled
 SNOOZED = "Snoozed"
+BUSY = "It's being sent or moved to Drafts right now"
 
 
 def check_time(ts, now=None):
@@ -143,9 +144,9 @@ def _load_send(user_id, sid):
 def send_one(user, sid):
     """Send a stored message now. Removes it when sent; marks it failed otherwise."""
     row, payload, files = _load_send(user.id, sid)
-    claimed = db.run("UPDATE plugin_later_sends SET status='sending' WHERE id=? AND status!='sending'", (sid,))
+    claimed = db.run("UPDATE plugin_later_sends SET status='sending' WHERE id=? AND status IN ('waiting', 'failed')", (sid,))
     if not claimed.rowcount:
-        raise HTTPException(409, "It's being sent right now")
+        raise HTTPException(409, BUSY)
     try:
         res = service.send(user, payload, files)
     except Exception as exc:
@@ -158,9 +159,14 @@ def send_one(user, sid):
 def unschedule(user, sid):
     """Take a scheduled message back: it becomes a draft again."""
     row, payload, files = _load_send(user.id, sid)
-    if row["status"] == "sending":
-        raise HTTPException(409, "It's being sent right now")
-    res = service.save_draft(user, payload, files)
+    # Claim it before the slow part, so its time can't come while the draft is being saved.
+    if not db.run("UPDATE plugin_later_sends SET status='editing' WHERE id=? AND status IN ('waiting', 'failed')", (sid,)).rowcount:
+        raise HTTPException(409, BUSY)
+    try:
+        res = service.save_draft(user, payload, files)
+    except Exception:
+        db.run("UPDATE plugin_later_sends SET status=? WHERE id=?", (row["status"], sid))     # as it was
+        raise
     db.run("DELETE FROM plugin_later_sends WHERE id=?", (sid,))
     return res
 
@@ -230,6 +236,8 @@ def register(api):
     # A send that was running when FukuMail stopped may or may not have gone out: never retry it blindly.
     db.run("UPDATE plugin_later_sends SET status='failed', error='FukuMail restarted while sending it. Check Sent before sending again.' "
            "WHERE status='sending'")
+    db.run("UPDATE plugin_later_sends SET status='failed', error='FukuMail restarted while moving it to Drafts. Check Drafts before sending it.' "
+           "WHERE status='editing'")
 
     def tick():
         now = int(time.time())

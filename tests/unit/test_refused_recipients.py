@@ -87,6 +87,16 @@ def test_a_notice_that_cannot_be_saved_does_not_fail_the_send(box, monkeypatch):
     assert res["ok"] and "not to gone@example.org" in res["warning"] and "copy to Sent" in res["warning"]
 
 
+def test_nothing_after_sending_makes_it_look_failed(box, monkeypatch):
+    def broken(*a, **k):
+        raise OSError("connection lost")
+    monkeypatch.setattr(box.be, "append", broken)
+    monkeypatch.setattr(box.be, "delete", broken, raising=False)
+    monkeypatch.setattr(service, "set_flags", broken)
+    res = service.send(USER, {**mail("ok@example.org"), "reply_of": {"account": 1, "folder": "INBOX", "uid": 5}, "draft_uid": 3})
+    assert box.srv.sent == 1 and res["ok"] and "couldn't save a copy to Sent" in res["warning"]
+
+
 def test_everyone_refused_is_an_error(box):
     with pytest.raises(Exception) as e:
         service.send(USER, mail("gone@example.org", "gone2@example.org"))

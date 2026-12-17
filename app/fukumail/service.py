@@ -103,7 +103,11 @@ def mail_errors(fn):
 
 
 def _backend(user, account_id):
-    acc = accounts.get(user.id, int(account_id))
+    try:
+        account_id = int(account_id)
+    except (TypeError, ValueError) as exc:
+        raise BadInput("account must be a number") from exc
+    acc = accounts.get(user.id, account_id)
     return acc, accounts.backend(acc)
 
 
@@ -842,32 +846,35 @@ def send(user, payload, uploads=()):
             raise HTTPException(400, result)
     # The sending server: the one asked for, else the From address's, else the account's default.
     refused = smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
+    # The message is out. Whatever goes wrong from here on must not look like a failed send,
+    # or the same message is sent again.
     warnings = []
     if refused:
         warnings.append("Sent, but not to " + ", ".join(f"{r['email']} ({r['reason']})" for r in refused))
         try:
             _notify_refused(acc, be, msg, refused)
-        except Exception as exc:          # the message is out: this must not look like a failed send
+        except Exception as exc:
             log.warning("Couldn't save the notice about refused recipients: %s", exc)
     if config.get("mail.save_sent", True):
         try:
             sent = be.role_folder("sent", create_name="Sent")
             be.append(sent, msg.as_bytes(), ("\\Seen",))
-        except MailError as exc:
+        except Exception as exc:
+            log.warning("Couldn't save a sent message to Sent: %s", exc)
             warnings.append(f"Sent, but couldn't save a copy to Sent: {exc}")
     reply = payload.get("reply_of")
     if reply:
         try:
             set_flags(user, reply["account"], reply["folder"], [reply["uid"]], add=["\\Answered"])
-        except HTTPException:
-            pass
+        except Exception as exc:
+            log.warning("Couldn't mark the message as answered: %s", getattr(exc, "detail", exc))
     if payload.get("draft_uid"):
         try:
             drafts = be.role_folder("drafts")
             if drafts:
                 be.delete(drafts, [int(payload["draft_uid"])], trash=drafts)
-        except MailError:
-            pass
+        except Exception as exc:
+            log.warning("Couldn't remove the draft of a sent message: %s", exc)
     plugins.call("after_send", Context(user, acc), msg)
     return {"ok": True, "message_id": msg["Message-ID"], "warning": ". ".join(warnings) or None, "refused": refused}
 

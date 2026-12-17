@@ -172,13 +172,16 @@ def probe(server, verify=True):
 
 _ADDRESS_FIELDS = ("to", "cc", "bcc")
 _HEADER_FIELDS = ("subject", "in_reply_to", "references")
+_REF_FIELDS = ("reply_of", "forward_of")
 _LINE_BREAK = re.compile(r"[\r\n\0]")
 
 
 def check_payload(payload):
     """Refuse a message of the wrong shape with BadInput (a 400), not a 500 from deep inside
     the email package: recipients are lists of text, the header fields are text without a
-    line break (a header can't carry one), the body is text."""
+    line break (a header can't carry one), the body is text, and the message replied to or
+    forwarded, the draft and the sending server are named properly. Everything is checked
+    before sending: an error once the mail is out would invite sending it again."""
     if not isinstance(payload, dict):
         raise BadInput("The message must be a JSON object")
     for key in _ADDRESS_FIELDS:
@@ -200,7 +203,20 @@ def check_payload(payload):
                            else f"{key} can't contain a line break")
     if not isinstance(payload.get("text") or "", str):
         raise BadInput("text must be text")
+    for key in _REF_FIELDS:
+        ref = payload.get(key)
+        if ref and not (isinstance(ref, dict) and _whole(ref.get("account")) and _whole(ref.get("uid"))
+                        and isinstance(ref.get("folder"), str) and ref["folder"]):
+            raise BadInput(f"{key} must name a message: account, folder and uid")
+    for key in ("draft_uid", "smtp"):
+        if payload.get(key) not in (None, "") and not _whole(payload[key]):
+            raise BadInput(f"{key} must be a number")
     return payload
+
+
+def _whole(value):
+    """A whole number, or text that is one."""
+    return isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
 
 
 def _addr_header(values):

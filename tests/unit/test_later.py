@@ -81,14 +81,45 @@ def test_never_sent_twice(fresh, monkeypatch):
     assert e.value.status_code == 409
 
 
-def test_restart_marks_interrupted_sends_failed(fresh):
+@pytest.mark.parametrize("status, words", [("sending", "Check Sent"), ("editing", "Check Drafts")])
+def test_restart_marks_interrupted_sends_failed(fresh, status, words):
     sid = _store(int(time.time()))
-    db.run("UPDATE plugin_later_sends SET status='sending' WHERE id=?", (sid,))
+    db.run("UPDATE plugin_later_sends SET status=? WHERE id=?", (status, sid))
     api = types.SimpleNamespace(enabled=True, settings={}, log=None, hook=lambda name: (lambda fn: fn), mcp_tool=lambda *a, **k: (lambda fn: fn),
                                 router=types.SimpleNamespace(get=lambda *a, **k: (lambda fn: fn), post=lambda *a, **k: (lambda fn: fn)))
     later.register(api)
     row = db.one("SELECT status, error FROM plugin_later_sends WHERE id=?", (sid,))
-    assert row["status"] == "failed" and "Check Sent" in row["error"]
+    assert row["status"] == "failed" and words in row["error"]
+
+
+def test_editing_takes_it_off_the_schedule_first(fresh, monkeypatch):
+    sid, me, sent = _store(int(time.time())), types.SimpleNamespace(id=1), []
+    monkeypatch.setattr(later.service, "send", lambda *a: sent.append(a))
+
+    def save_draft(user, payload, files):         # its time comes while the draft is being saved
+        with pytest.raises(HTTPException) as e:
+            later.send_one(user, sid)
+        assert e.value.status_code == 409
+        with pytest.raises(HTTPException):
+            later.unschedule(user, sid)           # and a second tap on Edit makes no second draft
+        return {"ok": True}
+    monkeypatch.setattr(later.service, "save_draft", save_draft)
+    assert later.unschedule(me, sid) == {"ok": True}
+    assert sent == [] and later.items(1)["sends"] == []
+
+
+@pytest.mark.parametrize("status", ["waiting", "failed"])
+def test_it_stays_scheduled_when_the_draft_cannot_be_saved(fresh, monkeypatch, status):
+    sid = _store(int(time.time()))
+    db.run("UPDATE plugin_later_sends SET status=?, error='why' WHERE id=?", (status, sid))
+
+    def fail(*a):
+        raise HTTPException(502, "no connection")
+    monkeypatch.setattr(later.service, "save_draft", fail)
+    with pytest.raises(HTTPException):
+        later.unschedule(types.SimpleNamespace(id=1), sid)
+    row = db.one("SELECT status, error FROM plugin_later_sends WHERE id=?", (sid,))
+    assert (row["status"], row["error"]) == (status, "why")
 
 
 def test_items_lists_both(fresh):

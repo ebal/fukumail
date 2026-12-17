@@ -23,6 +23,11 @@ BAD = [
     ({"to": ["a@b.example"], "in_reply_to": "<a@b>\nX: y"}, "line break"),
     ({"to": ["a@b.example"], "references": "<a@b>\r<c@d>"}, "line break"),
     ({"to": ["a@b.example"], "text": ["x"]}, "text must be text"),
+    ({"to": ["a@b.example"], "reply_of": "x"}, "reply_of must name a message"),
+    ({"to": ["a@b.example"], "reply_of": {"account": 1}}, "reply_of must name a message"),
+    ({"to": ["a@b.example"], "forward_of": {"account": 1, "folder": "INBOX", "uid": "x"}}, "forward_of must name a message"),
+    ({"to": ["a@b.example"], "draft_uid": "abc"}, "draft_uid must be a number"),
+    ({"to": ["a@b.example"], "smtp": [1]}, "smtp must be a number"),
 ]
 
 
@@ -44,6 +49,19 @@ def test_send_and_draft_refuse_before_anything_else(fn):
         fn(USER, [])
     with pytest.raises(BadInput):
         fn(USER, {"to": ["a@b.example"], "subject": "a\nb"})
+
+
+@pytest.mark.parametrize("account", [None, "zz", [1]])
+def test_a_bad_account_is_refused(account):
+    with pytest.raises(BadInput, match="account must be a number"):
+        service.send(USER, {"account": account, "to": ["a@b.example"]})
+
+
+def test_references_the_browser_sends_are_accepted():
+    ref = {"account": 1, "folder": "INBOX", "uid": 5}
+    for good in ({"reply_of": ref, "forward_of": None, "draft_uid": None, "smtp": ""}, {"reply_of": {**ref, "uid": "5"}},
+                 {"forward_of": ref, "draft_uid": 3, "smtp": 0}, {"draft_uid": "3"}):
+        assert smtp.check_payload(good) is good
 
 
 def test_good_payload_still_builds():
