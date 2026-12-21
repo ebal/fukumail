@@ -118,3 +118,46 @@ def test_push_has_no_unpinned_lookup():
     push = load_plugin("push")
     assert not hasattr(push, "public_host")
     assert push.net is net
+
+
+def test_https_is_pinned_too_and_checks_the_name(monkeypatch):
+    """The socket goes to the checked address; the certificate and SNI are for the name."""
+    fake, _ = answers(PUBLIC)
+    monkeypatch.setattr(net.socket, "getaddrinfo", fake)
+    monkeypatch.setattr(net.socket, "create_connection", lambda addr, timeout=None: ("sock", addr))
+    for verify in (True, False):
+        conn, path = net.connection("https://mail.example/a/b?c=1", verify=verify)
+        wrapped = []
+
+        def wrap_socket(sock, server_hostname, wrapped=wrapped):
+            wrapped.append((sock, server_hostname))
+        monkeypatch.setattr(conn._context, "wrap_socket", wrap_socket)
+        conn.connect()
+        assert path == "/a/b?c=1" and wrapped == [(("sock", (PUBLIC, 443)), "mail.example")]
+        assert conn._context.minimum_version == net.ssl.TLSVersion.TLSv1_2
+        assert conn._context.check_hostname is verify
+
+
+def test_a_request_answers_its_status_and_follows_no_redirect():
+    """A redirect could point at a private address that was never checked: it is a status."""
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(302)
+            self.send_header("Location", "http://10.0.0.5/admin")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    try:
+        assert net.request("POST", f"http://127.0.0.1:{server.server_port}/u", body=b"List-Unsubscribe=One-Click",
+                           allow_private=True, timeout=5) == 302
+    finally:
+        server.server_close()
+    with pytest.raises(net.BlockedAddress):                       # and without allow_private, not at all
+        net.request("POST", f"http://127.0.0.1:{server.server_port}/u")
