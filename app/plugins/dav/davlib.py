@@ -410,9 +410,14 @@ FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 
 
 def _when(value, all_day, tz):
-    if all_day:
-        return dt.date.fromisoformat(value[:10])
-    t = dt.datetime.fromisoformat(value)
+    try:
+        if not isinstance(value, str):
+            raise ValueError(value)
+        if all_day:
+            return dt.date.fromisoformat(value[:10])
+        t = dt.datetime.fromisoformat(value)
+    except ValueError:
+        raise DavError("Dates look like 2027-01-31, or 2027-01-31T09:30 with a time", 400) from None
     if t.tzinfo is None:
         try:
             from zoneinfo import ZoneInfo
@@ -427,7 +432,7 @@ def master_fields(ics):
     cal = icalendar.Calendar.from_ical(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
     if ev is None:
-        raise DavError("This event can't be edited here")
+        raise DavError("This event can't be edited here", 400)
     s = ev.get("DTSTART").dt
     e = ev.get("DTEND").dt if ev.get("DTEND") is not None else s
     rrule = ev.get("RRULE")
@@ -446,12 +451,14 @@ def build_event(fields, existing=None, occurrence_start=None):
     """An .ics for a new event, or `existing` changed. With `occurrence_start` (one
     occurrence of a repeating event was edited), a change of time moves the whole series
     by the same amount."""
+    if not isinstance(fields, dict):
+        raise DavError("The event should be an object of fields", 400)
     now = dt.datetime.now(dt.timezone.utc)
     if existing:
         cal = icalendar.Calendar.from_ical(existing)
         ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
         if ev is None:
-            raise DavError("This event can't be edited here")
+            raise DavError("This event can't be edited here", 400)
     else:
         cal = icalendar.Calendar()
         cal.add("prodid", "-//FukuMail//EN")
@@ -462,7 +469,7 @@ def build_event(fields, existing=None, occurrence_start=None):
         cal.add_component(ev)
     title = str(fields.get("title") or "").strip()
     if not title:
-        raise DavError("Give the event a title")
+        raise DavError("Give the event a title", 400)
     for key, prop in (("title", "SUMMARY"), ("location", "LOCATION"), ("description", "DESCRIPTION")):
         if key in fields:
             ev.pop(prop, None)
@@ -475,7 +482,7 @@ def build_event(fields, existing=None, occurrence_start=None):
         if all_day and end <= start:
             end = start + dt.timedelta(days=1)
         if not all_day and end < start:
-            raise DavError("The event ends before it starts")
+            raise DavError("The event ends before it starts", 400)
         if existing and occurrence_start and ev.get("RRULE"):
             # One occurrence of a series was edited: move the whole series by the same amount.
             base = ev.get("DTSTART").dt
@@ -493,7 +500,7 @@ def build_event(fields, existing=None, occurrence_start=None):
     repeat = fields.get("repeat")
     if repeat is not None and repeat != "CUSTOM":
         ev.pop("RRULE", None)
-        if repeat in FREQS:
+        if isinstance(repeat, str) and repeat in FREQS:
             ev.add("rrule", {"FREQ": repeat})
     for prop in ("DTSTAMP", "LAST-MODIFIED"):
         ev.pop(prop, None)
@@ -515,7 +522,7 @@ def exclude_occurrence(ics, occurrence_start):
     cal = icalendar.Calendar.from_ical(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
     if ev is None or not ev.get("RRULE"):
-        raise DavError("Not a repeating event")
+        raise DavError("Not a repeating event", 400)
     base = ev.get("DTSTART").dt
     when = _when(occurrence_start, not isinstance(base, dt.datetime), "")
     if isinstance(when, dt.datetime) and getattr(base, "tzinfo", None):
@@ -836,10 +843,12 @@ MANAGED = {"FN", "N", "EMAIL", "TEL", "ORG", "TITLE", "NOTE", "BDAY", "URL", "AD
 def build_vcard(fields, existing=None):
     """A vCard 3.0 with these fields. Properties FukuMail doesn't edit (photos, custom
     fields) are kept from `existing`."""
+    if not isinstance(fields, dict):
+        raise DavError("The contact should be an object of fields", 400)
     fn = str(fields.get("fn") or "").strip()
-    emails = [e for e in (fields.get("emails") or []) if str(e.get("value", "")).strip()]
+    emails = _entries(fields.get("emails"), "Emails")
     if not fn and not emails:
-        raise DavError("Give the contact a name or an email address")
+        raise DavError("Give the contact a name or an email address", 400)
     keep, uid, adr_kept = [], str(fields.get("uid") or ""), None
     if existing:
         for line in _unfold(existing):
@@ -857,12 +866,11 @@ def build_vcard(fields, existing=None):
     out = ["BEGIN:VCARD", "VERSION:3.0", "PRODID:-//FukuMail//EN", f"UID:{uid}",
            f"FN:{_escape(fn or emails[0]['value'])}", f"N:{_escape(last)};{_escape(first)};;;"]
     for e in emails:
-        t = str(e.get("type") or "").strip().upper()
-        out.append(f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{_escape(e['value'].strip())}")
-    for p in fields.get("phones") or []:
-        if str(p.get("value", "")).strip():
-            t = str(p.get("type") or "").strip().upper()
-            out.append(f"TEL{';TYPE=' + t if t else ''}:{_escape(p['value'].strip())}")
+        t = e["type"]
+        out.append(f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{_escape(e['value'])}")
+    for p in _entries(fields.get("phones"), "Phones"):
+        t = p["type"]
+        out.append(f"TEL{';TYPE=' + t if t else ''}:{_escape(p['value'])}")
     for key, prop in (("org", "ORG"), ("title", "TITLE"), ("note", "NOTE"), ("bday", "BDAY"), ("url", "URL")):
         v = str(fields.get(key) or "").strip()
         if v:
@@ -874,6 +882,17 @@ def build_vcard(fields, existing=None):
     out.append("REV:" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     out.append("END:VCARD")
     return "\r\n".join(_fold(x) for x in out) + "\r\n", uid
+
+
+def _entries(value, what):
+    """The {type, value} rows of the contact editor, without empty ones. Raises DavError
+    for any other shape, so a hand-made request gets a 400."""
+    if not value:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
+        raise DavError(f"{what} should be a list of {{type, value}} objects", 400)
+    rows = ({"type": str(x.get("type") or "").strip().upper(), "value": str(x.get("value") or "").strip()} for x in value)
+    return [r for r in rows if r["value"]]
 
 
 def _fold(line):

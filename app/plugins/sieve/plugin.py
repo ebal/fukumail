@@ -169,21 +169,33 @@ def read_model(script):
         return None
 
 
+def _objects(value, limit, what):
+    """The first `limit` items of a list of objects from the browser ([] when empty).
+    Raises SieveError for any other shape, so a hand-made request gets a 400."""
+    if not value:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value[:limit]):
+        raise SieveError(f"{what} should be a list of objects")
+    return value[:limit]
+
+
 def validate(model):
     """Clean a {rules, vacation} model from the browser; raises SieveError."""
     model = model or {}
+    if not isinstance(model, dict):
+        raise SieveError("Filters should be an object with rules and a vacation reply")
     rules = []
-    for r in (model.get("rules") or [])[:200]:
+    for r in _objects(model.get("rules"), 200, "Rules"):
         conds, acts = [], []
-        for c in (r.get("conditions") or [])[:20]:
+        for c in _objects(r.get("conditions"), 20, "Conditions"):
             field, op, value = c.get("field"), c.get("op", "contains"), str(c.get("value", "")).strip()
-            if field not in FIELDS:
+            if not isinstance(field, str) or field not in FIELDS:
                 raise SieveError(f"Unknown condition: {field}")
             if field == "size":
                 if op not in ("over", "under") or not SIZE.match(value):
                     raise SieveError("Size needs a number such as 500K or 2M")
             elif field != "all":
-                if op not in OPS:
+                if not isinstance(op, str) or op not in OPS:
                     raise SieveError(f"Unknown comparison: {op}")
                 if op.endswith("address_is") and field not in ADDRESS_FIELDS:
                     raise SieveError("“address is” works with From, To and Cc")
@@ -191,13 +203,14 @@ def validate(model):
                     raise SieveError(f"“{r.get('name') or 'Rule'}” has a condition with no text")
             cond = {"field": field, "op": op, "value": value[:500]}
             if field == "header":
-                if not HEADER_NAME.match(c.get("header", "")):
+                header = c.get("header")
+                if not isinstance(header, str) or not HEADER_NAME.match(header):
                     raise SieveError("Header names are letters, digits and dashes")
-                cond["header"] = c["header"]
+                cond["header"] = header
             conds.append(cond)
-        for a in (r.get("actions") or [])[:20]:
+        for a in _objects(r.get("actions"), 20, "Actions"):
             kind = a.get("type")
-            if kind not in ACTIONS:
+            if not isinstance(kind, str) or kind not in ACTIONS:
                 raise SieveError(f"Unknown action: {kind}")
             act = {"type": kind}
             if kind in ("move", "copy"):
@@ -216,10 +229,19 @@ def validate(model):
                       "enabled": bool(r.get("enabled", True)), "match": "any" if r.get("match") == "any" else "all",
                       "conditions": conds, "actions": acts, "stop": bool(r.get("stop", True))})
     v = model.get("vacation") or {}
+    if not isinstance(v, dict):
+        raise SieveError("The vacation reply should be an object")
+    try:
+        days = int(v.get("days") or 7)
+    except (TypeError, ValueError, OverflowError):
+        raise SieveError("The vacation reply's days should be a number from 1 to 30") from None
+    addresses = v.get("addresses") or []
+    if not isinstance(addresses, list):
+        raise SieveError("The vacation reply's addresses should be a list")
     vac = {"enabled": bool(v.get("enabled")), "subject": str(v.get("subject") or "")[:200].strip(),
-           "body": str(v.get("body") or "")[:5000], "days": max(1, min(int(v.get("days") or 7), 30)),
+           "body": str(v.get("body") or "")[:5000], "days": max(1, min(days, 30)),
            "start": str(v.get("start") or ""), "end": str(v.get("end") or ""),
-           "addresses": [str(x).strip() for x in (v.get("addresses") or []) if str(x).strip()][:20],
+           "addresses": [str(x).strip() for x in addresses if str(x).strip()][:20],
            "from": str(v.get("from") or "").strip()}
     for key in ("start", "end"):
         if vac[key] and not DATE.match(vac[key]):

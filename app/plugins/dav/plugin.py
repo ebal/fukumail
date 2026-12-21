@@ -787,8 +787,11 @@ def register(api):
 
     @r.post("/invitation")
     def r_invitation(body: dict = Body(...), user=Depends(current_user)):
-        return add_invitation(user, int(body.get("mail_account")), body.get("folder"), int(body.get("uid")),
-                              int(body.get("part")), body.get("account"), body.get("calendar"))
+        try:
+            mail_account, uid, part = int(body.get("mail_account")), int(body.get("uid")), int(body.get("part"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "Which invitation?") from exc
+        return add_invitation(user, mail_account, body.get("folder"), uid, part, body.get("account"), body.get("calendar"))
 
     # --- MCP --------------------------------------------------------------------------------
 

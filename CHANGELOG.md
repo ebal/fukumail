@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Filters (Sieve) of the wrong shape from the API or an agent, such as `rules` that isn't a
+  list or vacation `days` that isn't a number, get a 400 with the reason instead of a server
+  error. A damaged FukuMail script on the server is treated as someone else's script.
+- Calendars & contacts: an event without a title, one that ends before it starts, a date
+  that isn't a date (`create_event` with "tomorrow at noon"), or a contact without a name or
+  email now gets a 400. These were answered as 502, as if the calendar server had failed,
+  or as a server error. A 502 now means the calendar server itself didn't answer properly.
+
 ## [0.44.0] - 2026-12-21
 
 ### Changed

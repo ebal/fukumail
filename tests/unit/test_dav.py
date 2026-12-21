@@ -5,7 +5,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from conftest import ROOT
+from conftest import ROOT, load_plugin
+from fastapi import HTTPException
+
+from fukumail.plugins import PluginAPI, PluginManager
 
 _spec = importlib.util.spec_from_file_location("davlib", ROOT / "plugins" / "dav" / "davlib.py")
 dl = importlib.util.module_from_spec(_spec)
@@ -459,3 +462,67 @@ def test_answer_with_a_doctype_is_refused(encoding):
             '<d:multistatus xmlns:d="DAV:"><d:response><d:href>&b;</d:href></d:response></d:multistatus>') % encoding
     with pytest.raises(dl.DavError, match="DOCTYPE"):
         dl.multistatus(bomb.encode(encoding), "https://dav.example.org/dav/")
+
+
+# --- The person's mistakes are a 400; only the calendar server's failures are a 502 ------------
+
+ONE_OFF = dl.build_event({"title": "Lunch", "start": "2027-01-04T12:00", "tz": "UTC"})[0]
+WEEKLY = dl.build_event({"title": "Standup", "start": "2027-01-04T09:00", "tz": "UTC", "repeat": "WEEKLY"})[0]
+ONLY_A_CHANGED_OCCURRENCE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:a\r\n"
+                             "RECURRENCE-ID:20270104T090000Z\r\nDTSTART:20270104T100000Z\r\nDTSTAMP:20270101T000000Z\r\n"
+                             "END:VEVENT\r\nEND:VCALENDAR\r\n")
+
+
+@pytest.fixture(scope="module")
+def dp():
+    return load_plugin("dav")
+
+
+@pytest.mark.parametrize("call", [
+    lambda: dl.build_event(["Lunch"]),
+    lambda: dl.build_event({"title": " ", "start": "2027-08-01"}),
+    lambda: dl.build_event({"title": "x", "start": "2027-08-01T10:00", "end": "2027-08-01T09:00", "tz": "UTC"}),
+    lambda: dl.build_event({"title": "x", "start": "tomorrow at noon"}),
+    lambda: dl.build_event({"title": "x", "start": 5, "all_day": True}),
+    lambda: dl.build_event({"title": "x"}, ONLY_A_CHANGED_OCCURRENCE),
+    lambda: dl.master_fields(ONLY_A_CHANGED_OCCURRENCE),
+    lambda: dl.exclude_occurrence(ONE_OFF, "2027-01-04T12:00"),
+    lambda: dl.exclude_occurrence(WEEKLY, "next monday"),
+    lambda: dl.build_vcard([]),
+    lambda: dl.build_vcard({"fn": "", "emails": []}),
+    lambda: dl.build_vcard({"fn": "Ada", "emails": "ada@example.org"}),
+    lambda: dl.build_vcard({"fn": "Ada", "phones": ["+30 210 000 0000"]}),
+], ids=["fields-list", "no-title", "ends-before", "start-words", "start-number", "no-main-event", "no-main-event-to-open",
+        "not-repeating", "occurrence-words", "card-list", "no-name", "emails-text", "phones-text"])
+def test_bad_events_and_contacts_are_a_400(call):
+    with pytest.raises(dl.DavError) as e:
+        call()
+    assert e.value.status == 400
+
+
+def test_odd_values_in_the_right_shape_become_text():
+    out, _ = dl.build_vcard({"emails": [{"value": 5}, {"value": ""}, {"value": None}], "phones": [{"value": " 1 ", "type": "cell"}]})
+    assert "FN:5" in out and "EMAIL;TYPE=INTERNET:5" in out and "TEL;TYPE=CELL:1" in out and out.count("EMAIL") == 1
+    ics, _ = dl.build_event({"title": "x", "start": "2027-01-04T09:00", "repeat": ["WEEKLY"]})
+    assert "RRULE" not in ics
+
+
+def test_the_persons_mistake_is_a_400_and_the_servers_failure_a_502(dp):
+    with pytest.raises(dp.DavError) as mistake:
+        dp.davlib.build_event({"title": "Lunch", "start": "tomorrow at noon"})
+    for exc, code in ((mistake.value, 400), (dp.DavError("Can't reach dav.example.org"), 502)):
+        with pytest.raises(HTTPException) as e:
+            dp._fail(exc)
+        assert e.value.status_code == code
+
+
+def test_an_invitation_needs_its_message(dp):
+    m = PluginManager()
+    m.manifests["dav"] = {"id": "dav", "enabled_by_default": True}
+    api = PluginAPI(m, m.manifests["dav"])
+    dp.register(api)
+    add = next(r.endpoint for r in api.router.routes if r.path == "/invitation")
+    for body in ({}, {"mail_account": 1, "folder": "INBOX", "uid": "x", "part": 2}):
+        with pytest.raises(HTTPException) as e:
+            add(body=body, user=None)
+        assert e.value.status_code == 400 and e.value.detail == "Which invitation?"
