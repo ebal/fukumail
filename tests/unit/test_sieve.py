@@ -86,6 +86,12 @@ def test_round_trip():
     ({"rules": [rule(conditions=[{"field": "evil", "value": "1"}])]}, "Unknown"),
     ({"vacation": {"enabled": True, "body": " "}}, "Write"),
     ({"vacation": {"start": "2027-01-02", "end": "2027-01-01"}}, "ends before"),
+    ({"rules": [rule(conditions=[{"field": "from", "op": "sounds_like", "value": "x"}])]}, "Unknown comparison"),
+    ({"rules": [rule(conditions=[{"field": "subject", "op": "address_is", "value": "x@y.org"}])]}, "works with From, To and Cc"),
+    ({"rules": [rule(conditions=[{"field": "subject", "op": "contains", "value": "  "}])]}, "condition with no text"),
+    ({"rules": [rule(actions=[{"type": "delete_everything"}])]}, "Unknown action"),
+    ({"vacation": {"start": "24/12/2026"}}, "Dates look like"),
+    ({"vacation": {"addresses": ["me@example.com", "not an address"]}}, "Not an email address: not an address"),
 ])
 def test_validation(bad, match):
     with pytest.raises(sv.SieveError, match=match):
@@ -144,3 +150,18 @@ def test_domain_is_takes_the_domain_and_those_under_it():
     assert 'anyof (address :is :domain "from" "shop.co", address :matches :domain "from" "*.shop.co")' in s
     with pytest.raises(sv.SieveError, match="domain is"):
         sv.validate({"rules": [rule(conditions=[{"field": "subject", "op": "domain_is", "value": "x"}])]})
+def test_every_action_and_the_vacation_sender():
+    acts = [{"type": "copy", "folder": "Kept"}, {"type": "forward", "address": "a@example.org", "keep": False},
+            {"type": "discard"}, {"type": "mark_read"}]
+    model = sv.validate({"rules": [rule(actions=acts, stop=False)],
+                         "vacation": {"enabled": True, "body": "Away", "from": "me@example.org"}})
+    script = sv.build_script(model, ALL)
+    assert 'fileinto :copy "Kept";' in script and 'redirect "a@example.org";' in script and "discard;" in script
+    assert script.index('addflag "\\\\Seen";') < script.index("fileinto :copy")        # flags before filing
+    assert ':from "me@example.org"' in script
+    assert sv._action({"type": "unknown"}, set()) == []
+
+
+def test_a_stored_model_that_cannot_be_read():
+    assert sv.read_model(sv.MARK + "not base64 at all!") is None
+    assert sv.read_model(sv.MARK + "e25vdCBqc29u") is None                               # "{not json"
