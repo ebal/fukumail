@@ -78,8 +78,10 @@ run_unit() {
   docker build -q -t "${UNIT_IMAGE}" "${ROOT}" >/dev/null || return "${E_UNIT}"
   log "pytest tests/unit"
   # As root: the image runs as 1000:1000, and pip (which the image leaves out) and pytest
-  # are installed for this run only.
+  # are installed for this run only. /tmp, where each test makes its database, is in memory:
+  # on a slow disk that makes the run several times faster.
   docker run --rm \
+    --tmpfs /tmp:rw,exec,size=1g \
     -v "${ROOT}/tests:/tests:ro" \
     -e FUKUMAIL_APP=/app -e PYTHONDONTWRITEBYTECODE=1 \
     -e FUKUMAIL_DATA=/tmp -e FUKUMAIL_CONFIG=/tmp/none.yaml \

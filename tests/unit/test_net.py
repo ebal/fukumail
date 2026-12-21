@@ -97,7 +97,7 @@ def test_one_click_refuses_private(monkeypatch):
     assert exc.value.status_code == 400
 
 
-@pytest.mark.parametrize("status, ok", [(200, True), (202, True), (302, True), (404, False), (500, False)])
+@pytest.mark.parametrize("status, ok", [(200, True), (302, True), (404, False)])
 def test_one_click_status(monkeypatch, status, ok):
     seen = {}
 

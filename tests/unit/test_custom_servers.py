@@ -197,7 +197,7 @@ class _Greeter(socketserver.ThreadingTCPServer):
                     else:
                         self.wfile.write(tag + b" OK\r\n")
         super().__init__(("127.0.0.1", 0), H)
-        threading.Thread(target=self.serve_forever, daemon=True).start()
+        threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()
 
 
 @pytest.mark.parametrize("mod, greeting", [(imap, b"* OK ready\r\n")])

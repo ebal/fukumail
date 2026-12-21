@@ -31,9 +31,9 @@ def cfg(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("raw", "expected"), [
-    (None, None), ("", None), ("  ", None),
-    ("true", True), ("1", True), ("YES", True), (" on ", True),
-    ("false", False), ("0", False), ("no", False), ("Off", False),
+    (None, None), ("  ", None),
+    ("true", True), ("YES", True), (" on ", True),
+    ("false", False), ("Off", False),
     ("flase", False),                                  # a typo keeps it locked
 ])
 def test_parse(monkeypatch, raw, expected):

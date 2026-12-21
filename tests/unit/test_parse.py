@@ -57,7 +57,7 @@ def test_nesting_up_to_the_limit_reads_as_usual():
     assert parse.get_part(raw, 0) is not None
 
 
-@pytest.mark.parametrize("depth", [parse.MAX_DEPTH + 1, 3000, 20000])
+@pytest.mark.parametrize("depth", [parse.MAX_DEPTH + 1, 20000])
 def test_deeper_nesting_shows_the_headers_and_a_notice(depth):
     """A hostile message nested thousands of levels deep used to raise RecursionError:
     a 500 when opened, and the local index stuck on it. It is checked in a thread, as

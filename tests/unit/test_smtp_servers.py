@@ -68,7 +68,7 @@ class FakeSMTP(socketserver.ThreadingTCPServer):
     def __init__(self, creds):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.creds, self.logins, self.sent = dict(creds), [], []
-        threading.Thread(target=self.serve_forever, daemon=True).start()
+        threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()
 
     @property
     def port(self):
