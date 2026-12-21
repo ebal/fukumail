@@ -249,6 +249,7 @@ app.addRowMenuItems((row, items) => (items.length === 1 ? [{ label: 'Say hi', ic
 // written, without signature and quote; see templates), composer.form(payload) (FormData with
 // the attachments, as /api/send takes it), composer.hold() (hide it and drop its local draft while you send),
 // composer.resume() (bring it back to edit) and composer.finish() (close it: sent).
+// payload.send_at (Unix time) is set when the message is being scheduled (send later) instead of sent now.
 app.intercept('beforeSend', async (payload, composer) => true, { order: 0 });
 ```
 

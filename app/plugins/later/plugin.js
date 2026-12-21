@@ -67,10 +67,11 @@ FukuMail.plugin('later', (app) => {
     const bad = [...c.to.invalid, ...c.cc.invalid, ...c.bcc.invalid];
     if (bad.length) { toast(`Check this address: ${bad[0].email}`, { error: true }); return; }
     if (!c.subject.value.trim() && !confirm('Send without a subject?')) return;
-    const payload = c.payload();
+    // send_at tells the checks that it isn't going out now (undo-send leaves it alone).
+    const payload = { ...c.payload(), send_at: Math.floor(d.getTime() / 1000) };
     if (!(await app.runIntercept('beforeSend', payload, c))) return;
     try {
-      const res = await api(`${P}/send`, { method: 'POST', form: c.form({ ...payload, send_at: Math.floor(d.getTime() / 1000) }) });
+      const res = await api(`${P}/send`, { method: 'POST', form: c.form(payload) });
       await c.finish();
       toast(`Will be sent ${when(res.send_at).replace(/^(Today|Tomorrow)/, (w) => w.toLowerCase())}`, {
         action: 'Undo', onAction: async () => { await api(`${P}/send/${res.id}/edit`, { method: 'POST' }); toast('Moved back to Drafts'); refresh(); } });

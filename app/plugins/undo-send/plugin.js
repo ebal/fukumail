@@ -28,6 +28,7 @@ FukuMail.plugin('undo-send', (app, settings) => {
 
   // Runs after every other check (order 100): by now the message is really going.
   app.intercept('beforeSend', async (payload, composer) => {
+    if (payload.send_at) return true;                  // scheduled (send later): nothing to hold
     const secs = seconds();
     if (!secs || !navigator.onLine) return true;       // off, or offline: the normal path (and its outbox)
     let held;

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Send later** waits for the time you chose again. With Undo send on (the default), the
+  message went out after a few seconds instead of being scheduled.
 - Opening a draft from Drafts brings back its attachments and Bcc. They were left out, and
   saving the draft again deleted them from the server.
 - A forwarded message saved as a draft keeps the attachments of the original.

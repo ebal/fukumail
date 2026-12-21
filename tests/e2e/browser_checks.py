@@ -213,6 +213,35 @@ def check_draft_keeps_files_and_bcc(page):
     page.wait_for_selector(".compose", state="detached", timeout=15000)
 
 
+def sent_count(page, subject):
+    """How many messages with this subject are in Sent."""
+    acc = page.request.get(BASE + "/api/folders").json()["accounts"][0]
+    sent = next(f["id"] for f in acc["folders"] if f["role"] == "sent")
+    items = page.request.get(f"{BASE}/api/messages?account={acc['id']}&folder={sent}").json()["items"]
+    return sum(i["subject"] == subject for i in items)
+
+
+def write_message(page, subject):
+    page.keyboard.press("c")
+    page.wait_for_selector(".compose")
+    page.locator(".compose input").first.fill("ada@example.org")
+    page.keyboard.press("Enter")
+    page.fill('.compose input[aria-label="Subject"]', subject)
+
+
+def check_send_later_waits(page):
+    """Send later schedules the message, also with Undo send on (the default)."""
+    write_message(page, "Not before tomorrow")
+    page.click("[data-later]")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(("/undo-send/hold", "/later/send"))) as req:
+        page.locator(".menu").get_by_text("Tomorrow morning").click()
+    assert req.value.url.endswith("/later/send"), "the message was held to be sent now, not scheduled"
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+    sends = page.request.get(BASE + "/api/plugins/later/items").json()["sends"]
+    assert "Not before tomorrow" in [s["subject"] for s in sends], "the message isn't scheduled"
+    assert sent_count(page, "Not before tomorrow") == 0, "the message was sent right away"
+
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -222,6 +251,7 @@ CHECKS = [
     ("a dark theme darkens the mail", check_dark_theme_darkens_mail),
     ("the settings nav scrolls on its own", check_settings_nav_scrolls),
     ("compose, send, and find it in Sent", check_compose_send_sent),
+    ("send later waits for its time", check_send_later_waits),
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
 ]
 
