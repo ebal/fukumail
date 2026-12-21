@@ -131,3 +131,19 @@ def test_push_notifies_only_about_vips_when_asked(fresh, monkeypatch):
     put(3, "ann@example.org", "Dinner?")
     hook(acc, "INBOX", 2)
     assert len(sent) == 2 and "Dinner?" in str(sent[1]) and "sale" not in str(sent[1]).lower()
+
+
+def test_routes_and_tools_answer_for_the_signed_in_person(fresh):
+    m, api = register()
+    route = {(r.path, next(iter(r.methods))): r.endpoint for r in api.router.routes}
+    assert route[("/set", "POST")](body={"email": "Ann@example.org", "name": "Ann"}, user=USER)["vip"] is True
+    assert route[("/settings", "POST")](body={"push_only": 1}, user=USER) == {"ok": True, "push_only": True}
+    assert route[("/settings", "POST")](body={}, user=USER) == {"ok": True, "push_only": True}     # unchanged
+    got = route[("/", "GET")](user=USER)
+    assert ([v["email"] for v in got["vips"]], got["max"], got["push_only"]) == (["ann@example.org"], vp.MAX_VIPS, True)
+    assert route[("/", "GET")](user=OTHER) == {"vips": [], "max": vp.MAX_VIPS, "push_only": False}
+    assert route[("/set", "POST")](body={"email": "ann@example.org", "vip": False}, user=USER)["vip"] is False
+    assert m.mcp_tools["set_vip"]["fn"](USER, {"email": "bob@example.org"}) == {"ok": True, "email": "bob@example.org", "vip": True}
+    assert [v["email"] for v in m.mcp_tools["list_vips"]["fn"](USER, {})] == ["bob@example.org"]
+    assert m.mcp_tools["set_vip"]["fn"](USER, {"email": "bob@example.org", "vip": False})["vip"] is False
+    assert vp.vips(1, [None, ""]) == set()

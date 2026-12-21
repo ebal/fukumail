@@ -5,6 +5,8 @@ import os
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(os.environ.get("FUKUMAIL_APP", pathlib.Path(__file__).resolve().parents[2] / "app"))
 sys.path.insert(0, str(ROOT))
 
@@ -69,3 +71,40 @@ def close_every_connection(monkeypatch):
         for c in opened:
             c.close()
     return close
+
+
+@pytest.fixture
+def empty_db(tmp_path, monkeypatch):
+    """A new database with every migration, in this test's folder; closed afterwards."""
+    from fukumail import db
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "fukumail.db"))
+    monkeypatch.setattr(db._local, "conn", None, raising=False)
+    db.init()
+    yield db
+    db._local.conn.close()
+    db._local.conn = None
+
+
+def registered(plugin_id, module, settings=None):
+    """(manager, api) once `module.register` has run, with these plugin settings (the same
+    dict, so a test may change it afterwards)."""
+    from fukumail.plugins import PluginAPI, PluginManager
+    settings = {} if settings is None else settings
+    manager = PluginManager()
+    manager.manifests[plugin_id] = {"id": plugin_id}
+    manager.settings = lambda pid: settings
+    api = PluginAPI(manager, manager.manifests[plugin_id])
+    module.register(api)
+    return manager, api
+
+
+def hook(manager, name):
+    """The one function registered for a hook."""
+    (fn,) = [fn for _, fn in manager.hooks.get(name, [])]
+    return fn
+
+
+def endpoint(api, path, method="GET"):
+    """The function behind one of a plugin's routes."""
+    return next(r.endpoint for r in api.router.routes if r.path == path and method in r.methods)

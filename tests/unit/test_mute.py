@@ -218,3 +218,90 @@ def test_one_persons_slow_mail_server_does_not_hold_up_the_others(fresh, monkeyp
     go.set()
     t.join(5)
     assert waited
+def registered_mute(monkeypatch):
+    m = PluginManager()
+    m.manifests["mute"] = {"id": "mute", "enabled_by_default": True}
+    api = PluginAPI(m, m.manifests["mute"])
+    mu.register(api)
+
+    class Now:                                               # the background run, at once
+        def __init__(self, target, args, **kw):
+            self.target, self.args = target, args
+
+        def start(self):
+            self.target(*self.args)
+    monkeypatch.setattr(mu.threading, "Thread", Now)
+    monkeypatch.setattr(mu, "_load_user", lambda uid, why: {1: USER, 2: OTHER}.get(uid))
+    return m, api
+
+
+def test_new_inbox_mail_is_archived_after_a_sync(fresh, monkeypatch):
+    m, _ = registered_mute(monkeypatch)
+    new_mail = next(fn for pid, fn in m.hooks["new_mail"] if pid == "mute")
+    put(5, "INBOX", 10, "<r1@x>", "<root@x>")
+    new_mail(acc(5), "INBOX", 1)
+    assert where(5, "<r1@x>") == "INBOX" and fresh.moves == []    # nothing muted: not even looked at
+    put(5, "Archive", 9, "<root@x>")
+    mu.mute(USER, 5, "Archive", 9)
+    fresh.moves.clear()
+    new_mail(acc(5), "Sent", 1)
+    new_mail(types.SimpleNamespace(id=5, user_id=1, protocol="pop3"), "INBOX", 1)
+    new_mail(acc(5, user_id=9), "INBOX", 1)                  # nobody to act for
+    assert fresh.moves == []
+    new_mail(acc(5), "inbox", 1)
+    assert where(5, "<r1@x>") == "Archive"
+
+
+def test_a_failed_archive_leaves_the_mail_in_the_inbox(fresh, monkeypatch, caplog):
+    m, _ = registered_mute(monkeypatch)
+    new_mail = next(fn for pid, fn in m.hooks["new_mail"] if pid == "mute")
+    put(5, "Archive", 9, "<root@x>")
+    mu.mute(USER, 5, "Archive", 9)
+    put(5, "INBOX", 10, "<r1@x>", "<root@x>")
+
+    def down(*a):
+        raise OSError("connection reset")
+    monkeypatch.setattr(fresh, "archive", down)
+    new_mail(acc(5), "INBOX", 1)
+    assert where(5, "<r1@x>") == "INBOX" and "archiving new mail failed" in caplog.text
+
+
+def test_undo_skips_an_account_removed_since(fresh):
+    put(5, "INBOX", 1, "<root@x>")
+    put(6, "INBOX", 2, "<r1@x>", "<root@x>")
+    mu.mute(USER, 5, "INBOX", 1)
+    db.run("DELETE FROM accounts WHERE id=6")
+    assert mu.unmute(USER, "<root@x>", undo=True)["back"] == 1
+    assert mu.muted_threads(1, []) == set() and mu.muted_threads(1, [None, ""]) == set()
+
+
+def test_routes(fresh, monkeypatch):
+    _, api = registered_mute(monkeypatch)
+    route = {r.path: r.endpoint for r in api.router.routes}
+    put(5, "INBOX", 1, "<root@x>")
+    for bad in ({}, {"account": "five", "folder": "INBOX", "uid": 1}, {"account": 5, "folder": "INBOX", "uid": None}):
+        with pytest.raises(HTTPException) as e:
+            route["/mute"](body=bad, user=USER)
+        assert e.value.status_code == 400
+    assert route["/mute"](body={"account": "5", "folder": "INBOX", "uid": "1"}, user=USER)["archived"] == 1
+    assert [(t["thread"], t["subject"]) for t in route["/muted"](user=USER)["muted"]] == [("<root@x>", "Plans")]
+    assert route["/muted"](user=OTHER) == {"muted": []}
+    assert route["/unmute"](body={"thread": "<root@x>", "undo": 1}, user=USER) == {"ok": True, "back": 1}
+    assert where(5, "<root@x>") == "INBOX"
+
+
+def test_tool(fresh, monkeypatch):
+    m, _ = registered_mute(monkeypatch)
+    tool = m.mcp_tools["mute_conversation"]["fn"]
+    put(5, "INBOX", 1, "<root@x>")
+    put(7, "INBOX", 1, "<theirs@x>")
+    with pytest.raises(HTTPException) as e:
+        tool(USER, {"account": 5, "folder": "INBOX"})
+    assert e.value.status_code == 400
+    assert tool(USER, {"account": 5, "folder": "INBOX", "uid": 1})["archived"] == 1
+    uid = db.one("SELECT uid FROM messages WHERE msgid='<root@x>'")["uid"]
+    assert tool(USER, {"account": 5, "folder": "Archive", "uid": uid, "mute": False}) == {"ok": True, "back": 0}
+    for args in ({"account": 5, "folder": "INBOX", "uid": 77, "mute": False}, {"account": 7, "folder": "INBOX", "uid": 1, "mute": False}):
+        with pytest.raises(HTTPException) as e:
+            tool(USER, args)
+        assert e.value.status_code == 404
