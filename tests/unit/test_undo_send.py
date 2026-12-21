@@ -1,12 +1,13 @@
 """Undo send: the delay people may pick, holding a message, taking it back, sending it on
 time, saving it to Drafts when sending fails, and never sending twice after a restart."""
+import asyncio
 import json
 import logging
 import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import endpoint, hook, load_plugin, registered
 from fastapi import HTTPException
 
 from fukumail import db
@@ -149,3 +150,107 @@ def test_a_sent_message_never_becomes_a_draft(fresh, monkeypatch):
         us.send_due(log, now=send_at)
     monkeypatch.setattr(us.db, "run", real)
     assert us.status(ME, hid)["status"] == "sending"         # not waiting: it is never sent again
+
+
+def test_a_hold_that_cannot_be_kept_frees_its_send_id(fresh, monkeypatch):
+    released = []
+    monkeypatch.setattr(us.service, "claim_send", lambda user, sid, wait=0: False)
+    monkeypatch.setattr(us.service, "release_send", lambda user, sid: released.append(sid))
+
+    def full(*a):
+        raise OSError("database or disk is full")
+    monkeypatch.setattr(us, "_store", full)
+    with pytest.raises(OSError):
+        us.hold(ME, {**MSG, "send_id": "send-0001"}, [], 10)
+    assert released == ["send-0001"]
+
+
+def test_a_send_id_already_used(fresh, monkeypatch):
+    monkeypatch.setattr(us.service, "claim_send", lambda user, sid, wait=0: {"ok": True})
+    with pytest.raises(HTTPException) as e:
+        us.hold(ME, {**MSG, "send_id": "send-0001"}, [], 10)
+    assert e.value.status_code == 409 and count() == 0
+
+
+def test_the_person_is_gone_when_it_is_due(fresh, monkeypatch):
+    monkeypatch.setattr(us, "_load_user", lambda uid, kind: None)
+    monkeypatch.setattr(us.service, "save_draft", lambda *a: pytest.fail("nobody to save it for"))
+    hid, send_at = us.hold(ME, MSG, FILES, 5, now=1_000_000)
+    us.send_due(log, now=send_at)
+    assert us.status(ME, hid)["result"] == "the account is gone" and count("plugin_undo_send_files") == 0
+
+
+def test_saving_the_draft_fails_too(fresh, monkeypatch):
+    def fail(user, payload, files):
+        raise HTTPException(502, "SMTP said no")
+
+    def no_draft(user, payload, files):
+        raise OSError()
+    monkeypatch.setattr(us.service, "send", fail)
+    monkeypatch.setattr(us.service, "save_draft", no_draft)
+    hid, send_at = us.hold(ME, MSG, [], 5, now=1_000_000)
+    us.send_due(log, now=send_at)
+    assert us.status(ME, hid)["result"] == "SMTP said no. Saving it to Drafts failed too: OSError"
+
+
+@pytest.fixture
+def plugin(fresh, monkeypatch):
+    settings = {"seconds": 20}
+    m, api = registered("undo-send", us, settings)
+    monkeypatch.setattr(m, "is_enabled", lambda pid: True)
+    return types.SimpleNamespace(m=m, api=api, settings=settings)
+
+
+def test_the_routes(plugin, monkeypatch):
+    checked = []
+    monkeypatch.setattr(us.service, "check_may_send", lambda user: checked.append(user.id))
+
+    async def form(request):
+        return dict(request), FILES
+    monkeypatch.setattr(us, "_compose_form", form)
+    hold = endpoint(plugin.api, "/hold", "POST")
+    out = asyncio.run(hold(request={**MSG, "undo_seconds": 5}, user=ME))
+    assert (out["ok"], out["seconds"], checked) == (True, 5, [1])
+    assert out["send_at"] - time.time() <= 5 and count("plugin_undo_send_files") == 2
+    assert "undo_seconds" not in json.loads(db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (out["id"],))["payload"])
+    assert asyncio.run(hold(request=MSG, user=ME))["seconds"] == 20                 # the admin's delay
+    assert endpoint(plugin.api, "/{hid}")(hid=out["id"], user=ME)["status"] == "waiting"
+    assert endpoint(plugin.api, "/{hid}/undo", "POST")(hid=out["id"], user=ME) == {"ok": True}
+    with pytest.raises(HTTPException) as e:
+        endpoint(plugin.api, "/{hid}/undo", "POST")(hid=out["id"], user=ME)
+    assert e.value.status_code == 409
+
+
+class Stop(Exception):
+    pass
+
+
+def run_loop(monkeypatch, plugin, seconds):
+    """The background loop for `seconds` one-second rounds."""
+    started, waits = [], []
+    monkeypatch.setattr(us.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=lambda: started.append(target)))
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == seconds:
+            raise Stop
+    monkeypatch.setattr(us.time, "sleep", sleep)
+    hook(plugin.m, "startup")()
+    with pytest.raises(Stop):
+        started[0]()
+    assert waits == [1] * seconds
+
+
+def test_the_loop_sends_while_on_and_survives_a_failure(plugin, monkeypatch, caplog):
+    rounds = []
+
+    def send_due(log):
+        rounds.append(1)
+        if len(rounds) == 1:
+            raise RuntimeError("database is locked")
+    monkeypatch.setattr(us, "send_due", send_due)
+    run_loop(monkeypatch, plugin, 2)
+    assert rounds == [1, 1] and "Undo send: check failed" in caplog.text
+    monkeypatch.setattr(plugin.m, "is_enabled", lambda pid: False)
+    run_loop(monkeypatch, plugin, 2)
+    assert rounds == [1, 1]                                     # off: nothing is sent

@@ -175,7 +175,7 @@ class Site(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def site():
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()   # shutdown() waits one poll
     Site.hits = []
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     Site.routes = {"/": {"body": PAGE, "type": "text/html"}, "/rss.xml": {"body": RSS, "etag": '"v1"', "gzip": True},
@@ -225,6 +225,8 @@ def plug(tmp_path, monkeypatch, site):
     monkeypatch.setattr(db._local, "conn", None, raising=False)
     db.init()
     db.run("INSERT INTO users(email, created_at) VALUES('me@example.com', 0), ('you@example.com', 0)")
+    # The pool's threads would keep a database connection from an earlier test: run its work here.
+    monkeypatch.setattr(feeds, "pool", SimpleNamespace(map=map))
     api = FakeApi({"allow_private": True, "refresh_minutes": 30, "keep_days": 60, "images": True})
     inner = feeds.register(api)
     me = SimpleNamespace(id=1)
@@ -319,3 +321,140 @@ def test_prune_keeps_starred_and_listed(plug):
     plug.inner.prune()
     left = {r["guid"] for r in db.q("SELECT guid FROM plugin_feed_items")}
     assert left == {"e1", "e2", "kept"}       # still in the feed, or starred; "gone" went
+
+
+def follow(plug, path="/rss.xml", user=None, **body):
+    return plug.call("POST", "/feeds")(body={"url": plug.site + path, **body}, user=user or plug.me)["id"]
+
+
+def test_rename_move_and_unfollow(plug):
+    fid = follow(plug)
+    feed = plug.call("PUT", "/feeds/{feed_id}")(feed_id=fid, body={"name": " Ada ", "folder": " Blogs "}, user=plug.me)["feeds"][0]
+    assert (feed["title"], feed["name"], feed["own_title"], feed["folder"]) == ("Ada", "Ada", "Ada's notes", "Blogs")
+    feed = plug.call("PUT", "/feeds/{feed_id}")(feed_id=fid, body={"name": "Ada's notes"}, user=plug.me)["feeds"][0]
+    assert (feed["name"], feed["folder"]) == ("", "Blogs")                # its own title again: no name kept
+    assert plug.call("GET", "/feeds")(user=plug.me)["folders"] == ["Blogs"]
+    assert plug.call("DELETE", "/feeds/{feed_id}")(feed_id=fid, user=plug.me)["feeds"] == []
+    assert db.one("SELECT COUNT(*) n FROM plugin_feed_items")["n"] == 0
+
+
+def test_what_cannot_be_followed(plug, monkeypatch):
+    with pytest.raises(HTTPException) as e:
+        follow(plug, "/missing")
+    assert e.value.status_code == 400 and "404" in e.value.detail
+    follow(plug)
+    monkeypatch.setattr(feeds, "MAX_FEEDS", 1)
+    with pytest.raises(HTTPException) as e:
+        follow(plug, "/atom.xml")
+    assert e.value.status_code == 400 and "up to 1 feeds" in e.value.detail
+
+
+def put_item(fid, guid, **kw):
+    cols = {"feed_id": fid, "guid": guid, "title": guid, "published": 0, "seen_at": 0, **kw}
+    return db.run(f"INSERT INTO plugin_feed_items({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})", tuple(cols.values())).lastrowid
+
+
+def test_an_item_and_its_attachments(plug):
+    fid = follow(plug)
+    iid = put_item(fid, "x", summary="<b>a</b> & b", enclosures='[{"url": "javascript:alert(1)", "type": "audio/mpeg"},'
+                   '{"url": "https://ada.example/a\\"b.pdf", "type": "application/pdf"}, {"url": "https://ada.example/c"}]')
+    item = plug.call("GET", "/item/{item_id}")(item_id=iid, user=plug.me)
+    assert (item["feed"], item["has_content"], item["read"], len(item["enclosures"])) == ("Ada's notes", False, False, 3)
+    r = plug.call("GET", "/item/{item_id}/body")(item_id=iid, user=plug.me)
+    body = r.body.decode()
+    assert "<p>&lt;b&gt;a&lt;/b&gt; &amp; b</p>" in body and "javascript:" not in body
+    assert '<a href="https://ada.example/a%22b.pdf">Attachment (application/pdf)</a>' in body
+    assert '<a href="https://ada.example/c">Attachment (file)</a>' in body
+    assert "img-src 'self' data: https: http:;" in r.headers["content-security-policy"]
+    plug.api.settings["images"] = False
+    csp = plug.call("GET", "/item/{item_id}/body")(item_id=iid, user=plug.me).headers["content-security-policy"]
+    assert "img-src 'self' data: ;" in csp and "media-src 'none';" in csp
+
+
+@pytest.mark.parametrize("text, reason", [("x" * 2_000_001, "too large"), ("<opml><body>", "")])
+def test_opml_that_is_refused(plug, text, reason):
+    with pytest.raises(HTTPException) as e:
+        plug.call("POST", "/opml")(body={"text": text}, user=plug.me)
+    assert e.value.status_code == 400 and reason in e.value.detail
+
+
+def test_opml_skips_feeds_you_follow_and_past_the_limit(plug, monkeypatch):
+    follow(plug)
+    monkeypatch.setattr(feeds, "MAX_FEEDS", 2)
+    opml = lib.opml_export([{"url": plug.site + u, "title": u, "site": "", "folder": ""} for u in ("/rss.xml", "/atom.xml", "/third.xml")])
+    res = plug.call("POST", "/opml")(body={"text": opml}, user=plug.me)
+    assert (res["added"], res["skipped"], len(res["feeds"])) == (1, 2, 2)
+
+
+def test_agent_tools(plug):
+    feed = plug.api.tools["subscribe_feed"](plug.me, {"url": plug.site + "/rss.xml", "folder": "Blogs"})
+    assert (feed["title"], feed["folder"], feed["unread"]) == ("Ada's notes", "Blogs", 2)
+    assert plug.api.tools["list_feeds"](plug.me, {}) == {"unread": 2, "feeds": [
+        {"id": feed["id"], "title": "Ada's notes", "url": feed["url"], "folder": "Blogs", "unread": 2, "error": ""}]}
+    items = plug.api.tools["list_feed_items"](plug.me, {"folder": "Blogs", "limit": 1})
+    assert items["total"] == 2 and [i["title"] for i in items["items"]] == ["Notes"]
+    assert plug.api.tools["mark_feed_items_read"](plug.me, {"ids": [items["items"][0]["id"]]}) == {"changed": 1}
+    assert plug.api.tools["mark_feed_items_read"](plug.me, {"ids": []}) == {"changed": 0}
+    assert plug.api.tools["list_feed_items"](plug.me, {})["total"] == 1
+
+
+def test_refresh_all_carries_on_past_a_broken_feed(plug, monkeypatch, caplog):
+    good, bad = follow(plug), follow(plug, "/atom.xml")
+    real = lib.fetch
+
+    def fetch(url, *a, **k):
+        if url.endswith("/atom.xml"):
+            raise RuntimeError("parser crashed")
+        return real(url, *a, **k)
+    monkeypatch.setattr(feeds.feedlib, "fetch", fetch)
+    Site.routes["/rss.xml"] = {"body": RSS.replace(">e2</guid>", ">e3</guid>")}
+    assert plug.call("POST", "/refresh")(body={}, user=plug.me)["added"] == 1
+    assert f"Refreshing feed {bad} failed" in caplog.text and good != bad
+    assert plug.inner.refresh_one(999) == 0                                   # gone meanwhile
+
+
+def test_prune_keeps_the_newest_per_feed(plug, monkeypatch):
+    fid = follow(plug)
+    put_item(fid, "starred-old", published=1, starred=1)
+    monkeypatch.setattr(feeds, "MAX_ITEMS_PER_FEED", 1)
+    plug.inner.prune()
+    assert {r["guid"] for r in db.q("SELECT guid FROM plugin_feed_items")} == {"e2", "starred-old"}
+
+
+class Stop(BaseException):
+    """Ends the background loop: it catches Exception, never this."""
+
+
+def test_the_background_loop(plug, monkeypatch, caplog):
+    fid = follow(plug)
+    db.run("UPDATE plugin_feeds SET next_at=0, checked_at=0 WHERE id=?", (fid,))
+    put_item(fid, "gone", read=1)                                             # read, old, no longer listed
+    real_q = db.q
+
+    def broken(*a, **k):
+        raise RuntimeError("database is locked")
+    api = FakeApi(plug.api.settings)
+    rounds = [lambda: setattr(api, "enabled", False),
+              lambda: setattr(api, "enabled", True),
+              lambda: monkeypatch.setattr(db, "q", broken)]
+
+    class Wake:
+        def wait(self, timeout):
+            if not rounds:
+                monkeypatch.setattr(db, "q", real_q)
+                raise Stop
+            rounds.pop(0)()
+
+        def clear(self):
+            pass
+    monkeypatch.setattr(feeds.threading, "Event", Wake)
+    started = []
+    monkeypatch.setattr(feeds.threading, "Thread", lambda target, **kw: SimpleNamespace(start=lambda: started.append(target)))
+    feeds.register(api)
+    api.hooks["startup"]()
+    with pytest.raises(Stop):
+        started[0]()
+    row = db.one("SELECT checked_at, next_at FROM plugin_feeds WHERE id=?", (fid,))
+    assert row["checked_at"] > 0 and row["next_at"] > row["checked_at"]      # checked once, when on
+    assert "gone" not in {r["guid"] for r in db.q("SELECT guid FROM plugin_feed_items")}
+    assert "Feed refresh round failed" in caplog.text
