@@ -18,6 +18,7 @@ import os
 import resource
 import shutil
 import subprocess
+import sys
 import threading
 from collections import OrderedDict
 from urllib.parse import quote
@@ -94,9 +95,12 @@ def can_render():
 
 
 def _limits():
-    # Runs in the child before pdftoppm/pdfinfo: cap CPU time and memory.
+    # Runs in the child before pdftoppm/pdfinfo: cap CPU time and memory. macOS can't cap
+    # the address space (setrlimit refuses), so there only CPU time and the timeout apply.
+    # The image is Linux, where both caps always hold.
     resource.setrlimit(resource.RLIMIT_CPU, (RENDER_TIMEOUT, RENDER_TIMEOUT))
-    resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024, 384 * 1024 * 1024))
+    if sys.platform.startswith("linux"):
+        resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024, 384 * 1024 * 1024))
 
 
 def _run(cmd, data):
@@ -105,6 +109,10 @@ def _run(cmd, data):
                              preexec_fn=_limits, check=False)
     except subprocess.TimeoutExpired:
         log.info("%s took too long", cmd[0])
+        return None
+    except (subprocess.SubprocessError, OSError) as e:
+        # The limits could not be set, or the program could not start: no preview, not a 500.
+        log.warning("%s could not run: %s", cmd[0], e)
         return None
     if out.returncode != 0:
         log.info("%s failed: %s", cmd[0], out.stderr[:200].decode("utf-8", "replace"))

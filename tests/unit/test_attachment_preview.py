@@ -80,6 +80,14 @@ def test_poppler_counts_and_draws_pages():
     assert width == 400
 
 
+def test_a_tool_that_cannot_start_gives_no_preview(monkeypatch):
+    def refuse():
+        raise ValueError("limit refused")
+    monkeypatch.setattr(pdf, "_limits", refuse)
+    assert pdf._run(["true"], b"") is None                           # limits not set: None, not a 500
+    assert pdf._run(["/nonexistent/pdfinfo", "-"], b"") is None      # program missing
+
+
 def test_poppler_refuses_garbage():
     if not pdf.can_render():
         import pytest
