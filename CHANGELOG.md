@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Losing the connection right after pressing Send no longer sends the message twice. Each
   message has an id (`send_id` in `/api/send`), and one that comes again gets the first
   one's answer instead of going out again.
+- Attachment preview: PDF pages are drawn on macOS too, where the memory cap for poppler
+  can't be set (the CPU cap and the timeout still apply). If poppler can't start, the
+  preview says so instead of failing with a server error.
 
 ## [0.43.1] - 2026-12-16
 

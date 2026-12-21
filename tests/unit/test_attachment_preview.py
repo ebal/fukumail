@@ -1,4 +1,5 @@
 """Attachment preview: files are recognised by their bytes; PDFs are drawn by poppler."""
+import pytest
 from conftest import load_plugin
 
 pdf = load_plugin("attachment-preview")
@@ -78,6 +79,27 @@ def test_poppler_counts_and_draws_pages():
     assert png and png.startswith(b"\x89PNG")
     width = int.from_bytes(png[16:20], "big")
     assert width == 400
+
+
+def test_a_tool_that_cannot_start_gives_no_preview(monkeypatch):
+    def refuse():
+        raise ValueError("limit refused")
+    monkeypatch.setattr(pdf, "_limits", refuse)
+    assert pdf._run(["true"], b"") is None                           # limits not set: None, not a 500
+    assert pdf._run(["/nonexistent/pdfinfo", "-"], b"") is None      # program missing
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_memory_is_capped_where_the_system_allows(monkeypatch, refused):
+    tried = []
+
+    def setrlimit(which, limits):
+        tried.append(which)
+        if which == pdf.resource.RLIMIT_AS and refused:
+            raise ValueError("not on this system")              # macOS
+    monkeypatch.setattr(pdf.resource, "setrlimit", setrlimit)
+    pdf._limits()                                               # refused: no error, CPU time still capped
+    assert tried == [pdf.resource.RLIMIT_CPU, pdf.resource.RLIMIT_AS]
 
 
 def test_poppler_refuses_garbage():
