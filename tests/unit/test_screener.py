@@ -1,14 +1,15 @@
 """Screener: who counts as known, sorting new mail, decisions with Sieve rules, Undo."""
 import json
+import logging
 import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import hook, load_plugin, registered
 from fastapi import HTTPException
 
 from fukumail import db
-from fukumail.plugins import PluginAPI, PluginManager
+from fukumail.plugins import PluginAPI, PluginManager, Storage
 
 scr = load_plugin("screener")
 NOW = int(time.time())
@@ -253,3 +254,180 @@ def test_domains_that_cant_be_let_in(fresh):
     with pytest.raises(HTTPException, match="one address at a time"):
         scr.screen_out(USER, "@work.example")
     assert scr.domain_of("someone@GMAIL.com") == "" and scr.domain_of("a@work.example") == "work.example"
+
+
+@pytest.fixture
+def world(fresh, monkeypatch):
+    """One IMAP account on a server with Inbox, Junk and New senders, Sieve filters, and moves
+    that give the copies new UIDs, as a server does."""
+    def move(user, aid, folder, uids, dest):
+        top = db.one("SELECT MAX(uid) n FROM messages WHERE account_id=? AND folder=?", (aid, dest))["n"] or 0
+        for n, uid in enumerate(sorted(uids), 1):
+            db.run("UPDATE messages SET folder=?, uid=? WHERE account_id=? AND folder=? AND uid=?", (dest, top + 100 + n, aid, folder, uid))
+    monkeypatch.setattr(scr.service, "move", move)
+    server = FakeBackend(("INBOX", "Junk", "New senders"))
+    monkeypatch.setattr(scr.accounts, "backend", lambda acc: server)
+    sieve = FakeSieve()
+    monkeypatch.setattr(scr.plugins, "exported", lambda pid: {"read": sieve.read, "write": sieve.write} if pid == "sieve" else {})
+    scr.accounts_store(1).set("folder:5", "New senders")
+    return sieve
+
+
+def count(folder):
+    return db.one("SELECT COUNT(*) n FROM messages WHERE folder=?", (folder,))["n"]
+
+
+def test_screen_out_filters_and_junks_then_undo(world):
+    put("New senders", 1, "bad@spam.org")
+    put("New senders", 2, "Bad@spam.org")
+    assert scr.screen_out(USER, "Bad@Spam.org") == {"ok": True, "moved": 2, "filter": True, "note": ""}
+    assert scr.rule_id("bad@spam.org") in [r["id"] for r in world.model["rules"]]
+    assert scr.decided(1)[0]["filters"] == [5] and (count("Junk"), count("New senders")) == (2, 0)
+    assert scr.forget(USER, "bad@spam.org", undo=True) == {"ok": True, "back": 2}
+    assert [r["id"] for r in world.model["rules"]] == ["mine"] and count("New senders") == 2
+
+
+def test_letting_in_someone_screened_out_drops_their_filter(world):
+    put("New senders", 1, "maybe@ok.org")
+    scr.screen_out(USER, "maybe@ok.org")
+    assert scr.let_in(USER, "maybe@ok.org") == {"ok": True, "moved": 0}      # their mail is in Junk now, not waiting
+    assert [r["id"] for r in world.model["rules"]] == ["mine"] and scr.decision(1, "maybe@ok.org") == "in"
+
+
+def test_screen_out_without_filters_says_so(world, monkeypatch):
+    monkeypatch.setattr(scr.plugins, "exported", lambda pid: {})
+    res = scr.screen_out(USER, "bad@spam.org")
+    assert (res["filter"], res["moved"]) == (False, 0) and "Filters are off" in res["note"]
+
+
+def test_screen_out_needs_an_imap_account(world):
+    db.run("UPDATE accounts SET protocol='pop3'")
+    with pytest.raises(HTTPException, match="needs an IMAP account"):
+        scr.screen_out(USER, "bad@spam.org")
+
+
+def test_undo_skips_an_account_removed_since(world):
+    put("New senders", 1, "bad@spam.org")
+    scr.screen_out(USER, "bad@spam.org")
+    db.run("DELETE FROM accounts WHERE id=5")
+    assert scr.forget(USER, "bad@spam.org", undo=True) == {"ok": True, "back": 0}
+
+
+def test_removing_a_rule_when_filters_cannot_be_read_or_written(world, monkeypatch):
+    scr.add_rule(USER, 5, "bad@spam.org", "Junk")
+    world.fail = HTTPException(503, "ManageSieve is down")
+    scr.remove_rule(USER, 5, "bad@spam.org")                                 # quietly: the decision still goes
+    world.available, world.fail = False, None
+    scr.remove_rule(USER, 5, "bad@spam.org")
+    monkeypatch.setattr(scr.plugins, "exported", lambda pid: {})
+    scr.remove_rule(USER, 5, "bad@spam.org")
+    assert world.writes == 1
+
+
+def test_waiting_when_the_server_is_away(world, monkeypatch):
+    db.run("""INSERT INTO accounts(id, user_id, email, username, protocol, incoming, smtp, secret)
+              VALUES (6, 1, 'two@example.com', 'two', 'imap', '{}', '{}', x'00')""")      # never screened: no folder
+    put("New senders", 1, "new@x.org")
+
+    def down(*a, **k):
+        raise OSError("connection refused")
+    monkeypatch.setattr(scr, "sync_and_notify", down)
+    assert [s["email"] for s in scr.waiting(USER)] == ["new@x.org"]
+
+
+def test_nothing_fresh_to_sort(world):
+    put("INBOX", 1, "new@x.org", flags="\\Seen")
+    assert scr.screen_new(USER, ACC, FakeBackend(), 5, since=0) == {"held": 0, "junked": 0}
+
+
+def test_an_address_book_that_is_down_knows_nobody(fresh, monkeypatch):
+    def down(*a):
+        raise TimeoutError()
+    monkeypatch.setattr(scr.plugins, "call", down)
+    assert not scr.is_known(USER, ACC, "ann@book.org", scr.own_addresses(USER))
+
+
+def test_checks_for_a_waiting_message(fresh, monkeypatch):
+    found = {"sender-trust": {"auth_level": "a", "auth": {"spf": "pass"}, "domain": {"name": "x.org", "grade": "A", "level": "a"}},
+             "phishing-check": {"level": "warn", "warnings": [{"text": f"w{n}"} for n in range(5)]}}
+    monkeypatch.setattr(scr.service, "get_message", lambda user, aid, folder, uid: {"plugins": found})
+    monkeypatch.setattr(scr.plugins, "is_enabled", lambda pid: True)
+    assert scr.checks(USER, 5, "New senders", 1) == {
+        "auth_level": "a", "auth": {"spf": "pass"}, "domain": "x.org", "grade": "A", "domain_level": "a",
+        "phishing_checked": True, "phishing": {"level": "warn", "warnings": ["w0", "w1", "w2"]}}
+    found.clear()
+    out = scr.checks(USER, 5, "New senders", 1)
+    assert (out["auth"], out["domain"], out["phishing"]) == ({}, None, None)
+
+
+@pytest.fixture
+def plugin(world, monkeypatch):
+    m, api = registered("screener", scr)
+
+    class Now:
+        def __init__(self, target, args, **kw):
+            self.target, self.args = target, args
+
+        def start(self):
+            self.target(*self.args)
+    monkeypatch.setattr(scr.threading, "Thread", Now)
+    monkeypatch.setattr(scr, "_load_user", lambda uid, why: USER if uid == 1 else None)
+    route = {(r.path, next(iter(r.methods))): r.endpoint for r in api.router.routes}
+    return types.SimpleNamespace(m=m, route=route, sieve=world)
+
+
+def test_turning_it_on_and_off(plugin):
+    me = plugin.route[("/me", "PUT")]
+    with pytest.raises(HTTPException, match="on: true or false"):
+        me(body={"on": "yes"}, user=USER)
+    state = me(body={"on": True}, user=USER)
+    assert (state["on"], state["imap"], state["filters"], state["waiting"]) == (True, True, True, [])
+    since = Storage("screener", 1).get("since")
+    assert since > NOW - 60 and plugin.route[("/state", "GET")](user=USER)["on"] is True
+    assert me(body={"on": False}, user=USER)["on"] is False
+    me(body={"on": True}, user=USER)
+    assert Storage("screener", 1).get("since") >= since                    # from when it was turned on again
+    db.run("UPDATE accounts SET protocol='pop3'")
+    with pytest.raises(HTTPException, match="needs an IMAP account"):
+        me(body={"on": True}, user=USER)
+
+
+def test_new_mail_is_sorted_while_on(plugin, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    new_mail = hook(plugin.m, "new_mail")
+    put("INBOX", 11, "first@new.org")
+    new_mail(ACC, "INBOX", 1)
+    assert count("New senders") == 0                                        # off
+    plugin.route[("/me", "PUT")](body={"on": True}, user=USER)
+    new_mail(types.SimpleNamespace(id=5, user_id=1, protocol="pop3"), "INBOX", 1)
+    new_mail(ACC, "Sent", 1)
+    assert count("New senders") == 0
+    new_mail(ACC, "inbox", 1)
+    assert count("New senders") == 1 and "held 1" in caplog.text
+    put("INBOX", 12, "second@new.org")
+    monkeypatch.setattr(scr.accounts, "backend", None)                      # the next round breaks
+    new_mail(ACC, "INBOX", 1)
+    assert "sorting new mail failed" in caplog.text and count("INBOX") == 1
+
+
+def test_decide_forget_and_check_routes(plugin, monkeypatch):
+    put("New senders", 1, "pal@ok.org")
+    with pytest.raises(HTTPException, match="in or out"):
+        plugin.route[("/decide", "POST")](body={"email": "pal@ok.org", "decision": "maybe"}, user=USER)
+    assert plugin.route[("/decide", "POST")](body={"email": "pal@ok.org", "decision": "in"}, user=USER) == {"ok": True, "moved": 1}
+    assert plugin.route[("/decide", "POST")](body={"email": "bad@spam.org", "decision": "out"}, user=USER)["filter"] is True
+    assert plugin.route[("/forget", "POST")](body={"email": "pal@ok.org", "undo": True}, user=USER) == {"ok": True, "back": 1}
+    monkeypatch.setattr(scr.service, "get_message", lambda user, aid, folder, uid: {"plugins": {}})
+    assert plugin.route[("/check", "GET")](account=5, folder="New senders", uid=1, user=USER)["phishing"] is None
+
+
+def test_agent_tools(plugin):
+    tools = plugin.m.mcp_tools
+    assert tools["list_new_senders"]["fn"](USER, {}) == {"on": False, "waiting": []}
+    plugin.route[("/me", "PUT")](body={"on": True}, user=USER)
+    put("New senders", 1, "pal@ok.org")
+    assert [s["email"] for s in tools["list_new_senders"]["fn"](USER, {})["waiting"]] == ["pal@ok.org"]
+    with pytest.raises(HTTPException, match="in or out"):
+        tools["screen_sender"]["fn"](USER, {"email": "pal@ok.org"})
+    assert tools["screen_sender"]["fn"](USER, {"email": "pal@ok.org", "decision": "in"})["moved"] == 1
+    assert tools["screen_sender"]["fn"](USER, {"email": "bad@spam.org", "decision": "out"})["filter"] is True
