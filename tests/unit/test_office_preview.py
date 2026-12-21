@@ -134,3 +134,118 @@ def test_refuses_unsafe_or_wrong_files():
     big = zipped({"word/document.xml": "<a>" + "x" * (office.MAX_MEMBER + 10) + "</a>"})
     with pytest.raises(office.OfficeError, match="too large"):
         office.preview(big)
+
+
+def run(text, props=""):
+    return f"<w:r><w:rPr>{props}</w:rPr>{text}</w:r>" if props else f"<w:r>{text}</w:r>"
+
+
+def test_word_runs_breaks_and_empty_paragraphs():
+    body = ("<w:p></w:p><w:p>" + run('<w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t>') + run('<w:t>d</w:t>')   # merged
+            + run("<w:t>it</w:t>", "<w:i/>") + run("<w:t>under</w:t>", '<w:u w:val="single"/>')
+            + run("<w:t>plain</w:t>", '<w:b w:val="0"/><w:u w:val="none"/>') + run("<w:rPr/>") + "</w:p>"
+            + "<w:p></w:p><w:p></w:p>" + p("next") + "<w:p></w:p>")
+    blocks = office.preview(docx(body))["blocks"]
+    assert blocks == [{"t": "p", "runs": [{"text": "a\tb\ncd"}, {"text": "it", "i": True}, {"text": "under", "u": True}, {"text": "plain"}]},
+                      {"t": "gap"}, {"t": "p", "runs": [{"text": "next"}]}]        # one gap between, none at either end
+
+
+def test_word_limits(monkeypatch):
+    monkeypatch.setattr(office, "MAX_BLOCKS", 2)
+    assert office.preview(docx(p("1") + p("2") + p("3")))["truncated"] is True
+    monkeypatch.setattr(office, "MAX_ROWS", 1)
+    out = office.preview(docx("<w:tbl><w:tr><w:tc>" + p("A1") + "</w:tc></w:tr><w:tr><w:tc>" + p("A2") + "</w:tc></w:tr></w:tbl>"))
+    assert out == {"kind": "document", "blocks": [{"t": "table", "rows": [["A1"]]}], "truncated": True, "format": "docx"}
+
+
+def workbook(sheets, cells, styles=None, pr=""):
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    files = {"xl/workbook.xml": f'<workbook {ns} {RNS}>{pr}<sheets>' + "".join(
+                f'<sheet name="{n}" r:id="rId{i}"/>' for i, n in enumerate(sheets, 1)) + "</sheets></workbook>",
+             "xl/_rels/workbook.xml.rels": f'<Relationships {REL}>' + "".join(
+                f'<Relationship Id="rId{i}" Target="worksheets/s{i}.xml"/>' for i in range(1, len(sheets) + 1))
+             + '<Relationship Id="rLink" Target="https://example.org/" TargetMode="External"/></Relationships>',
+             "xl/sharedStrings.xml": f"<sst {ns}><si><t>only</t></si></sst>"}
+    if styles is not None:
+        files["xl/styles.xml"] = f"<styleSheet {ns}>{styles}</styleSheet>"
+    for i in range(1, len(sheets) + 1):
+        files[f"xl/worksheets/s{i}.xml"] = f"<worksheet {ns}><sheetData>{cells}</sheetData></worksheet>"
+    return zipped(files)
+
+
+def test_excel_cells_of_every_kind():
+    styles = ('<numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="&quot;m&quot;0.00"/></numFmts>'
+              '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs>')
+    cells = ('<row><c t="inlineStr"><is><t>inline</t></is></c><c t="str"><v>formula</v></c><c t="e"><v>#DIV/0!</v></c>'
+             '<c t="s"><v>7</v></c><c><v>not a number</v></c><c s="2"><v>3</v></c></row>'
+             '<row><c s="1"><v>46359.5</v></c><c s="1"><v>1e10</v></c><c s="1"><v>soon</v></c><c><v>0.1234567890123</v></c><c t="b"><v>0</v></c></row>')
+    rows = office.preview(workbook(["Data"], cells, styles))["sheets"][0]["rows"]
+    assert rows == [["inline", "formula", "#DIV/0!", "", "not a number", "3"],                  # a shared string that isn't there
+                    ["2026-12-03 12:00", "10000000000", "soon", "0.123456789", "FALSE", ""]]    # past the last date: the number
+    out = office.preview(workbook(["Data"], '<row><c s="1"><v>0</v></c></row>', styles, pr='<workbookPr date1904="1"/>'))
+    assert out["sheets"][0]["rows"] == [["1904-01-01"]]
+    assert office.preview(workbook(["Data"], '<row><c s="1"><v>0</v></c></row>'))["sheets"][0]["rows"] == [["0"]]     # no styles
+
+
+def test_excel_limits(monkeypatch):
+    monkeypatch.setattr(office, "MAX_SHEETS", 1)
+    monkeypatch.setattr(office, "MAX_ROWS", 1)
+    monkeypatch.setattr(office, "MAX_COLS", 2)
+    out = office.preview(workbook(["One", "Two"], '<row><c r="A1"><v>1</v></c><c r="C1"><v>3</v></c></row><row><c><v>2</v></c></row>'))
+    assert out["sheets"] == [{"name": "One", "rows": [["1"]], "truncated": True}]
+
+
+def test_powerpoint_tables_and_slides_that_are_missing(monkeypatch):
+    pns = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    slide = (f'<p:sld {pns}><p:cSld><p:spTree><p:sp><p:txBody><a:p></a:p></p:txBody></p:sp>'
+             '<p:graphicFrame><a:tbl><a:tr><a:tc><a:t>Q1</a:t></a:tc><a:tc><a:t>10</a:t></a:tc></a:tr><a:tr><a:tc/></a:tr></a:tbl>'
+             '</p:graphicFrame></p:spTree></p:cSld></p:sld>')
+    files = {"ppt/presentation.xml": f'<p:presentation {pns} {RNS}><p:sldIdLst><p:sldId r:id="rGone"/><p:sldId r:id="rId1"/>'
+                                     '<p:sldId r:id="rId1"/></p:sldIdLst></p:presentation>',
+             "ppt/_rels/presentation.xml.rels": f'<Relationships {REL}><Relationship Id="rId1" Target="./slides/../slides/s1.xml"/>'
+                                                '<Relationship Id="rGone" Target="slides/none.xml"/></Relationships>',
+             "ppt/slides/s1.xml": slide}
+    assert office.preview(zipped(files))["slides"] == [{"n": 1, "title": "", "paras": ["Q1 · 10"]}, {"n": 2, "title": "", "paras": ["Q1 · 10"]}]
+    monkeypatch.setattr(office, "MAX_SLIDES", 1)
+    assert len(office.preview(zipped(files))["slides"]) == 1
+
+
+def test_damaged_files():
+    with pytest.raises(office.OfficeError, match="This file is damaged."):
+        office.preview(zipped({"word/document.xml": "<w:document><unclosed>"}))
+    with pytest.raises(office.OfficeError, match="This isn't a Word"):
+        office.preview(b"PK\x03\x04 but not a zip")
+    with pytest.raises(office.OfficeError, match="damaged or isn't an Office file"):
+        office._Zip(b"PK\x03\x04 but not a zip")
+
+
+ODP = ODF + (' xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
+             ' xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"')
+
+
+def test_opendocument_text_with_tables_notes_and_limits(monkeypatch):
+    body = ('<office:text><text:section><text:p>a<text:tab/>b<text:line-break/>c<office:annotation><text:p>note</text:p></office:annotation>'
+            '<text:span>d</text:span></text:p></text:section><table:table><table:table-row><text:p>stray</text:p>'
+            '<table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>'
+            '<table:table><table:table-row><table:table-cell/></table:table-row></table:table></office:text>')
+    out = office.preview(odf("application/vnd.oasis.opendocument.text", body))
+    assert out["blocks"] == [{"t": "p", "runs": [{"text": "a\tb\ncd"}]}, {"t": "table", "rows": [["x"]]}]     # an empty table is left out
+    monkeypatch.setattr(office, "MAX_BLOCKS", 1)
+    monkeypatch.setattr(office, "MAX_ROWS", 2)
+    many = ('<office:text><text:p>1</text:p><text:p>2</text:p></office:text>')
+    assert office.preview(odf("application/vnd.oasis.opendocument.text", many))["truncated"] is True
+    row = '<table:table-row><table:table-cell><text:p>r</text:p></table:table-cell></table:table-row>'
+    rows = f"<office:spreadsheet><table:table>{row * 3}</table:table></office:spreadsheet>"
+    assert office.preview(odf("application/vnd.oasis.opendocument.spreadsheet", rows))["sheets"] == [
+        {"name": "Sheet 1", "rows": [["r"], ["r"]], "truncated": True}]
+
+
+def test_opendocument_presentation():
+    body = ('<office:presentation><draw:page><draw:frame presentation:class="title"><text:p>Plan</text:p></draw:frame>'
+            '<draw:frame><text:p>First</text:p></draw:frame></draw:page>'
+            '<draw:page><draw:frame><text:p>No title</text:p></draw:frame></draw:page></office:presentation>')
+    data = zipped({"mimetype": "application/vnd.oasis.opendocument.presentation",
+                   "content.xml": f"<office:document-content {ODP}><office:body>{body}</office:body></office:document-content>"})
+    out = office.preview(data)
+    assert out["format"] == "odp" and out["slides"] == [{"n": 1, "title": "Plan", "paras": ["First"]},
+                                                         {"n": 2, "title": "", "paras": ["No title"]}]

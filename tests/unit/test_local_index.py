@@ -1,11 +1,14 @@
 """Local search index: cleanup works in small batches, the index reports which cached
 messages it hasn't read yet (so folder searches can stay local), it keeps only words, an
 old index with the text is converted in place, and backups leave it out."""
+import logging
 import sqlite3
+import threading
+import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import endpoint, hook, load_plugin, registered
 
 from fukumail import db
 
@@ -214,3 +217,169 @@ def test_a_message_that_cant_be_read_does_not_stall_the_folder(fresh, monkeypatc
     assert db.one("SELECT COUNT(*) n FROM plugin_bodies")["n"] == 2
     assert _indexer().index_bodies(acc, Backend(), "INBOX", 10, 1000) == 0
     assert sorted(fetched) == [1, 2]
+
+
+def test_a_failed_write_leaves_nothing(fresh):
+    def work(c):
+        c.execute("INSERT INTO plugin_bodies(account_id, folder, uid) VALUES (1, 'INBOX', 1)")
+        raise ValueError("half way")
+    with pytest.raises(ValueError, match="half way"):
+        li.tx(work, "INSERT INTO plugin_bodies")
+    assert db.one("SELECT COUNT(*) n FROM plugin_bodies")["n"] == 0
+
+
+# --- rounds, the loop, hooks and routes ------------------------------------------------------
+
+ME, NOBODY = types.SimpleNamespace(id=1), types.SimpleNamespace(id=2)
+ACC = types.SimpleNamespace(id=1, email="me@example.com", user_id=1)
+
+
+class Server:
+    """A mail server for the indexer: its folders, header pages that fill the cache, and messages."""
+
+    def __init__(self):
+        self.folders_ = [{"id": "INBOX", "role": "inbox", "total": 3}, {"id": "Trash", "role": "trash", "total": 2},
+                         {"id": "Work", "role": None, "total": 2}]
+        self.down = self.broken_list = False
+        self.gone, self.listed, self.fetched = set(), [], []
+
+    def folders(self):
+        if self.down:
+            raise OSError("connection refused")
+        return self.folders_
+
+    def list(self, folder, offset, limit, q):
+        self.listed.append((folder, offset))
+        if self.broken_list:
+            raise OSError("dropped")
+        total = next(f["total"] for f in self.folders_ if f["id"] == folder)
+        for uid in range(offset + 1, min(offset + limit, total) + 1):
+            if not db.one("SELECT 1 FROM messages WHERE folder=? AND uid=?", (folder, uid)):
+                _msg(uid, folder)
+
+    def fetch_raw(self, folder, uid):
+        self.fetched.append((folder, uid))
+        if uid in self.gone:
+            raise LookupError("moved meanwhile")
+        return f"Subject: m{uid}\r\n\r\nword{uid} in {folder}\r\n".encode(), []
+
+
+@pytest.fixture
+def plugin(fresh, monkeypatch):
+    db.run("INSERT INTO users(id, email, display_name, prefs) VALUES (1, 'me@example.com', '', '{}')")
+    server, threads, calls = Server(), [], []
+    monkeypatch.setattr(li.accounts, "for_user", lambda user_id: [ACC] if user_id == 1 else [])
+    monkeypatch.setattr(li.accounts, "backend", lambda acc: server)
+    monkeypatch.setattr(li, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=lambda s: None))
+    monkeypatch.setattr(li.plugins, "call", lambda name, acc, folder, uid, *rest: calls.append((name, folder, uid)))
+    monkeypatch.setattr(li, "threading", types.SimpleNamespace(
+        Event=threading.Event, Thread=lambda target, name, daemon: types.SimpleNamespace(start=lambda: threads.append(target))))
+    settings, on = {}, {"local-index": True}
+    manager, api = registered("local-index", li, settings)
+    monkeypatch.setattr(manager, "is_enabled", lambda pid: on[pid])
+    hook(manager, "startup")()
+    return types.SimpleNamespace(server=server, settings=settings, on=on, calls=calls, manager=manager, api=api,
+                                 indexer=threads[0].__self__)
+
+
+def test_a_round_fills_the_cache_and_indexes_all_but_trash(plugin):
+    plugin.indexer.run_once()
+    assert plugin.server.listed == [("INBOX", 0), ("Work", 0)]
+    assert sorted(plugin.server.fetched) == [("INBOX", 1), ("INBOX", 2), ("INBOX", 3), ("Work", 1), ("Work", 2)]
+    assert _hits("inbox") == 3 and _hits("work") == 2 and len(plugin.calls) == 5
+    assert db.one("SELECT snippet FROM messages WHERE folder='INBOX' AND uid=1")["snippet"] == "word1 in INBOX"
+    state = plugin.indexer.state
+    assert (state["running"], state["indexed_last_run"], state["last_error"]) == (False, 5, None) and state["last_run"]
+    plugin.server.listed.clear()
+    plugin.server.fetched.clear()
+    plugin.indexer.run_once()
+    assert plugin.server.listed == plugin.server.fetched == []          # nothing new: nothing asked
+
+
+def test_settings_limit_a_round(plugin):
+    plugin.server.folders_[0]["total"] = 500
+    plugin.settings.update(skip_roles=[], max_per_folder=250, batch=3)
+    plugin.indexer.run_once()
+    assert plugin.server.listed == [("INBOX", 0), ("INBOX", 200), ("Trash", 0), ("Work", 0)]    # pages up to 250
+    assert [f for f, _ in plugin.server.fetched] == ["INBOX"] * 3                                # 3 in all
+
+
+def test_a_server_that_is_down_waits_for_the_next_round(plugin, caplog):
+    caplog.set_level(logging.INFO)
+    plugin.server.down = True
+    plugin.indexer.run_once()
+    assert "Skipping me@example.com: connection refused" in caplog.text and plugin.server.fetched == []
+
+
+def test_a_broken_header_page_and_a_message_gone_meanwhile(plugin):
+    for uid in (1, 2, 3):
+        _msg(uid)
+    plugin.server.folders_ = plugin.server.folders_[:1]
+    plugin.server.folders_[0]["total"] = 9
+    plugin.server.broken_list, plugin.server.gone = True, {2}
+    plugin.indexer.run_once()
+    assert plugin.server.listed == [("INBOX", 0)]                        # the rest of the pages next time
+    assert _hits("word1") == 1 and _hits("word2") == 0 and _hits("word3") == 1
+
+
+def test_turned_off_stops_a_round_part_way(plugin, monkeypatch):
+    plugin.on["local-index"] = False
+    plugin.indexer.run_once()
+    assert plugin.server.listed == []
+    plugin.on["local-index"] = True
+    _body(99)                                          # left the cache: forgotten, unless turned off first
+
+    def then_off(name, acc, folder, uid, *rest):
+        plugin.calls.append(uid)
+        plugin.on["local-index"] = False
+    monkeypatch.setattr(li.plugins, "call", then_off)
+    plugin.indexer.run_once()
+    assert plugin.calls == [3]                         # one message, then nothing more
+    assert db.one("SELECT COUNT(*) n FROM plugin_bodies WHERE uid=99")["n"] == 1
+
+
+def test_the_loop_survives_a_failed_round(plugin, monkeypatch, caplog):
+    plugin.settings["interval_minutes"] = ""            # the default: 15
+    rounds, waits = [], []
+
+    def run_once():
+        rounds.append(1)
+        if len(rounds) == 1:
+            raise RuntimeError("database is locked")
+    monkeypatch.setattr(plugin.indexer, "run_once", run_once)
+
+    class Wake:
+        def wait(self, seconds):
+            waits.append(seconds)
+            plugin.on["local-index"] = len(waits) < 2   # the third round finds it turned off
+            if len(waits) == 3:
+                raise StopIteration
+
+        def clear(self):
+            pass
+    plugin.indexer.wake = Wake()
+    with pytest.raises(StopIteration):
+        plugin.indexer.loop()
+    assert (waits, len(rounds)) == ([900, 900, 900], 2)
+    assert "Indexing round failed" in caplog.text and plugin.indexer.state["last_error"] == "database is locked"
+
+
+def test_hooks_and_routes(plugin, monkeypatch):
+    for uid in (1, 2):
+        _msg(uid)
+    _body(1)
+    status = endpoint(plugin.api, "/status")(user=ME)
+    assert (status["indexed"], status["cached"], status["folders"]) == (1, 2, [{"folder": "INBOX", "cached": 2, "indexed": 1}])
+    assert endpoint(plugin.api, "/status")(user=NOBODY)["folders"] == []
+    assert hook(plugin.manager, "fulltext_provider")(None)("hello") == (li.MATCH_SQL, ["hello"])
+    assert endpoint(plugin.api, "/run", "POST")(user=ME) == {"ok": True} and plugin.indexer.wake.is_set()
+    plugin.indexer.wake.clear()
+    endpoint(plugin.api, "/rebuild", "POST")(user=ME)
+    assert _hits("hello") == 0 and plugin.indexer.wake.is_set()
+    _body(1)
+    hook(plugin.manager, "user_removed")(1, ["1"])
+    assert _hits("hello") == 0
+    copies = []
+    monkeypatch.setattr(li, "leave_out_of_backup", copies.append)
+    hook(plugin.manager, "backup_copy")("the copy")
+    assert copies == ["the copy"]

@@ -1,10 +1,12 @@
 """Tracker stats: the tracker blocker's report, the Inbox scan and the numbers."""
 import json
+import logging
+import threading
 import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import endpoint, hook, load_plugin, registered
 from fastapi import HTTPException
 
 from fukumail import db
@@ -209,3 +211,152 @@ def test_last_7_days_has_a_bar_per_day(fresh):
     assert len(s["days"]) == 7 and s["days"][-1] == {"day": time.strftime("%Y-%m-%d"), "checked": 2, "tracked": 1}
     assert sum(d["checked"] for d in s["days"]) == 2
     assert ts.stats(1, "12m")["days"] == []                         # months for the longer periods
+
+
+# --- the scanner, the routes and the hooks ------------------------------------------------------
+
+POP = types.SimpleNamespace(id=6, user_id=1, protocol="pop3")
+ME = types.SimpleNamespace(id=1)
+
+
+@pytest.fixture
+def plugin(fresh, monkeypatch):
+    db.run("""INSERT INTO accounts(id, user_id, email, username, protocol, incoming, smtp, secret)
+              VALUES (5, 1, 'me@example.com', 'me@example.com', 'imap', '{}', '{}', x'00')""")
+    blocker_api = {"report": blocker.report, "rules": lambda: rules[0]}
+    rules, on, synced, threads = ["r1"], {"tracker-stats": True, "blocker": True}, [], []
+    server = FakeBackend({})
+    server.folders = lambda: [{"id": "INBOX", "role": "inbox"}, {"id": "News", "role": None}, {"id": "Trash", "role": "trash"}]
+    monkeypatch.setattr(ts.plugins, "exported", lambda pid: blocker_api if on["blocker"] and pid == "tracker-blocker" else {})
+    monkeypatch.setattr(ts.accounts, "for_user", lambda uid: [POP, ACC])
+    monkeypatch.setattr(ts.accounts, "backend", lambda acc: server)
+    monkeypatch.setattr(ts, "sync_and_notify", lambda acc, folder, be: synced.append(folder))
+    monkeypatch.setattr(ts, "time", types.SimpleNamespace(
+        sleep=lambda s: None, **{n: getattr(time, n) for n in ("time", "localtime", "mktime", "strftime")}))
+    monkeypatch.setattr(ts, "threading", types.SimpleNamespace(
+        Event=threading.Event,
+        Thread=lambda target, name, daemon: types.SimpleNamespace(start=lambda: threads.append(target), is_alive=lambda: True)))
+    monkeypatch.setattr(ts, "_api", None)                # register() sets it; put back afterwards
+    settings = {}
+    manager, api = registered("tracker-stats", ts, settings)
+    monkeypatch.setattr(manager, "is_enabled", lambda pid: on[pid])
+    hook(manager, "startup")()
+    scanner = threads[0].__self__
+
+    def call(path, method="GET", **kwargs):
+        return endpoint(api, path, method)(user=ME, **kwargs)
+    return types.SimpleNamespace(server=server, synced=synced, on=on, rules=rules, settings=settings, manager=manager,
+                                 scanner=scanner, call=call, tool=manager.mcp_tools["tracker_stats"]["fn"])
+
+
+def test_starting_and_checking_again(plugin, monkeypatch):
+    state = plugin.call("/state")
+    assert (state["blocker"], state["started"], state["scanning"], state["new_rules"]) == (True, False, False, False)
+    with pytest.raises(HTTPException, match="Start a scan first"):
+        plugin.call("/again", "POST")
+    plugin.on["blocker"] = False
+    with pytest.raises(HTTPException, match="Turn on the Tracker blocker"):
+        plugin.call("/scan", "POST")
+    plugin.on["blocker"] = True
+    monkeypatch.setattr(ts.accounts, "for_user", lambda uid: [POP])
+    with pytest.raises(HTTPException, match="need an IMAP account"):
+        plugin.call("/scan", "POST")
+    monkeypatch.setattr(ts.accounts, "for_user", lambda uid: [POP, ACC])
+    put(1, "news@shop.example", PIXEL)
+    state = plugin.call("/scan", "POST")
+    assert (state["started"], state["progress"], state["scanning"]) == (True, {"done": 0, "total": 1}, True)
+    assert plugin.scanner.wake.is_set() and ts.store(1).get("rules") == "r1"
+    plugin.rules[0] = "r2"                                 # the blocker learned new trackers
+    assert plugin.call("/state")["new_rules"] is True
+    plugin.on["blocker"] = False
+    with pytest.raises(HTTPException, match="Turn on the Tracker blocker"):
+        plugin.call("/again", "POST")
+    plugin.on["blocker"] = True
+    plugin.scanner.wake.clear()
+    assert plugin.call("/again", "POST")["new_rules"] is False and plugin.scanner.wake.is_set()
+
+
+def test_rules_remembered_for_a_scan_started_before_there_were_any(plugin):
+    ts.store(1).set("started", NOW)
+    assert plugin.call("/state")["new_rules"] is False
+    assert ts.store(1).get("rules") == "r1"
+
+
+def test_a_round_syncs_each_folder_once_then_scans_in_batches(plugin):
+    plugin.server.bodies.update({1: put(1, "news@shop.example", PIXEL), 2: put(2, "a@b.example", PLAIN, folder="News")})
+    assert plugin.scanner.round() is False                 # nobody started
+    ts.store(1).set("started", NOW)
+    ts.store(1).set("scope", "all")
+    assert plugin.scanner.round() is True
+    assert plugin.synced == ["INBOX", "News"] and sorted(plugin.server.fetched) == [1, 2]
+    assert plugin.scanner.round() is False and plugin.synced == ["INBOX", "News"]       # done, and synced once
+    plugin.on["blocker"] = False
+    assert plugin.scanner.round() is False
+
+
+def test_a_round_forgets_old_records_and_stops_when_turned_off(plugin, caplog):
+    caplog.set_level(logging.INFO)
+    plugin.settings["keep_months"] = 1
+    rec("old", "a@shop.example", NOW - 90 * 86400, pixels=1)
+    ts.store(1).set("started", NOW)
+    plugin.server.bodies.update({1: put(1, "a@shop.example", PIXEL), 2: put(2, "b@shop.example", PIXEL)})
+    real = plugin.server.fetch_raw
+
+    def then_off(folder, uid):
+        plugin.on["tracker-stats"] = False
+        return real(folder, uid)
+    plugin.server.fetch_raw = then_off
+    plugin.scanner.round()
+    assert "forgot 1 records older than the time they are kept" in caplog.text
+    assert len(plugin.server.fetched) == 1                 # the batch stopped after the first message
+
+
+def test_the_scanner_loop(plugin, monkeypatch, caplog):
+    results, waits = [RuntimeError("database is locked"), True], []
+
+    def round_():
+        out = results.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+    monkeypatch.setattr(plugin.scanner, "round", round_)
+
+    class Wake:
+        def wait(self, seconds):
+            waits.append(seconds)
+            plugin.on["tracker-stats"] = len(waits) < 2
+            if len(waits) == 3:
+                raise StopIteration
+
+        def clear(self):
+            pass
+    plugin.scanner.wake = Wake()
+    with pytest.raises(StopIteration):
+        plugin.scanner.loop()
+    assert waits == [300, 1, 300] and "scan round failed" in caplog.text     # soon again while work is left
+
+
+def test_hooks_routes_and_the_agent_tool(plugin):
+    ts.store(1).set("started", NOW)
+    put(1, "News@Shop.example", None)
+    put(2, "old@shop.example", None, date=NOW - 90 * 86400)
+    plugin.settings["keep_months"] = 1
+    new_mail = hook(plugin.manager, "new_mail")
+    new_mail(ACC, "Archive", 1)
+    assert not plugin.scanner.wake.is_set()
+    new_mail(ACC, "inbox", 1)
+    assert plugin.scanner.wake.is_set()
+    indexed = hook(plugin.manager, "message_indexed")
+    indexed(ACC, "INBOX", 1, "<1@x>", {"html": PIXEL})
+    indexed(ACC, "INBOX", 2, "<2@x>", {"html": PIXEL})     # older than the records are kept
+    indexed(POP, "INBOX", 1, "<1@x>", {"html": PIXEL})
+    assert [r["msgid"] for r in db.q("SELECT msgid FROM plugin_tracker_stats")] == ["<1@x>"]
+    assert plugin.call("/stats", period="all")["tracked"] == 1
+    assert plugin.tool(ME, {"period": "all"})["tracked"] == 1 and plugin.tool(ME, {})["label"] == "Last 12 months"
+    with pytest.raises(HTTPException, match="Scope is inbox or all"):
+        plugin.call("/scope", "PUT", body={"scope": "everything"})
+    assert plugin.call("/scope", "PUT", body={"scope": "all"})["scope"] == "all"
+    assert plugin.call("/latest", email=" news@shop.example ") == {"account": 5, "folder": "INBOX", "uid": 1}
+    with pytest.raises(HTTPException) as gone:
+        plugin.call("/latest", email="nobody@x.org")
+    assert gone.value.status_code == 404

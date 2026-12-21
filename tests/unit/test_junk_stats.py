@@ -1,10 +1,12 @@
 """Junk report: reading a junk message, the scan, the numbers, maybe-not-spam and sharing."""
 import json
+import logging
+import threading
 import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import endpoint, hook, load_plugin, registered
 from fastapi import HTTPException
 
 from fukumail import db
@@ -273,3 +275,230 @@ def test_rule_only_for_domains_that_really_sent_the_spam(fresh, monkeypatch):
     assert js.stats(1, "7d")["rules"] == ["moonbag.example"]
     js.set_rule(user, "moonbag.example", False)
     assert js.stats(1, "7d")["rules"] == []
+
+
+# --- odd input to the readers ---------------------------------------------------------------
+
+def test_readers_with_odd_input(fresh, monkeypatch):
+    monkeypatch.setattr(js.plugins, "exported", lambda pid: {})
+    assert js.registered("Mail.Example.CO.UK.") == "example.co.uk" and js.registered("a.b.example") == "b.example"
+    parsed = {"headers": [("Received", "from x (x.example [999.1.1.1]) by mx.home.example"),
+                          ("Received", "from y (y.example [45.83.1.7]) by x.example"), ("Delivered-To", "<Me@Home.example>")]}
+    assert js.relay(parsed) == ("y.example", "45.83.1.7")                       # an address that isn't one is passed over
+    assert js.examine(parsed, {"me@home.example"})["to_mine"] == ["me@home.example"]
+
+    def broken(parsed):
+        raise KeyError("auth_results")
+    monkeypatch.setattr(js.plugins, "exported", lambda pid: {"auth": broken} if pid == "sender-trust" else {})
+    assert js.auth_of({}) == {}
+    db.run("UPDATE users SET prefs='not json' WHERE id=1")
+    assert js.own_addresses(1) == {"me@home.example"}
+    monkeypatch.setattr(js, "_api", types.SimpleNamespace(settings={"keep_months": "a year"}))
+    assert js.oldest() == 0 and js.prune(0) == 0
+    assert js.pending(1, ACC, 10, []) == []
+
+
+def test_old_records_are_pruned_in_chunks(fresh):
+    for n in range(5):
+        js.record(1, ACC, {"folder": "Junk", "msgid": f"<{n}@x>", "date": NOW - 400 * 86400 + n})
+    js.record(1, ACC, {"folder": "Junk", "msgid": "<new@x>", "date": NOW})
+    assert js.prune(NOW - 86400, chunk=2) == 5
+    assert [r["msgid"] for r in db.q("SELECT msgid FROM plugin_junk_stats")] == ["<new@x>"]
+
+
+def test_people_you_know_with_an_odd_recipient_list(fresh):
+    put(1, "me@home.example", folder="Sent", to="not json")
+    put(2, "me@home.example", folder="Sent", to=json.dumps([{"email": "Ana@Ok.example"}, "bob@x.example"]))
+    assert js.people_you_know(1) == {"me@home.example", "ana@ok.example"}
+
+
+# --- the scanner, the routes and the hooks ---------------------------------------------------------
+
+POP = types.SimpleNamespace(id=6, user_id=1, protocol="pop3", email="me@pop.example")
+ME = types.SimpleNamespace(id=1)
+
+
+@pytest.fixture
+def plugin(fresh, monkeypatch):
+    synced, threads, exported = [], [], {}
+    server = FakeBackend({})
+    server.folders = lambda: [{"id": "INBOX", "role": "inbox"}, {"id": "Junk", "role": "junk"}]
+    real_exported = js.plugins.exported
+    monkeypatch.setattr(js.plugins, "exported", lambda pid: exported.get(pid) or real_exported(pid))
+    monkeypatch.setattr(js.accounts, "for_user", lambda uid: [POP, ACC])
+    monkeypatch.setattr(js.accounts, "backend", lambda acc: server)
+    monkeypatch.setattr(js, "sync_and_notify", lambda acc, folder, be: synced.append(folder))
+    monkeypatch.setattr(js, "time", types.SimpleNamespace(
+        sleep=lambda s: None, **{n: getattr(time, n) for n in ("time", "gmtime", "localtime", "mktime", "strftime")}))
+    monkeypatch.setattr(js, "threading", types.SimpleNamespace(
+        Event=threading.Event,
+        Thread=lambda target, name, daemon: types.SimpleNamespace(start=lambda: threads.append(target), is_alive=lambda: True)))
+    monkeypatch.setattr(js, "_api", None)                # register() sets it; put back afterwards
+    js._spam_cache.clear()
+    settings, on = {}, {"junk-stats": True}
+    manager, api = registered("junk-stats", js, settings)
+    monkeypatch.setattr(manager, "is_enabled", lambda pid: on[pid])
+    hook(manager, "startup")()
+
+    def call(path, method="GET", **kwargs):
+        fn = endpoint(api, path, method)
+        return fn(**kwargs) if path.startswith("/public") else fn(user=ME, **kwargs)
+    return types.SimpleNamespace(server=server, synced=synced, on=on, settings=settings, manager=manager, exported=exported,
+                                 scanner=threads[0].__self__, call=call, tool=manager.mcp_tools["junk_stats"]["fn"])
+
+
+def refused(fn, *args, **kwargs):
+    with pytest.raises(HTTPException) as err:
+        fn(*args, **kwargs)
+    return err.value.status_code, err.value.detail
+
+
+def test_starting_a_scan(plugin, monkeypatch):
+    monkeypatch.setattr(js.accounts, "for_user", lambda uid: [POP])
+    assert refused(plugin.call, "/scan", "POST") == (400, "The Junk report needs an IMAP account")
+    monkeypatch.setattr(js.accounts, "for_user", lambda uid: [POP, ACC])
+    folders = plugin.server.folders
+    plugin.server.folders = lambda: [{"id": "INBOX", "role": "inbox"}]
+    assert refused(plugin.call, "/scan", "POST") == (400, "Your mail server has no Junk folder (none is marked as Junk)")
+    plugin.server.folders = folders
+    put(1, "alerts@bank-secure.example")
+    state = plugin.call("/scan", "POST")
+    assert (state["started"], state["scanning"], state["refreshing"], state["junk_folder"]) == (True, True, True, True)
+    assert (state["auth_known"], state["public_links"], state["progress"]) == (True, True, {"done": 0, "total": 1})
+    assert plugin.scanner.wake.is_set()
+
+
+def test_a_round_reads_junk_then_scans_it(plugin, caplog):
+    caplog.set_level(logging.INFO)
+    put(1, "alerts@bank-secure.example")
+    plugin.server.bodies[1] = raw()
+    assert plugin.scanner.round() is False                     # nobody started
+    js.store(1).set("started", NOW)
+    plugin.settings["keep_months"] = 1
+    js.record(1, ACC, {"folder": "Junk", "msgid": "<old@x>", "date": NOW - 90 * 86400})
+    assert plugin.scanner.round() is True
+    assert "forgot 1 records older than the time they are kept" in caplog.text
+    assert plugin.synced == ["Junk"] and plugin.server.fetched == [1]
+    assert plugin.scanner.round() is False and plugin.synced == ["Junk", "Junk"]       # Junk is read every round
+    state = plugin.call("/stats")
+    assert (state["scanning"], state["refreshing"], state["junk"]) == (False, False, 1)
+
+
+def test_turned_off_stops_a_batch(plugin):
+    js.store(1).set("started", NOW)
+    for uid in (1, 2):
+        put(uid, f"x{uid}@spam.example")
+        plugin.server.bodies[uid] = raw()
+    real = plugin.server.fetch_raw
+
+    def then_off(folder, uid):
+        plugin.on["junk-stats"] = False
+        return real(folder, uid)
+    plugin.server.fetch_raw = then_off
+    plugin.scanner.round()
+    assert len(plugin.server.fetched) == 1
+
+
+def test_the_scanner_loop(plugin, monkeypatch, caplog):
+    results, waits = [RuntimeError("database is locked"), True], []
+
+    def round_():
+        out = results.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+    monkeypatch.setattr(plugin.scanner, "round", round_)
+
+    class Wake:
+        def wait(self, seconds):
+            waits.append(seconds)
+            plugin.on["junk-stats"] = len(waits) < 2
+            if len(waits) == 3:
+                raise StopIteration
+
+        def clear(self):
+            pass
+    plugin.scanner.wake = Wake()
+    with pytest.raises(StopIteration):
+        plugin.scanner.loop()
+    assert waits == [300, 1, 300] and "scan round failed" in caplog.text
+
+
+def test_new_junk_wakes_the_scanner(plugin):
+    new_mail = hook(plugin.manager, "new_mail")
+    new_mail(ACC, "Junk", 1)
+    assert not plugin.scanner.wake.is_set()                    # not started
+    js.store(1).set("started", NOW)
+    new_mail(ACC, "INBOX", 1)
+    assert not plugin.scanner.wake.is_set()
+    new_mail(ACC, "Junk", 1)
+    assert plugin.scanner.wake.is_set()
+
+
+def test_not_junk_and_hiding_a_sender(plugin, monkeypatch):
+    moved = []
+    monkeypatch.setattr(js.service, "junk", lambda user, account, folder, uids, junk: moved.append((account, folder, uids, junk)) or {"ok": True})
+    put(1, "anna@friend.example")
+    assert refused(plugin.call, "/notjunk", "POST", body={"account": 5, "folder": "Junk"}) == (400, "Say which message: account, folder and uid")
+    assert plugin.call("/notjunk", "POST", body={"account": "5", "folder": "Junk", "uid": "1"}) == {"ok": True}
+    assert moved == [(5, "Junk", [1], False)] and db.one("SELECT COUNT(*) n FROM messages")["n"] == 0
+    assert plugin.call("/hide", "POST", body={"email": "Anna@Friend.example", "name": "Anna"})["hidden"] is True
+    js.store(1).set("started", NOW)
+    assert [h["email"] for h in plugin.call("/stats")["maybe_hidden"]] == ["anna@friend.example"]
+    assert plugin.call("/hide", "POST", body={"email": "anna@friend.example", "hide": False})["hidden"] is False
+
+
+def test_server_rules_from_the_routes(plugin):
+    put(1, "win@moonbag.example")
+    js.scan_batch(1, ACC, FakeBackend({1: raw(sender="win@moonbag.example", auth="mx.home.example; dkim=pass")}), pause=0, folders=["Junk"])
+    assert refused(plugin.call, "/rule", "POST", body={"domain": "moonbag.example"})[1].startswith("Turn on the Filters plugin")
+    state = {"available": False}
+    written = []
+    plugin.exported["sieve"] = {"read": lambda user, acc: state, "write": lambda user, model, acc: written.append(acc)}
+    assert refused(plugin.call, "/rule", "POST", body={"domain": "moonbag.example"}) == (400, "Your mail server has no filters")
+    assert plugin.call("/rule/{domain}", "DELETE", domain="moonbag.example") == {"ok": True, "rules": []}       # nothing to remove where there are none
+    state.update(available=True, model={"rules": [], "vacation": {}})
+    js.store(1).set("junk:6", ["Junk"])                        # an account the rule isn't for
+    assert plugin.call("/rule", "POST", body={"domain": "Moonbag.example"}) == {"ok": True, "domain": "moonbag.example", "rules": ["moonbag.example"]}
+    assert written == [5]
+    plugin.exported["phishing-check"] = {"free_mail": lambda: {"moonbag.example"}}
+    assert "Everyone at moonbag.example" in refused(plugin.call, "/rule", "POST", body={"domain": "moonbag.example"})[1]
+    assert plugin.call("/rule/{domain}", "DELETE", domain=" MOONBAG.example ")["rules"] == []
+
+
+def test_sharing_formats_and_public_links(plugin):
+    assert refused(plugin.call, "/shared", "POST", body={}) == (400, "Nothing to share yet: no junk in this period")
+    put(1, "alerts@bank-secure.example")
+    js.scan_batch(1, ACC, FakeBackend({1: raw()}), pause=0, folders=["Junk"])
+    assert plugin.call("/share").headers["content-disposition"].endswith('-30d.json"')
+    assert plugin.call("/share", format="md").media_type.startswith("text/markdown")
+    assert plugin.call("/share", format="csv").headers["content-disposition"].endswith('-30d.csv"')
+    assert b"prize-now.top" in plugin.call("/share", format="txt", period="7d").body
+    assert refused(plugin.call, "/share", format="pdf") == (400, "Format is json, md, csv or txt")
+    token = plugin.call("/shared", "POST", body={"period": "7d"})["token"]
+    assert [link["label"] for link in plugin.call("/shared")["links"]] == ["Last 7 days"]
+    page = plugin.call("/public/{token}", token=token)
+    assert page.status_code == 200 and page.headers["x-robots-tag"] == "noindex" and b"prize-now[.]top" in page.body
+    assert json.loads(plugin.call("/public/{token}", token=token, format="json").body)["junk"] == 1
+    assert plugin.call("/public/{token}", token="nope").status_code == 404
+    for _ in range(19):
+        plugin.call("/shared", "POST", body={})
+    assert refused(plugin.call, "/shared", "POST", body={}) == (400, "You have 20 shared links: revoke one first")
+    assert len(plugin.call("/shared/{token}", "DELETE", token=token)["links"]) == 19
+    plugin.settings["public_links"] = False
+    assert refused(plugin.call, "/shared", "POST", body={})[0] == 403
+    other = plugin.call("/shared")["links"][0]["token"]
+    assert plugin.call("/public/{token}", token=other).status_code == 404        # links stop working at once
+
+
+def test_maybe_not_spam_skips_accounts_without_junk_and_the_tool(plugin):
+    js.store(1).set("started", NOW)
+    put(1, "anna@friend.example")
+    put(10, "anna@friend.example", folder="INBOX")
+    js.scan_batch(1, ACC, FakeBackend({1: raw(sender="anna@friend.example", auth="mx.home.example; dkim=pass")}), pause=0, folders=["Junk"])
+    assert [m["email"] for m in plugin.call("/stats")["maybe_not_spam"]] == ["anna@friend.example"]
+    assert plugin.tool(ME, {"period": "12m"})["junk"] == 1 and plugin.tool(ME, {})["label"] == "Last 30 days"
+    plugin.exported["phishing-check"] = {"common": lambda: {"prize-now.top"}}
+    found = js.spam_domains(1)
+    assert "prize-now.top" not in found                       # well-known sites aren't spam domains
+    assert js.spam_domains(1) is found                        # kept for ten minutes
