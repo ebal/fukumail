@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `docker compose pull` no longer fails on FukuMail's image, which is built, not
+  published: it is skipped (`pull_policy: build`), and the other images are still updated.
 - **Send later** waits for the time you chose again. With Undo send on (the default), the
   message went out after a few seconds instead of being scheduled.
 - Opening a draft from Drafts brings back its attachments and Bcc. They were left out, and
