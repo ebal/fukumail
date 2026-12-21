@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-21
+
 ### Changed
 
 - On a phone, the toolbar of an open message now shows Junk (or Not junk in the Junk folder)
