@@ -31,7 +31,14 @@ def test_search_terms_are_checked_before_sending():
     assert sent == []
 
 
-def test_the_api_answers_400_with_the_reason():
+def test_the_api_answers_400_with_the_reason(monkeypatch):
+    from fukumail import db
+    from fukumail.mail import sync
+    from fukumail.plugins import plugins
+    # Importing main starts the database checkpoints, every plugin's background thread and the
+    # mail sync, which would keep running through the other tests (the search indexer among them).
+    for module, name in ((db, "start_maintenance"), (plugins, "start"), (sync, "start")):
+        monkeypatch.setattr(module, name, lambda: None)
     from fukumail import main
     assert main.app.exception_handlers[BadInput] is main.bad_input
     r = asyncio.run(main.bad_input(None, BadInput("That search is too long")))

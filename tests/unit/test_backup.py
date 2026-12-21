@@ -1,9 +1,16 @@
 """Backup plugin: consistent copies, compressed, checked, pruned, and made once a day."""
 import gzip
+import logging
+import os
 import sqlite3
+import threading
 import time
+import types
+from contextlib import closing
 
-from conftest import load_plugin
+import pytest
+from conftest import endpoint, hook, load_plugin, registered
+from fastapi import HTTPException
 
 bk = load_plugin("backup")
 
@@ -26,7 +33,8 @@ def test_backup_copies_and_compresses(tmp_path):
     raw = gzip.decompress((out / made["name"]).read_bytes())
     copy = tmp_path / "copy.db"
     copy.write_bytes(raw)
-    assert sqlite3.connect(copy).execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500
+    with closing(sqlite3.connect(copy)) as c:
+        assert c.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500
     assert oct((out / made["name"]).stat().st_mode & 0o777) == "0o600"
     assert not list(out.glob("*.part*"))
     writer.close()
@@ -39,8 +47,9 @@ def test_backup_while_another_connection_writes(tmp_path):
     writer.execute("INSERT INTO t(v) VALUES ('not committed')")
     made = bk.make_backup(str(src), str(tmp_path / "b"), compress=False)
     writer.commit()                                  # the writer was never blocked
-    n = sqlite3.connect(tmp_path / "b" / made["name"]).execute("SELECT COUNT(*) FROM t").fetchone()[0]
-    assert n == 500                                  # a consistent snapshot without the open write
+    writer.close()
+    with closing(sqlite3.connect(tmp_path / "b" / made["name"])) as c:
+        assert c.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500     # a consistent snapshot without the open write
 
 
 def test_prune_keeps_the_newest(tmp_path):
@@ -77,6 +86,7 @@ def test_backup_trim_drops_rebuildable_data(tmp_path):
     copy = sqlite3.connect(tmp_path / "b" / made["name"])
     assert copy.execute("SELECT COUNT(*) FROM big").fetchone()[0] == 0
     assert copy.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 500
+    copy.close()
     assert writer.execute("SELECT COUNT(*) FROM big").fetchone()[0] == 500     # the live database untouched
     writer.close()
 
@@ -85,7 +95,7 @@ def test_a_backup_restores_with_the_same_secret(tmp_path, monkeypatch):
     """The whole round trip, as the README says to restore: gunzip the newest backup over
     data/fukumail.db in an empty data folder, start, and everything is back. Stored secrets
     open with the same APP_SECRET, and with no other."""
-    import pytest
+
     from fastapi import HTTPException
 
     from fukumail import db, security
@@ -126,7 +136,6 @@ def test_a_backup_restores_with_the_same_secret(tmp_path, monkeypatch):
 
 
 def test_the_folder_setting(tmp_path, monkeypatch):
-    import pytest
     assert bk.backup_dir("").endswith("/backups")
     assert bk.backup_dir("  /backups ") == "/backups"
     with pytest.raises(RuntimeError, match="full path"):
@@ -143,7 +152,104 @@ def test_a_copy_that_doesnt_read_back_is_refused(tmp_path):
     with gzip.open(bad, "wb") as fh:
         fh.write(b"x" * 100000)
     bad.write_bytes(bad.read_bytes()[:-20])          # cut short, as on a full disk
-    import pytest
     with pytest.raises(RuntimeError, match="doesn't read back"):
         bk.read_back(str(bad))
     assert not bad.exists()
+
+
+def test_a_copy_that_fails_its_check_is_removed(tmp_path, monkeypatch):
+    _db(tmp_path / "src.db").close()
+    real = sqlite3.connect
+
+    def connect(path, **options):
+        if options:
+            return real(path, **options)
+        return types.SimpleNamespace(execute=lambda sql: types.SimpleNamespace(fetchone=lambda: ("row 7 missing from index",)),
+                                     close=lambda: None)          # the check, and only the check, finds a fault
+    monkeypatch.setattr(bk.sqlite3, "connect", connect)
+    with pytest.raises(RuntimeError, match="The copy failed its check: row 7 missing from index"):
+        bk.make_backup(str(tmp_path / "src.db"), str(tmp_path / "b"))
+    assert os.listdir(tmp_path / "b") == []
+
+
+def test_parts_left_by_an_interrupted_backup_are_cleared(tmp_path):
+    _db(tmp_path / "src.db").close()
+    now = time.time()
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    (tmp_path / "b").mkdir()
+    for leftover in (f"fukumail-{stamp}.db.part", f"fukumail-{stamp}.db.part.gz"):
+        (tmp_path / "b" / leftover).write_bytes(b"half a copy")
+    bk.make_backup(str(tmp_path / "src.db"), str(tmp_path / "b"), now=now)
+    assert os.listdir(tmp_path / "b") == [f"fukumail-{stamp}.db.gz"]
+    assert bk.list_backups(str(tmp_path / "nowhere")) == []
+
+
+@pytest.fixture
+def plugin(empty_db, tmp_path, monkeypatch):
+    threads = []
+    monkeypatch.setattr(bk, "threading", types.SimpleNamespace(
+        Lock=threading.Lock, Thread=lambda target, name, daemon: types.SimpleNamespace(start=lambda: threads.append(target))))
+    settings, on = {"folder": str(tmp_path / "backups"), "keep": 1}, {"backup": True}
+    manager, api = registered("backup", bk, settings)
+    monkeypatch.setattr(manager, "is_enabled", lambda pid: on[pid])
+    monkeypatch.setattr(bk.plugins, "call", lambda name, conn: None)
+    hook(manager, "startup")()
+    return types.SimpleNamespace(settings=settings, on=on, loop=threads[0], folder=tmp_path / "backups",
+                                 overview=endpoint(api, "/"), run=endpoint(api, "/run", "POST"))
+
+
+def test_run_now_trims_the_copy_and_keeps_the_newest(plugin, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    plugin.folder.mkdir()
+    (plugin.folder / "fukumail-20200101-000000.db.gz").write_bytes(b"old")
+    during = []
+
+    def trim(name, conn):
+        during.append((name, plugin.overview()["running"]))
+        with pytest.raises(HTTPException) as busy:
+            plugin.run()
+        during.append(busy.value.status_code)
+    monkeypatch.setattr(bk.plugins, "call", trim)
+    made = plugin.run()
+    assert made["ok"] and during == [("backup_copy", True), 409]
+    overview = plugin.overview()
+    assert [b["name"] for b in overview["backups"]] == [made["backup"]["name"]]
+    assert (overview["running"], overview["last_error"], overview["folder"]) == (False, None, str(plugin.folder))
+    assert "removed 1 old" in caplog.text
+
+
+@pytest.mark.parametrize("failure, code", [(RuntimeError("the disk is full"), 400), (ValueError("odd"), 500)])
+def test_a_failed_backup_says_why(plugin, monkeypatch, failure, code):
+    def fail(**kwargs):
+        raise failure
+    monkeypatch.setattr(bk, "make_backup", fail)
+    with pytest.raises(HTTPException) as err:
+        plugin.run()
+    assert (err.value.status_code, err.value.detail) == (code, f"Backup failed: {failure}")
+    assert plugin.overview()["last_error"] == str(failure)
+
+
+def test_a_folder_setting_that_is_not_a_full_path(plugin):
+    plugin.settings["folder"] = "backups"
+    overview = plugin.overview()
+    assert (overview["folder"], overview["backups"]) == ("backups", [])
+    assert "full path" in overview["last_error"]
+
+
+def test_the_nightly_loop(plugin, monkeypatch):
+    naps = []
+
+    def sleep(seconds):
+        naps.append(seconds)
+        if len(naps) == 3:
+            plugin.settings["folder"] = "relative"       # a failing check is tried again later
+        if len(naps) == 4:
+            plugin.on["backup"] = False
+        if len(naps) == 5:
+            raise StopIteration
+    monkeypatch.setattr(bk, "time", types.SimpleNamespace(
+        sleep=sleep, **{n: getattr(time, n) for n in ("time", "strftime", "localtime", "mktime")}))
+    with pytest.raises(StopIteration):
+        plugin.loop()
+    assert naps == [60, bk.CHECK_EVERY, bk.CHECK_EVERY, bk.CHECK_EVERY, bk.CHECK_EVERY]
+    assert len(os.listdir(plugin.folder)) == 1       # made on the first check, not due on the second
