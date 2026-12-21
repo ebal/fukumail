@@ -1,10 +1,12 @@
 """Send later and snooze: time checks, storing and sending a message, and safe restarts."""
+import asyncio
 import json
+import logging
 import time
 import types
 
 import pytest
-from conftest import load_plugin
+from conftest import hook, load_plugin, registered
 from fastapi import HTTPException
 
 from fukumail import db
@@ -130,3 +132,254 @@ def test_items_lists_both(fresh):
     assert out["sends"][0]["to"] == ["a@example.org", "b@example.org"] and out["sends"][0]["attachments"] == 1
     assert out["snoozes"][0]["subject"] == "Bills" and out["snoozes"][0]["folder"] == "INBOX"
     assert later.items(2) == {"sends": [], "snoozes": []}
+
+
+ME = types.SimpleNamespace(id=1)
+
+
+class Server:
+    """The account's mail server: folders, and moves that give the copy a new UID."""
+
+    def __init__(self, folders=("INBOX", "Drafts", "Archive")):
+        self.ids, self.deleted, self.flags = list(folders), [], []
+
+    def folders(self):
+        return [{"id": f, "name": f.split("/")[-1], "delim": "/"} for f in self.ids]
+
+    def create_folder(self, name):
+        self.ids.append(name)
+        return name
+
+    def role_folder(self, role):
+        return "Drafts" if role == "drafts" and "Drafts" in self.ids else None
+
+    def delete(self, folder, uids, trash=None):
+        self.deleted.append((folder, uids))
+
+
+@pytest.fixture
+def mail(fresh, monkeypatch):
+    db.run("""INSERT INTO accounts(id, user_id, email, username, protocol, incoming, smtp, secret)
+              VALUES (5, 1, 'me@example.com', 'me', 'imap', '{}', '{}', x'00')""")
+    db.run("INSERT INTO users(id, email, display_name, prefs) VALUES (2, 'gone@example.com', '', '{}')")
+    server = Server()
+    checked = []
+    monkeypatch.setattr(later.service, "_backend", lambda user, account: (later.accounts.get(1, 5), server))
+    monkeypatch.setattr(later.accounts, "backend", lambda a: server)
+    monkeypatch.setattr(later.service, "check_may_send", lambda user, what="send mail": checked.append(what))
+    monkeypatch.setattr(later.service, "identity", lambda user, acc, ident: {})
+    monkeypatch.setattr(later.smtp, "build", lambda acc, ident, payload, files: object())
+    monkeypatch.setattr(later.service, "_forwarded_attachments", lambda user, ref: [("fwd.pdf", "application/pdf", b"%PDF")])
+    monkeypatch.setattr(later, "sync_and_notify", lambda *a, **k: None)
+
+    def move(user, aid, folder, uids, dest):
+        top = db.one("SELECT MAX(uid) n FROM messages WHERE account_id=? AND folder=?", (aid, dest))["n"] or 0
+        for n, uid in enumerate(sorted(uids), 1):
+            db.run("UPDATE messages SET folder=?, uid=? WHERE account_id=? AND folder=? AND uid=?", (dest, top + 100 + n, aid, folder, uid))
+    monkeypatch.setattr(later.service, "move", move)
+    monkeypatch.setattr(later.service, "set_flags", lambda user, aid, folder, uids, add=(), remove=(): server.flags.append((folder, uids, remove)))
+    server.checked = checked
+    return server
+
+
+MSG = {"account": 5, "to": ["a@example.org"], "subject": "Hi", "text": "Hello"}
+
+
+def files_of(sid):
+    return [(r["name"], r["data"]) for r in db.q("SELECT name, data FROM plugin_later_files WHERE send_id=? ORDER BY n", (sid,))]
+
+
+def test_schedule_keeps_the_message_and_copies_forwarded_files(mail):
+    sid = later.schedule(ME, {**MSG, "forward_of": {"account": 5, "folder": "INBOX", "uid": 3}, "draft_uid": "12"},
+                         [("a.txt", "text/plain", b"one")], 2_000_000_000)
+    row = db.one("SELECT * FROM plugin_later_sends WHERE id=?", (sid,))
+    payload = json.loads(row["payload"])
+    assert (row["send_at"], row["status"], payload["include_attachments"], "draft_uid" in payload) == (2_000_000_000, "waiting", False, False)
+    assert files_of(sid) == [("a.txt", b"one"), ("fwd.pdf", b"%PDF")]
+    assert mail.deleted == [("Drafts", [12])] and mail.checked == ["schedule mail"]   # the draft became this message
+
+
+def test_schedule_without_forwarded_files_or_a_drafts_folder(mail):
+    mail.ids.remove("Drafts")
+    fwd = {"account": 5, "folder": "INBOX", "uid": 3}
+    sid = later.schedule(ME, {**MSG, "forward_of": fwd, "include_attachments": False, "draft_uid": 12}, [], 2_000_000_000)
+    assert files_of(sid) == [] and mail.deleted == []
+
+
+def test_a_draft_that_cannot_be_removed_still_schedules(mail):
+    def down(*a, **k):
+        raise OSError("connection reset")
+    mail.delete = down
+    assert later.schedule(ME, {**MSG, "draft_uid": 12}, [], 2_000_000_000)
+
+
+def test_schedule_refuses(mail, monkeypatch):
+    with pytest.raises(HTTPException, match="at least one recipient"):
+        later.schedule(ME, {**MSG, "to": []}, [], 2_000_000_000)
+    monkeypatch.setattr(later.config, "get", lambda key, default=None: 1 if key == "app.max_attachment_mb" else default)
+    with pytest.raises(HTTPException) as e:
+        later.schedule(ME, MSG, [("big.bin", "application/octet-stream", b"x" * (1024 * 1024 + 1))], 2_000_000_000)
+    assert e.value.status_code == 413 and "1 MB" in e.value.detail
+    assert db.one("SELECT COUNT(*) n FROM plugin_later_sends")["n"] == 0
+
+
+def put(folder, uid, msgid="<m1@x>", sender="Bank"):
+    db.run("""INSERT INTO messages(account_id, folder, uid, msgid, subject, from_name, from_addr, to_addrs, date, flags, thread)
+              VALUES (5, ?, ?, ?, 'Bills', ?, 'bank@x', '[]', 0, '\\Seen', '')""", (folder, uid, msgid, sender))
+
+
+def where(msgid="<m1@x>"):
+    return db.one("SELECT folder, uid FROM messages WHERE msgid=?", (msgid,))
+
+
+def test_snooze_and_wake(mail):
+    put("Archive", 4)
+    zid = later.snooze(ME, 5, "Archive", 4, 2_000_000_000)
+    assert "Snoozed" in mail.ids and where()["folder"] == "Snoozed"           # made on first use
+    z = later.items(1)["snoozes"][0]
+    assert (z["id"], z["folder"], z["subject"], z["sender"], z["status"]) == (zid, "Archive", "Bills", "Bank", "snoozed")
+    assert later.wake(ME, zid) == {"ok": True, "found": True, "folder": "Archive"}
+    assert where()["folder"] == "Archive" and mail.flags == [("Snoozed", [101], ["\\Seen"])]      # back unread
+    assert later.items(1)["snoozes"] == []
+
+
+def test_wake_into_the_inbox_when_its_folder_is_gone(mail):
+    put("Old", 4)
+    mail.ids.append("Old")
+    zid = later.snooze(ME, 5, "Old", 4, 2_000_000_000)
+    mail.ids.remove("Old")
+    assert later.wake(ME, zid)["folder"] == "INBOX" and where()["folder"] == "INBOX"
+
+
+def test_wake_when_it_was_moved_by_hand(mail):
+    put("INBOX", 4)
+    zid = later.snooze(ME, 5, "INBOX", 4, 2_000_000_000)
+    db.run("DELETE FROM messages")
+    assert later.wake(ME, zid) == {"ok": True, "found": False} and later.items(1)["snoozes"] == []
+
+
+def test_a_wake_that_fails_is_kept_with_the_reason(mail, monkeypatch):
+    put("INBOX", 4)
+    zid = later.snooze(ME, 5, "INBOX", 4, 2_000_000_000)
+
+    def down(*a, **k):
+        raise HTTPException(503, "The mail server is busy")
+    monkeypatch.setattr(later.service, "move", down)
+    with pytest.raises(HTTPException):
+        later.wake(ME, zid)
+    z = later.items(1)["snoozes"][0]
+    assert (z["status"], z["error"]) == ("failed", "The mail server is busy")
+    with pytest.raises(HTTPException) as e:
+        later.wake(types.SimpleNamespace(id=2), zid)
+    assert e.value.status_code == 404
+
+
+def test_what_cannot_be_snoozed(mail):
+    mail.ids.append("INBOX/Snoozed")                                         # found by its last name
+    put("INBOX/Snoozed", 1)
+    put("INBOX", 2, msgid="")
+    with pytest.raises(HTTPException, match="already snoozed"):
+        later.snooze(ME, 5, "INBOX/Snoozed", 1, 2_000_000_000)
+    with pytest.raises(HTTPException, match="no Message-ID"):
+        later.snooze(ME, 5, "INBOX", 2, 2_000_000_000)
+    with pytest.raises(HTTPException, match="no Message-ID"):
+        later.snooze(ME, 5, "INBOX", 99, 2_000_000_000)
+    db.run("UPDATE accounts SET protocol='pop3'")
+    with pytest.raises(HTTPException, match="needs an IMAP account"):
+        later.snooze(ME, 5, "INBOX", 1, 2_000_000_000)
+
+
+@pytest.fixture
+def plugin(mail, monkeypatch):
+    m, api = registered("later", later)
+    monkeypatch.setattr(m, "is_enabled", lambda pid: True)
+    monkeypatch.setattr(later, "_load_user", lambda uid, why: ME if uid == 1 else None)
+    route = {(r.path, next(iter(r.methods))): r.endpoint for r in api.router.routes}
+    return types.SimpleNamespace(m=m, route=route, server=mail)
+
+
+class Stop(Exception):
+    pass
+
+
+def run_loop(monkeypatch, plugin, rounds):
+    """The background loop for `rounds` checks (and its first wait)."""
+    started, waits = [], []
+    monkeypatch.setattr(later.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=lambda: started.append(target)))
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) > rounds:
+            raise Stop
+    monkeypatch.setattr(later.time, "sleep", sleep)
+    hook(plugin.m, "startup")()
+    with pytest.raises(Stop):
+        started[0]()
+    assert waits == [15] + [later.TICK] * rounds
+
+
+def test_the_loop_sends_and_wakes_what_is_due(plugin, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    sent = []
+    monkeypatch.setattr(later.service, "send", lambda user, payload, files: sent.append(payload["subject"]) or {"ok": True})
+    due = _store(1)
+    db.run("UPDATE plugin_later_sends SET user_id=2 WHERE id=?", (_store(1, {**MSG, "subject": "Gone"}),))   # nobody to send for
+    later_one = _store(2_000_000_000, {**MSG, "subject": "Not yet"})
+    put("INBOX", 4)
+    later.snooze(ME, 5, "INBOX", 4, 1)
+    run_loop(monkeypatch, plugin, 1)
+    assert sent == ["Hi"] and f"Sent scheduled message {due}" in caplog.text
+    assert where()["folder"] == "INBOX" and [s["id"] for s in later.items(1)["sends"]] == [later_one]
+
+
+def test_the_loop_reports_what_failed(plugin, monkeypatch, caplog):
+    def fail(*args):
+        raise HTTPException(502, "SMTP said no")
+    monkeypatch.setattr(later.service, "send", fail)
+    monkeypatch.setattr(later.service, "move", fail)
+    sid = _store(1)
+    put("INBOX", 4)
+    db.run("""INSERT INTO plugin_later_snoozes(user_id, account_id, folder, snoozed_in, msgid, until, created)
+              VALUES (1, 5, 'INBOX', 'INBOX', '<m1@x>', 1, 0), (2, 5, 'INBOX', 'INBOX', '<m1@x>', 1, 0)""")
+    run_loop(monkeypatch, plugin, 1)
+    assert f"Scheduled message {sid} failed: SMTP said no" in caplog.text
+    assert "couldn't come back: SMTP said no" in caplog.text
+
+
+def test_the_loop_survives_a_failed_round_and_waits_while_off(plugin, monkeypatch, caplog):
+    def busy(*a, **k):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(later.db, "q", busy)
+    run_loop(monkeypatch, plugin, 1)
+    assert "Later: check failed" in caplog.text
+    monkeypatch.setattr(plugin.m, "is_enabled", lambda pid: False)
+    monkeypatch.setattr(later.db, "q", lambda *a, **k: pytest.fail("checked while off"))
+    run_loop(monkeypatch, plugin, 1)
+
+
+def test_routes(plugin, monkeypatch):
+    route = plugin.route
+
+    async def form(request):
+        return dict(request), []
+    monkeypatch.setattr(later, "_compose_form", form)
+    at = int(time.time()) + 3600
+    out = asyncio.run(route[("/send", "POST")](request={**MSG, "send_at": at}, user=ME))
+    assert (out["ok"], out["send_at"]) == (True, at)
+    sid = out["id"]
+    assert [s["subject"] for s in route[("/items", "GET")](user=ME)["sends"]] == ["Hi"]
+    assert plugin.m.mcp_tools["list_scheduled"]["fn"](ME, {}) == later.items(1)
+    db.run("UPDATE plugin_later_sends SET status='failed', error='x' WHERE id=?", (sid,))
+    assert route[("/send/{sid}/retry", "POST")](sid=sid, body={"send_at": at + 60}, user=ME) == {"ok": True}
+    row = db.one("SELECT status, error, send_at FROM plugin_later_sends WHERE id=?", (sid,))
+    assert tuple(row) == ("waiting", "", at + 60)
+    route[("/send/{sid}/retry", "POST")](sid=sid, body={}, user=ME)                     # not failed: left as it is
+    assert db.one("SELECT send_at FROM plugin_later_sends WHERE id=?", (sid,))["send_at"] == at + 60
+    monkeypatch.setattr(later.service, "save_draft", lambda user, payload, files: {"ok": True, "draft": 1})
+    assert route[("/send/{sid}/edit", "POST")](sid=sid, user=ME) == {"ok": True, "draft": 1}
+    sid = _store(at)
+    monkeypatch.setattr(later.service, "send", lambda user, payload, files: {"ok": True})
+    assert route[("/send/{sid}/now", "POST")](sid=sid, user=ME) == {"ok": True}
+    put("INBOX", 4)
+    z = route[("/snooze", "POST")](body={"account": 5, "folder": "INBOX", "uid": 4, "until": at}, user=ME)
+    assert route[("/snooze/{zid}/wake", "POST")](zid=z["id"], user=ME)["found"] is True
