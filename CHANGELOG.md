@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A message with a MIME parameter that is only a name and a star (`filename*`, with no value)
+  opens again, and can be replied to and forwarded. Python's mail parser fails on one, so
+  anyone could send a message that FukuMail answered with a server error. The parameter is
+  dropped and the rest of the message is shown.
 - `docker compose pull` no longer fails on FukuMail's image, which is built, not
   published: it is skipped (`pull_policy: build`), and the other images are still updated.
 - **Send later** waits for the time you chose again. With Undo send on (the default), the

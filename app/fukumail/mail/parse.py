@@ -1,7 +1,7 @@
 """MIME parsing, HTML sanitising and HTML <-> text conversion."""
 import html as htmllib
 import re
-from email import policy
+from email import headerregistry, policy
 from email.header import decode_header, make_header
 from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
@@ -125,6 +125,24 @@ TOO_DEEP = "This message's parts are nested too deeply to show here. Use Show or
 MAX_DEPTH = 100     # parts inside parts; real mail stays under 10
 
 
+_BARE_STAR = re.compile(r";\s*[^\s;=\"]+\*\s*(?=;|$)")
+
+
+class _Headers(headerregistry.HeaderRegistry):
+    """Python's header parser raises IndexError on a MIME parameter that is only a name and
+    a star, with no value (`filename*`; still so in Python 3.15), and a sender can put one in
+    any part: drop that parameter and keep the rest, so the message still opens."""
+
+    def __call__(self, name, value):
+        try:
+            return super().__call__(name, value)
+        except IndexError:
+            return super().__call__(name, _BARE_STAR.sub("", value))
+
+
+_POLICY = policy.default.clone(header_factory=_Headers())
+
+
 def _parse_full(raw: bytes):
     """The whole message, or None when its parts nest deeper than MAX_DEPTH. No real mail
     nests like that; a hostile one can, and Python's email parser and everything that walks
@@ -132,7 +150,7 @@ def _parse_full(raw: bytes):
     depending on how deep the caller already is, so the limit is ours and far below that:
     whatever gets a message from here can walk it safely."""
     try:
-        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        msg = BytesParser(policy=_POLICY).parsebytes(raw)
     except RecursionError:
         return None
     return None if _depth(msg) > MAX_DEPTH else msg
@@ -154,7 +172,7 @@ def parse_message(raw: bytes) -> dict:
     msg = _parse_full(raw)
     too_deep = msg is None
     if too_deep:            # the headers still parse: show who sent it and a notice
-        msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
+        msg = BytesParser(policy=_POLICY).parsebytes(raw, headersonly=True)
     text = TOO_DEEP if too_deep else None
     html = None
     attachments = []

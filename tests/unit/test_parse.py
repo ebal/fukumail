@@ -74,3 +74,18 @@ def test_deeper_nesting_shows_the_headers_and_a_notice(depth):
     assert parsed["text"] == parse.TOO_DEEP and parsed["html"] is None and parsed["attachments"] == []
     assert parsed["subject"] == "nest" and parsed["from"]["email"] == "m@example.com"
     assert out["part"] is None
+
+
+def test_a_parameter_with_a_star_and_no_value_still_opens():
+    """`filename*` with nothing after it made Python's header parser raise IndexError (still
+    so in 3.15): opening, replying to or forwarding such a message was a 500. The parameter
+    is dropped and the others are kept."""
+    raw = (b'From: Mallory <m@example.com>\r\nSubject: star\r\nMIME-Version: 1.0\r\n'
+           b'Content-Type: multipart/mixed; boundary="b"\r\n\r\n'
+           b'--b\r\nContent-Type: text/plain; charset*; format=flowed\r\n\r\nhello\r\n'
+           b'--b\r\nContent-Type: application/pdf; name*\r\nContent-Disposition: attachment; filename*; size=3\r\n\r\nPDF\r\n'
+           b'--b--\r\n')
+    parsed = parse.parse_message(raw)
+    assert parsed["text"].strip() == "hello" and parsed["subject"] == "star"
+    assert [(a["content_type"], a["size"]) for a in parsed["attachments"]] == [("application/pdf", 3)]
+    assert parse.get_part(raw, parsed["attachments"][0]["part"])["data"] == b"PDF"
