@@ -242,6 +242,32 @@ def check_send_later_waits(page):
     assert sent_count(page, "Not before tomorrow") == 0, "the message was sent right away"
 
 
+def check_lost_answer_sends_once(page):
+    """The server gets the message but the connection breaks before the answer: the outbox
+    sends it again, and only one goes out. With and without Undo send."""
+    def lost(route):
+        route.fetch()
+        route.abort("connectionreset")
+
+    for subject, undo in (("Sent once", 0), ("Held and sent once", 5)):
+        res = page.request.put(BASE + "/api/me/prefs", headers={"X-FukuMail": "1"},
+                               data={"plugin_prefs": {"undo-send": {"seconds": undo}}})
+        assert res.ok, res.text()
+        page.reload()
+        page.wait_for_selector("li.msg", timeout=20000)
+        page.route("**/api/plugins/undo-send/hold", lost, times=1)
+        page.route("**/api/send", (lambda r: r.abort("connectionreset")) if undo else lost, times=1)
+        write_message(page, subject)
+        page.click('.compose [data-c="send"]')
+        page.get_by_text("It will be sent when you reconnect").wait_for(timeout=20000)
+        with page.expect_response(lambda r: r.url.endswith("/api/send"), timeout=40000) as again:
+            page.evaluate("window.dispatchEvent(new Event('online'))")
+        assert again.value.ok and again.value.json()["ok"], again.value.text()
+        page.wait_for_timeout(1500)
+        n = sent_count(page, subject)
+        assert n == 1, f"{subject}: sent {n} times"
+
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -252,6 +278,7 @@ CHECKS = [
     ("the settings nav scrolls on its own", check_settings_nav_scrolls),
     ("compose, send, and find it in Sent", check_compose_send_sent),
     ("send later waits for its time", check_send_later_waits),
+    ("a lost answer does not send twice", check_lost_answer_sends_once),
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
 ]
 

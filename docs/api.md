@@ -156,9 +156,16 @@ The `message` JSON for send and drafts:
   "in_reply_to": "<id@example.org>", "references": "<…>",
   "reply_of": {"account": 1, "folder": "INBOX", "uid": 42},
   "forward_of": {"account": 1, "folder": "INBOX", "uid": 7},
-  "draft_uid": 3
+  "draft_uid": 3,
+  "send_id": "5f0c1e9a7b"
 }
 ```
+
+`send_id` (optional, 8 to 64 letters, digits, `-` or `_`) makes sending safe to repeat: use a
+new one for each message, and send the same one again when you never got an answer. A message
+that was already sent isn't sent again, and you get the first answer. While the first is still
+going out, the repeat waits for it, up to 45 seconds, then answers 409. An id is free again
+when sending failed, and forgotten after 30 days.
 
 `identity` is the id or address of one of the person's From identities (Settings →
 Writing); leave it out for their default. Other addresses can be turned off, or limited

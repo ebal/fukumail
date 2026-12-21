@@ -64,7 +64,20 @@ def hold(user, payload, uploads, seconds, now=None):
         raise HTTPException(400, "Add at least one recipient")
     acc, _ = service._backend(user, payload.get("account"))
     smtp.build(acc, service.identity(user, acc, payload.get("identity")), payload, list(uploads))
-    send_at = int((now or time.time()) + seconds)
+    # The id is claimed while the message is held: when the answer to this request is lost, the
+    # browser sends the message the normal way, and that waits for this one instead.
+    send_id = payload.get("send_id")
+    if send_id and service.claim_send(user, send_id, wait=0):
+        raise HTTPException(409, "This message was already sent")
+    try:
+        return _store(user, payload, uploads, int((now or time.time()) + seconds))
+    except Exception:
+        if send_id:
+            service.release_send(user, send_id)
+        raise
+
+
+def _store(user, payload, uploads, send_at):
     cur = db.run("INSERT INTO plugin_undo_send(user_id, send_at, payload, created) VALUES (?,?,?,?)",
                  (user.id, send_at, json.dumps(payload), int(time.time())))
     hid = cur.lastrowid
@@ -75,8 +88,14 @@ def hold(user, payload, uploads, seconds, now=None):
 
 def undo(user, hid):
     """Take a waiting message back. False when it is already being sent (or gone)."""
+    row = db.one("SELECT payload FROM plugin_undo_send WHERE id=? AND user_id=?", (hid, user.id))
     taken = db.run("DELETE FROM plugin_undo_send WHERE id=? AND user_id=? AND status='waiting'", (hid, user.id))
-    return bool(taken.rowcount)
+    if not taken.rowcount:
+        return False
+    send_id = json.loads(row["payload"]).get("send_id")
+    if send_id:
+        service.release_send(user, send_id)
+    return True
 
 
 def status(user, hid):
@@ -99,6 +118,7 @@ def send_due(log, now=None):
             continue                                            # taken back a moment ago
         row = db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (r["id"],))
         payload = json.loads(row["payload"])
+        send_id = payload.pop("send_id", None)                  # claimed in hold()
         files = [(f["name"], f["type"], f["data"]) for f in
                  db.q("SELECT name, type, data FROM plugin_undo_send_files WHERE hold_id=? ORDER BY n", (r["id"],))]
         user = _load_user(r["user_id"], "plugin")
@@ -116,7 +136,11 @@ def send_due(log, now=None):
                 error += f". Saving it to Drafts failed too: {_detail(draft_exc)}"
             db.run("UPDATE plugin_undo_send SET status='failed', result=? WHERE id=?", (error[:500], r["id"]))
             log.warning("Held message %s wasn't sent: %s", r["id"], error)
+            if send_id and user:
+                service.release_send(user, send_id)
         else:       # outside the try: a problem writing this down must not turn a sent message into a draft
+            if send_id:
+                service.finish_send(user, send_id, res)
             db.run("UPDATE plugin_undo_send SET status='sent', result=? WHERE id=?", ((res.get("warning") or "")[:500], r["id"]))
         db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
     db.run("DELETE FROM plugin_undo_send WHERE status IN ('sent', 'failed') AND send_at<?", (now - KEEP,))

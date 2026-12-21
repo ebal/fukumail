@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A message that went out is no longer reported as failed (and put back in Drafts) when a
   later step goes wrong, such as marking the original as answered. Malformed `reply_of`,
   `forward_of`, `draft_uid`, `smtp` or `account` values are refused before anything is sent.
+- Losing the connection right after pressing Send no longer sends the message twice. Each
+  message has an id (`send_id` in `/api/send`), and one that comes again gets the first
+  one's answer instead of going out again.
 
 ## [0.43.1] - 2026-12-16
 

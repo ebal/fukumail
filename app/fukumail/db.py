@@ -295,6 +295,16 @@ MIGRATIONS = [
            at REAL NOT NULL);
        CREATE INDEX IF NOT EXISTS login_failures_at ON login_failures(limiter, at);
        CREATE INDEX IF NOT EXISTS login_failures_key ON login_failures(limiter, key);""",
+    # 9: messages sent with a send_id (service.claim_send), so one that comes again after a
+    # lost connection isn't sent twice. state: sending | sent; result: the answer, as JSON.
+    """CREATE TABLE IF NOT EXISTS send_ids (
+           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           send_id TEXT NOT NULL,
+           state TEXT NOT NULL DEFAULT 'sending',
+           result TEXT NOT NULL DEFAULT '',
+           at INTEGER NOT NULL,
+           PRIMARY KEY (user_id, send_id));
+       CREATE INDEX IF NOT EXISTS send_ids_at ON send_ids(at);""",
 ]
 
 

@@ -173,6 +173,7 @@ def probe(server, verify=True):
 _ADDRESS_FIELDS = ("to", "cc", "bcc")
 _HEADER_FIELDS = ("subject", "in_reply_to", "references")
 _REF_FIELDS = ("reply_of", "forward_of")
+_SEND_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _LINE_BREAK = re.compile(r"[\r\n\0]")
 
 
@@ -211,6 +212,9 @@ def check_payload(payload):
     for key in ("draft_uid", "smtp"):
         if payload.get(key) not in (None, "") and not _whole(payload[key]):
             raise BadInput(f"{key} must be a number")
+    send_id = payload.get("send_id")
+    if send_id is not None and not (isinstance(send_id, str) and _SEND_ID.fullmatch(send_id)):
+        raise BadInput("send_id must be 8 to 64 letters, digits, - or _")
     return payload
 
 

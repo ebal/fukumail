@@ -86,6 +86,9 @@ class RecipientField {
   get invalid() { return this.values.filter((r) => !r.valid); }
 }
 
+// Names one press of Send. (crypto.randomUUID needs https; this works everywhere.)
+const newSendId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 export class Composer {
   constructor(opts) {
     this.app = opts.app;
@@ -295,6 +298,7 @@ export class Composer {
 
   changed() {
     this.dirty = true;
+    this.sendId = null;          // edited: a different message from the one sent before
     this.status.textContent = '';
     this.saveLocal();
   }
@@ -354,7 +358,10 @@ export class Composer {
     const bad = [...this.to.invalid, ...this.cc.invalid, ...this.bcc.invalid];
     if (bad.length) { toast(`Check this address: ${bad[0].email}`, { error: true }); return; }
     if (!this.subject.value.trim() && !confirm('Send without a subject?')) return;
-    const payload = this.payload();
+    // The same message keeps its id when it is sent again (from the outbox, after a lost
+    // connection), so the server can tell and doesn't send it twice.
+    this.sendId ||= newSendId();
+    const payload = { ...this.payload(), send_id: this.sendId };
     if (!(await this.app.runIntercept('beforeSend', payload, this))) return;
     const sendBtn = $('[data-c="send"]', this.el);
     sendBtn.disabled = true;

@@ -825,10 +825,63 @@ def _notify_refused(acc, be, msg, refused):
     be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
 
 
+SEND_ID_KEEP = 30 * 86400     # how long a send_id is remembered
+SEND_ID_WAIT = 45             # longer than undo send holds a message (30 s at most)
+
+
+def claim_send(user, send_id, wait=SEND_ID_WAIT):
+    """Claim a send_id before sending. None: it's yours, so send, then finish_send or
+    release_send. Otherwise the message was sent before, and this is that answer. The browser
+    sends a message again with the same id when the connection broke before it heard back.
+    While the first one is still going out (or held by undo send), wait for how it ends."""
+    until = time.monotonic() + wait
+    db.run("DELETE FROM send_ids WHERE at<?", (int(time.time()) - SEND_ID_KEEP,))
+    while True:
+        if db.run("INSERT OR IGNORE INTO send_ids(user_id, send_id, at) VALUES (?,?,?)", (user.id, send_id, int(time.time()))).rowcount:
+            return None
+        row = db.one("SELECT state, result FROM send_ids WHERE user_id=? AND send_id=?", (user.id, send_id))
+        if row and row["state"] == "sent":
+            return json.loads(row["result"])
+        if row and time.monotonic() >= until:
+            raise HTTPException(409, "This message is already on its way. Check Sent before sending it again.")
+        time.sleep(0.25)
+
+
+def finish_send(user, send_id, result):
+    """Remember the answer. Never raises: the message is out. If this fails the id stays
+    claimed, and a repeat is told to check Sent."""
+    try:
+        db.run("UPDATE send_ids SET state='sent', result=? WHERE user_id=? AND send_id=?", (json.dumps(result), user.id, send_id))
+    except Exception as exc:
+        log.warning("Couldn't record a sent message: %s", exc)
+
+
+def release_send(user, send_id):
+    """It wasn't sent (it failed, or was taken back): the id may be used again."""
+    db.run("DELETE FROM send_ids WHERE user_id=? AND send_id=? AND state!='sent'", (user.id, send_id))
+
+
 @mail_errors
 def send(user, payload, uploads=()):
+    """Send a message. With a send_id, a message that was already sent isn't sent again."""
     check_may_send(user)
-    payload = _with_html(smtp.check_payload(payload))
+    send_id = smtp.check_payload(payload).get("send_id")
+    if not send_id:
+        return _send(user, payload, uploads)
+    before = claim_send(user, send_id)
+    if before:
+        return before
+    try:
+        res = _send(user, payload, uploads)
+    except Exception:
+        release_send(user, send_id)
+        raise
+    finish_send(user, send_id, res)
+    return res
+
+
+def _send(user, payload, uploads=()):
+    payload = _with_html(payload)
     acc, be = _backend(user, payload.get("account"))
     if not smtp.recipients_present(payload):
         raise HTTPException(400, "Add at least one recipient")

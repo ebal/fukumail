@@ -131,6 +131,7 @@ without what can be rebuilt from the mail server (the `backup_copy` hook: the lo
 | `local_messages` | Only on installs from before 0.31: mail downloaded over POP3. Nothing reads or writes it any more |
 | `agent_activity` | What API tokens did: each MCP tool call and each change through the API, with the token's name (kept after it's revoked), action, a short target without message text, and the outcome. `service.record_activity` writes it and drops lines older than 90 days |
 | `login_failures` | Failed sign-ins of the named rate limiters in `security.py` (per address, per visitor, the admin sign-in per visitor, two-step codes), so a restart doesn't reset the count. A limiter reads its rows back on first use; rows older than its window go as new ones come in. The admin sign-in's limit across all visitors stays in memory, so a restart still lets the administrator back in |
+| `send_ids` | The `send_id` of messages sent in the last 30 days, with the answer, so a message that comes again after a lost connection isn't sent twice (`service.claim_send`). Undo send claims the id while it holds the message |
 | `plugin_data` | `api.storage(user_id)` key/value store for plugins |
 | `plugin_*` | Plugins' own tables: `plugin_bodies` and the word index `plugin_bodies_words` (local-index; words only, no copy of the text, and left out of backups), `plugin_later_sends`/`_files`/`_snoozes` (later), `plugin_push_subs`/`_keys` (push; the VAPID key is encrypted with `APP_SECRET`), and others |
 | `kv` | Admin overrides on top of `config.yaml` |
