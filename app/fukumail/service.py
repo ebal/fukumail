@@ -825,6 +825,41 @@ def _notify_refused(acc, be, msg, refused):
     be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
 
 
+def _unconfirmed(user, acc, be, payload, files, msg):
+    """The server got the message but never confirmed it. Sending it again could deliver it
+    twice, so that is up to the person: keep it in Drafts, and say so in the Inbox too (the
+    message may have gone out long after Send was pressed). Returns the answer to give."""
+    text = "The mail server didn't confirm your message, so it may or may not have been sent."
+    save_draft(user, {**payload, "include_attachments": False}, files)      # an error here: the caller still has it
+    advice = "It's in Drafts. Ask the recipient before you send it again."
+    try:
+        note = smtp.build(acc, {"name": "FukuMail", "email": acc.email},
+                          {"to": [acc.email], "subject": f"Maybe not sent: {msg['Subject'] or '(no subject)'}",
+                           "text": f"{text}\n\n{advice}\n\nTo: {msg['To'] or msg['Cc'] or msg['Bcc']}\n"
+                                   f"Subject: {msg['Subject']}\nDate: {msg['Date']}\n",
+                           "in_reply_to": msg["Message-ID"]})
+        note["Auto-Submitted"] = "auto-generated"
+        be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
+    except Exception as exc:
+        log.warning("Couldn't save the notice about an unconfirmed message: %s", exc)
+    return {"ok": True, "message_id": msg["Message-ID"], "warning": f"{text} {advice}", "refused": [], "unconfirmed": True}
+
+
+_background_slots = threading.BoundedSemaphore(8)
+
+
+def in_background(fn, *args):
+    """Run fn(*args) in a thread, a few at a time. For mail that goes out without anyone
+    waiting: a server that is slow to answer must not hold up everyone else's."""
+    def run():
+        with _background_slots:
+            try:
+                fn(*args)
+            except Exception:
+                log.exception("Background job failed")
+    threading.Thread(target=run, name="background", daemon=True).start()
+
+
 SEND_ID_KEEP = 30 * 86400     # how long a send_id is remembered
 SEND_ID_WAIT = 45             # longer than undo send holds a message (30 s at most)
 
@@ -898,7 +933,14 @@ def _send(user, payload, uploads=()):
         if isinstance(result, str):
             raise HTTPException(400, result)
     # The sending server: the one asked for, else the From address's, else the account's default.
-    refused = smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
+    try:
+        refused = smtp.send(acc, msg, payload.get("smtp") if payload.get("smtp") not in (None, "") else (sender.get("smtp") or None))
+    except smtp.Unconfirmed as exc:
+        try:
+            return _unconfirmed(user, acc, be, payload, files, msg)
+        except Exception as draft_exc:
+            log.warning("Couldn't save an unconfirmed message to Drafts: %s", getattr(draft_exc, "detail", draft_exc))
+            raise MailError(f"{exc}. It may have been sent: ask the recipient before you send it again") from exc
     # The message is out. Whatever goes wrong from here on must not look like a failed send,
     # or the same message is sent again.
     warnings = []

@@ -109,42 +109,51 @@ def _detail(exc):
     return str(getattr(exc, "detail", None) or exc) or type(exc).__name__
 
 
-def send_due(log, now=None):
-    """Send every message whose time has come. Returns how many it tried."""
+def _now(fn, *args):
+    fn(*args)
+
+
+def send_due(log, now=None, run=_now):
+    """Send every message whose time has come, each through run(). Returns how many it tried."""
     now = int(now or time.time())
     rows = db.q("SELECT id, user_id FROM plugin_undo_send WHERE status='waiting' AND send_at<=? ORDER BY send_at LIMIT 20", (now,))
     for r in rows:
         if not db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=? AND status='waiting'", (r["id"],)).rowcount:
             continue                                            # taken back a moment ago
-        row = db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (r["id"],))
-        payload = json.loads(row["payload"])
-        send_id = payload.pop("send_id", None)                  # claimed in hold()
-        files = [(f["name"], f["type"], f["data"]) for f in
-                 db.q("SELECT name, type, data FROM plugin_undo_send_files WHERE hold_id=? ORDER BY n", (r["id"],))]
-        user = _load_user(r["user_id"], "plugin")
-        try:
-            if not user:
-                raise RuntimeError("the account is gone")
-            res = service.send(user, payload, files) or {}
-        except Exception as exc:
-            error = _detail(exc)
-            try:
-                if user:
-                    service.save_draft(user, payload, files)
-                    error += ". It's saved in Drafts."
-            except Exception as draft_exc:
-                error += f". Saving it to Drafts failed too: {_detail(draft_exc)}"
-            db.run("UPDATE plugin_undo_send SET status='failed', result=? WHERE id=?", (error[:500], r["id"]))
-            log.warning("Held message %s wasn't sent: %s", r["id"], error)
-            if send_id and user:
-                service.release_send(user, send_id)
-        else:       # outside the try: a problem writing this down must not turn a sent message into a draft
-            if send_id:
-                service.finish_send(user, send_id, res)
-            db.run("UPDATE plugin_undo_send SET status='sent', result=? WHERE id=?", ((res.get("warning") or "")[:500], r["id"]))
-        db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
+        run(_send_held, log, r)
     db.run("DELETE FROM plugin_undo_send WHERE status IN ('sent', 'failed') AND send_at<?", (now - KEEP,))
     return len(rows)
+
+
+def _send_held(log, r):
+    """Send one held message, already marked as being sent."""
+    row = db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (r["id"],))
+    payload = json.loads(row["payload"])
+    send_id = payload.pop("send_id", None)                  # claimed in hold()
+    files = [(f["name"], f["type"], f["data"]) for f in
+             db.q("SELECT name, type, data FROM plugin_undo_send_files WHERE hold_id=? ORDER BY n", (r["id"],))]
+    user = _load_user(r["user_id"], "plugin")
+    try:
+        if not user:
+            raise RuntimeError("the account is gone")
+        res = service.send(user, payload, files) or {}
+    except Exception as exc:
+        error = _detail(exc)
+        try:
+            if user:
+                service.save_draft(user, payload, files)
+                error += ". It's saved in Drafts."
+        except Exception as draft_exc:
+            error += f". Saving it to Drafts failed too: {_detail(draft_exc)}"
+        db.run("UPDATE plugin_undo_send SET status='failed', result=? WHERE id=?", (error[:500], r["id"]))
+        log.warning("Held message %s wasn't sent: %s", r["id"], error)
+        if send_id and user:
+            service.release_send(user, send_id)
+    else:       # outside the try: a problem writing this down must not turn a sent message into a draft
+        if send_id:
+            service.finish_send(user, send_id, res)
+        db.run("UPDATE plugin_undo_send SET status='sent', result=? WHERE id=?", ((res.get("warning") or "")[:500], r["id"]))
+    db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
 
 
 def register(api):
@@ -158,7 +167,7 @@ def register(api):
         while True:
             if api.enabled:
                 try:
-                    send_due(api.log)
+                    send_due(api.log, run=service.in_background)
                 except Exception:
                     api.log.exception("Undo send: check failed")
             time.sleep(1)

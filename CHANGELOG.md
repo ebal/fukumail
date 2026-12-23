@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Mail servers that take long to accept a message (virus and spam checks), and large
+  attachments on a slow line, no longer end in "Sending failed": FukuMail waits 5 minutes
+  instead of 30 seconds.
+- When the mail server never confirms a message, FukuMail says that it may or may not have
+  been sent, keeps it in Drafts and puts a notice in your Inbox, instead of calling it failed.
+  `/api/send` answers with `unconfirmed`.
+- A slow mail server no longer holds up other people's held or scheduled messages.
+- A scheduled message the mail server puts off ("try again later") is tried again by itself.
+
 ## [0.44.5] - 2026-12-23
 
 ### Fixed

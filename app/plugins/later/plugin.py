@@ -101,6 +101,7 @@ class Backoff:
 
     def __init__(self):
         self._tries = {}                         # key -> (failures, not before)
+        self._lock = threading.Lock()
 
     def ready(self, key, now):
         return self._tries.get(key, (0, 0))[1] <= now
@@ -109,12 +110,14 @@ class Backoff:
         return self._tries.get(key, (0, 0))[0]
 
     def failed(self, key, now):
-        n = self.failures(key) + 1
-        self._tries[key] = (n, now + min(RETRY_MOST, RETRY_FIRST * 2 ** min(n - 1, 10)))
+        with self._lock:
+            n = self.failures(key) + 1
+            self._tries[key] = (n, now + min(RETRY_MOST, RETRY_FIRST * 2 ** min(n - 1, 10)))
 
     def keep(self, keys):
         """Forget everything else: it worked, or was removed."""
-        self._tries = {k: v for k, v in self._tries.items() if k in keys}
+        with self._lock:
+            self._tries = {k: v for k, v in self._tries.items() if k in keys}
 
 
 def snoozed_folder(be):
@@ -257,26 +260,46 @@ def wake(user, zid):
     return {"ok": True, "found": True, "folder": dest}
 
 
-def send_due(log, backoff, now=None):
-    """Send the scheduled messages whose time has come."""
+def send_due(log, backoff, now=None, run=None, busy=None):
+    """Send the scheduled messages whose time has come: each account's one after the other,
+    through run(), so a slow server holds up only its own. `busy`: accounts still at it."""
     now = int(now or time.time())
-    rows = db.q("SELECT id, user_id, account_id, send_at FROM plugin_later_sends WHERE status='waiting' AND send_at<=? ORDER BY send_at", (now,))
+    busy = set() if busy is None else busy
+    rows = db.q("SELECT id, user_id, account_id, send_at, status FROM plugin_later_sends "
+                "WHERE status IN ('waiting', 'sending') AND send_at<=? ORDER BY send_at", (now,))
     backoff.keep({r["id"] for r in rows})
-    down = set()                                 # accounts whose server didn't answer: don't wait for it again now
-    for r in sorted((r for r in rows if backoff.ready(r["id"], now)), key=lambda r: backoff.failures(r["id"]))[:20]:
-        user = _load_user(r["user_id"], "plugin")
-        if not user or r["account_id"] in down:
+    due = {}
+    for r in sorted((r for r in rows if r["status"] == "waiting" and backoff.ready(r["id"], now)), key=lambda r: backoff.failures(r["id"])):
+        due.setdefault(r["account_id"], []).append(r)
+    for account_id, mine in due.items():
+        if account_id in busy:
             continue
-        try:
-            send_one(user, r["id"])
-            log.info("Sent scheduled message %s", r["id"])
-        except Exception as exc:
-            log.warning("Scheduled message %s failed: %s", r["id"], _detail(exc))
-            if not_sent(exc):
-                down.add(r["account_id"])
+        busy.add(account_id)
+        if run:
+            run(_send_account, log, backoff, now, busy, account_id, mine)
+        else:
+            _send_account(log, backoff, now, busy, account_id, mine)
+
+
+def _send_account(log, backoff, now, busy, account_id, rows):
+    try:
+        for r in rows:
+            user = _load_user(r["user_id"], "plugin")
+            if not user:
+                continue
+            try:
+                send_one(user, r["id"])
+                log.info("Sent scheduled message %s", r["id"])
+            except Exception as exc:
+                log.warning("Scheduled message %s failed: %s", r["id"], _detail(exc))
+                if not not_sent(exc):
+                    continue
                 backoff.failed(r["id"], now)
                 if now - r["send_at"] > SEND_RETRY:       # too late to go out without asking
                     db.run("UPDATE plugin_later_sends SET status='failed' WHERE id=? AND status='waiting'", (r["id"],))
+                return                                    # its server is down: don't wait for it again now
+    finally:
+        busy.discard(account_id)
 
 
 def wake_due(log, backoff, now=None):
@@ -318,14 +341,14 @@ def register(api):
     db.run("UPDATE plugin_later_sends SET status='failed', error='FukuMail restarted while moving it to Drafts. Check Drafts before sending it.' "
            "WHERE status='editing'")
 
-    sends, snoozes = Backoff(), Backoff()
+    sends, snoozes, busy = Backoff(), Backoff(), set()
 
     def loop():
         time.sleep(15)
         while True:
             if api.enabled:
                 try:
-                    send_due(api.log, sends)
+                    send_due(api.log, sends, run=service.in_background, busy=busy)
                     wake_due(api.log, snoozes)
                 except Exception:
                     api.log.exception("Later: check failed")

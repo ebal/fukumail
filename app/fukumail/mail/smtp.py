@@ -13,9 +13,35 @@ from .imap import (MailError, SignInRefused, SignInUnclear, cert_name_hint, chec
                    server_pin, tls_context)
 
 
+# Seconds for uploading a message, and again for the server's answer to it. Large attachments
+# take time, and so do the virus and spam checks many servers run before they answer (RFC 5321
+# asks for 10 minutes). Connecting and signing in have their own, short limit.
+DATA_TIMEOUT = 300
+
+
 class _Pinned:
     """Connects to an address checked beforehand, while TLS still checks the host name."""
     pin = None
+    _step = None                   # while sending a message: "go" (may we?), then "done" (is it taken?)
+    handed_over = False            # the server has the whole message: it may go out, whatever it answers
+
+    def data(self, msg):
+        self._step = "go"
+        try:
+            return super().data(msg)
+        finally:
+            self._step = None
+
+    def getreply(self):
+        if self._step == "done":
+            self.handed_over = True
+        if self._step != "go":
+            return super().getreply()
+        answer = super().getreply()
+        if self.sock:
+            self.sock.settimeout(DATA_TIMEOUT)
+        self._step = "done"
+        return answer
 
     def _get_socket(self, host, port, timeout):
         return super()._get_socket(self.pin or host, port, timeout)
@@ -108,8 +134,13 @@ def _sign_in(conn, server, username, password):
 
 
 class NotSent(MailError):
-    """The sending server couldn't be reached or signed in to, for a reason that may pass.
-    Nothing went out, so trying again can't send the message twice."""
+    """The message didn't go out, for a reason that may pass: the sending server couldn't be
+    reached or signed in to, or said to try later. Nothing went out, so trying again can't send the message twice."""
+
+
+class Unconfirmed(MailError):
+    """The server got the whole message and never said whether it took it: it may have gone
+    out. Sending it again could deliver it twice."""
 
 
 def _connect(account, server_id=None):
@@ -185,7 +216,14 @@ def send(account, msg: EmailMessage, server_id=None):
     try:
         refused = conn.send_message(msg)
     except smtplib.SMTPRecipientsRefused as exc:
-        raise MailError("Every recipient was refused: " + ", ".join(exc.recipients)) from exc
+        later = all(400 <= code < 500 for code, _ in exc.recipients.values())     # "try again later"
+        raise (NotSent if later else MailError)("Every recipient was refused: " + ", ".join(exc.recipients)) from exc
+    except smtplib.SMTPResponseException as exc:
+        raise (NotSent if 400 <= exc.smtp_code < 500 else MailError)(f"Sending failed: {exc}") from exc
+    except smtplib.SMTPServerDisconnected as exc:
+        if conn.handed_over:
+            raise Unconfirmed("The mail server didn't confirm that it took your message") from exc
+        raise NotSent(f"Sending failed: {exc}") from exc
     except smtplib.SMTPException as exc:
         raise MailError(f"Sending failed: {exc}") from exc
     finally:
