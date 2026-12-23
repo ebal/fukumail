@@ -195,7 +195,10 @@ def shown_domain(text):
 def check_links(html, sender_domain, known):
     out, seen = [], set()
     for href, text in links(html):
-        parts = urlsplit((href or "").strip())
+        try:
+            parts = urlsplit((href or "").strip())
+        except ValueError:                # "http://[": opens nothing, and must not end the check
+            continue
         if parts.scheme not in ("http", "https") or not parts.hostname:
             continue
         host = parts.hostname.lower()
@@ -245,7 +248,7 @@ def check(parsed, known):
         if any(ord(c) > 127 for c in to_unicode(domain)) and not twin:
             out.append({"kind": "unicode", "level": "warn", "real": to_unicode(domain),
                         "text": f"The sender's domain {to_unicode(domain)} uses letters from other alphabets."})
-    name = frm.get("name") or ""
+    name = (frm.get("name") or "")[:1000]       # the pattern below is slow on very long text
     for m in re.finditer(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)", name):
         if reg and registered(m.group(1)) != reg:
             out.append({"kind": "display-name", "level": "danger", "shown": m.group(0), "real": email,

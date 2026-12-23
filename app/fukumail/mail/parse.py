@@ -11,23 +11,60 @@ import nh3
 
 # --- headers --------------------------------------------------------------------
 
+_SURROGATES = re.compile("[\ud800-\udfff]")
+
+
+def clean_text(text: str) -> str:
+    """Text without lone surrogates. Some charsets (UTF-7) can produce them, and neither
+    SQLite nor JSON can store one: a single message with one would stop its whole folder."""
+    return _SURROGATES.sub("\ufffd", text)
+
+
+def _clean_all(value):
+    """clean_text for every text inside lists, tuples and dicts."""
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, dict):
+        return {k: _clean_all(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_clean_all(v) for v in value)
+    return value
+
+
 def decode_hdr(value) -> str:
     if value is None:
         return ""
     value = str(value)
     try:
-        return str(make_header(decode_header(value)))
+        return clean_text(str(make_header(decode_header(value))))
     except Exception:
-        return value
+        return clean_text(value)
+
+
+_Q_WORD = re.compile(r"=\?([^?\s]+)\?q\?([^?]*)\?=", re.I)
+_SPECIALS = re.compile(r"[^A-Za-z0-9=_!*+/-]")
+
+
+def _address_text(value) -> str:
+    """An address header on one line, ready to split. Encoded names stay encoded until the
+    addresses are apart: a comma or an address inside a name (=?utf-8?q?M=C3=BCller=2C_Hans?=)
+    must not become an address of its own. Characters some programs leave bare inside an
+    encoded name are encoded here, for the same reason."""
+    text = str(value).replace("\r", "").replace("\n", "")
+
+    def escape(m):
+        data = _SPECIALS.sub(lambda c: "".join(f"={b:02X}" for b in c.group().encode("utf-8", "replace")), m.group(2))
+        return f"=?{m.group(1)}?q?{data}?="
+    return _Q_WORD.sub(escape, text)
 
 
 def addresses(value):
     if not value:
         return []
     out = []
-    for name, addr in getaddresses([decode_hdr(value)]):
+    for name, addr in getaddresses([_address_text(value)]):
         if addr:
-            out.append({"name": name.strip(), "email": addr.strip()})
+            out.append({"name": decode_hdr(name).strip(), "email": clean_text(addr).strip()})
     return out
 
 
@@ -35,8 +72,8 @@ def first_address(value):
     found = addresses(value)
     if found:
         return found[0]
-    name, addr = parseaddr(decode_hdr(value))
-    return {"name": name, "email": addr}
+    name, addr = parseaddr(_address_text(value or ""))
+    return {"name": decode_hdr(name), "email": clean_text(addr)}
 
 
 def parse_date(value) -> int:
@@ -52,17 +89,25 @@ def summary_from_headers(raw_headers: bytes) -> dict:
     """Summary fields for the message list, from just the header block."""
     msg = BytesHeaderParser(policy=policy.compat32).parsebytes(raw_headers)
     frm = first_address(msg.get("From"))
-    ctype = (msg.get("Content-Type") or "").lower()
+    # str(): a header with raw non-ASCII bytes comes back as a Header object, not text.
+    ctype = str(msg.get("Content-Type") or "").lower()
     return {
-        "msgid": (msg.get("Message-ID") or "").strip(),
+        "msgid": clean_text(str(msg.get("Message-ID") or "")).strip(),
         "subject": decode_hdr(msg.get("Subject")).strip(),
         "from_name": frm["name"],
         "from_addr": frm["email"],
         "to": addresses(msg.get("To")) + addresses(msg.get("Cc")),
         "date": parse_date(msg.get("Date")),
         "has_attachments": "multipart/mixed" in ctype,
-        "thread": thread_key(msg.get("Message-ID"), msg.get("In-Reply-To"), msg.get("References")),
+        "thread": clean_text(thread_key(msg.get("Message-ID"), msg.get("In-Reply-To"), msg.get("References"))),
     }
+
+
+def unreadable_summary() -> dict:
+    """Stands in for headers that can't be read, so the message is still listed (and can be
+    deleted) and the rest of its folder keeps working."""
+    return {"msgid": "", "subject": "(This message's headers can't be read)", "from_name": "", "from_addr": "",
+            "to": [], "date": 0, "has_attachments": False, "thread": ""}
 
 
 _MSGID = re.compile(r"<[^<>\s]+>")
@@ -125,6 +170,25 @@ TOO_DEEP = "This message's parts are nested too deeply to show here. Use Show or
 MAX_DEPTH = 100     # parts inside parts; real mail stays under 10
 
 
+class _MailPolicy(policy.EmailPolicy):
+    """policy.default, but headers come as plain text, still encoded (see decode_hdr and
+    addresses), as they do for the message list. Python's structured parser fails on some
+    hostile headers and needs half a minute, holding every other thread, for a 40 KB one.
+    Only short Content-* headers go through it, for the names of attachments."""
+
+    def header_fetch_parse(self, name, value):
+        if name.lower().startswith("content-") and len(value) <= 1000:
+            try:
+                return super().header_fetch_parse(name, value)
+            except Exception:  # noqa: BLE001 - it raises many kinds of errors: plain text will do
+                pass
+        text = "".join(str(value).splitlines())
+        return clean_text(text.encode("utf-8", "surrogateescape").decode("utf-8", "replace") if not text.isascii() else text)
+
+
+_POLICY = _MailPolicy()
+
+
 def _parse_full(raw: bytes):
     """The whole message, or None when its parts nest deeper than MAX_DEPTH. No real mail
     nests like that; a hostile one can, and Python's email parser and everything that walks
@@ -132,7 +196,7 @@ def _parse_full(raw: bytes):
     depending on how deep the caller already is, so the limit is ours and far below that:
     whatever gets a message from here can walk it safely."""
     try:
-        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        msg = BytesParser(policy=_POLICY).parsebytes(raw)
     except RecursionError:
         return None
     return None if _depth(msg) > MAX_DEPTH else msg
@@ -154,7 +218,7 @@ def parse_message(raw: bytes) -> dict:
     msg = _parse_full(raw)
     too_deep = msg is None
     if too_deep:            # the headers still parse: show who sent it and a notice
-        msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
+        msg = BytesParser(policy=_POLICY).parsebytes(raw, headersonly=True)
     text = TOO_DEEP if too_deep else None
     html = None
     attachments = []
@@ -182,6 +246,8 @@ def parse_message(raw: bytes) -> dict:
             "inline": bool(cid) and disp != "attachment",
         })
 
+    text = clean_text(text) if text else text
+    html = clean_text(html) if html else html
     if text:
         text = text.replace("\r\n", "\n")
     derived = False
@@ -196,7 +262,7 @@ def parse_message(raw: bytes) -> dict:
         if tags.get("d"):
             dkim.append({"d": tags.get("d", "").lower(), "s": tags.get("s", "")})
 
-    return {
+    return _clean_all({
         "msgid": (msg.get("Message-ID") or "").strip(),
         "subject": decode_hdr(msg.get("Subject")).strip(),
         "from": frm,
@@ -218,7 +284,7 @@ def parse_message(raw: bytes) -> dict:
         "attachments": attachments,
         # every header, decoded, for plugins (not sent to the browser by default)
         "headers": [(k, decode_hdr(v)) for k, v in list(msg.items())[:300]],
-    }
+    })
 
 
 def _default_name(ctype, idx):
@@ -278,8 +344,11 @@ _ATTRS = {
 }
 _CLEAN_CONTENT = {"script", "noscript", "title", "head", "template", "svg", "math"}
 
+# Patterns that run on mail must take time in proportion to its size: Python holds every
+# other thread while a pattern runs, so a slow one stops FukuMail for everyone. Two runs of
+# spaces side by side (\s*["']?\s*) are already too slow.
 _REMOTE_RE = re.compile(
-    r"""(?:\b(?:src|srcset|background)\s*=\s*["']?\s*(?:https?:)?//)|(?:url\(\s*["']?\s*(?:https?:)?//)""",
+    r"""(?:\b(?:src|srcset|background)\s*=\s*(?:["']\s*)?(?:https?:)?//)|(?:url\(\s*(?:["']\s*)?(?:https?:)?//)""",
     re.I,
 )
 
@@ -451,9 +520,8 @@ def html_to_text(html: str) -> str:
         parser.feed(html or "")
         parser.close()
     except Exception:
-        return re.sub(r"<[^>]+>", " ", html or "")
+        return re.sub(r"<[^<>]+>", " ", html or "")
     text = "".join(parser.out)
-    text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n[ \t]+", "\n", text)
+    text = "\n".join(line.strip(" \t") for line in text.split("\n"))     # not a pattern: see _REMOTE_RE
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()

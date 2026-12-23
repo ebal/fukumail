@@ -15,7 +15,7 @@ from fukumail import net, service
 from fukumail.mail import parse
 from fukumail.security import current_user
 
-TARGETS = re.compile(r"<([^>]+)>")
+TARGETS = re.compile(r"<([^<>]+)>")
 LINE_BREAK = re.compile(r"[\r\n\0]")
 
 

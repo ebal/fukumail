@@ -179,7 +179,7 @@ def discover(url, allow_private=False, verify=True):
     return res, parsed
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
+_TAG_RE = re.compile(r"<[^<>]+>")
 
 
 def text_of(fragment, limit=None):

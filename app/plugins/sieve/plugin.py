@@ -464,7 +464,7 @@ def register(api):
     def view(ctx, parsed, msg):
         # The List-Id lets "Filter messages like this" match a mailing list, not one sender.
         lid = parsed.get("list_id") or ""
-        m = re.search(r"<([^>]+)>", lid)
+        m = re.search(r"<([^<>]+)>", lid)
         return {"list_id": (m.group(1) if m else lid).strip()} if lid else None
 
     @api.router.get("/state")

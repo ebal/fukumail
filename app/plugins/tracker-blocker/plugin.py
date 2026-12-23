@@ -38,8 +38,24 @@ PATH_HINTS = re.compile(r"(/open(\.php|\.aspx|\.gif)?\b|/track/open|/trk|/pixel|
 TRACK_PARAMS = re.compile(r"^(utm_[a-z]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_hsenc|_hsmi|hsctatracking|mkt_tok|"
                           r"vero_id|vero_conv|oly_anon_id|oly_enc_id|rb_clickid|s_cid|ck_subscriber_id|yclid|igshid|_kx)$", re.I)
 IMG = re.compile(r"<img\b[^>]*>", re.I)
-ATTR = re.compile(r"""([a-zA-Z-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
-HREF = re.compile(r"""(<a\b[^>]*?\bhref\s*=\s*)("[^"]*"|'[^']*')""", re.I)
+ATTR = re.compile(r"""(?<![a-zA-Z-])([a-zA-Z-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
+LINK = re.compile(r"<a\b[^>]*>", re.I)
+HREF = re.compile(r"""(\bhref\s*=\s*)("[^"]*"|'[^']*')""", re.I)
+
+
+def _whole_tags(html):
+    """The HTML up to its last ">". Without one ahead, IMG and LINK would read to the end again
+    for every "<img" in a hostile message, and FukuMail stands still while a pattern runs."""
+    html = html or ""
+    return html[:html.rfind(">") + 1]
+
+
+def _links(html):
+    """The href match of every link."""
+    for tag in LINK.findall(_whole_tags(html)):
+        m = HREF.search(tag)
+        if m:
+            yield m
 
 
 def _attrs(tag):
@@ -65,7 +81,7 @@ def _owner(host, extra):
 
 def _tiny(a):
     def px(v):
-        m = re.match(r"\s*(\d+(?:\.\d+)?)\s*(px)?\s*$", v or "")
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:px)?", (v or "").strip())
         return float(m.group(1)) if m else None
     w, h = px(a.get("width")), px(a.get("height"))
     style = (a.get("style") or "").replace(" ", "").lower()
@@ -79,7 +95,7 @@ def _tiny(a):
 def find_trackers(html, extra=()):
     """[(img tag, who)] for every tracker image in the HTML."""
     found = []
-    for tag in IMG.findall(html or ""):
+    for tag in IMG.findall(_whole_tags(html)):
         a = _attrs(tag)
         src = a.get("src") or ""
         if not src.lower().startswith(("http:", "https:", "//")):
@@ -116,7 +132,7 @@ def report(html, extra=()):
         host = _host(src if not src.startswith("//") else "https:" + src) or "unknown"
         pixels.append({"host": host, "company": _owner(host, extra)})
     links = 0
-    for m in HREF.finditer(html or ""):
+    for m in _links(html):
         url = htmllib.unescape(m.group(2)[1:-1])
         if clean_url(url) != url:
             links += 1
@@ -139,14 +155,17 @@ def register(api):
 
     @api.hook("transform_html")
     def transform(body, ctx, parsed, msg):
-        for tag, _ in find_trackers(body, extra()):
-            body = body.replace(tag, "", 1)
+        pixels = {tag for tag, _ in find_trackers(body, extra())}
+        if pixels:
+            whole = _whole_tags(body)
+            body = IMG.sub(lambda m: "" if m.group() in pixels else m.group(), whole) + body[len(whole):]
         if api.settings.get("clean_links", True):
             def fix(m):
                 q = m.group(2)[0]
                 url = htmllib.unescape(m.group(2)[1:-1])
                 return m.group(1) + q + htmllib.escape(clean_url(url), quote=True) + q
-            body = HREF.sub(fix, body)
+            whole = _whole_tags(body)
+            body = LINK.sub(lambda m: HREF.sub(fix, m.group(), count=1), whole) + body[len(whole):]
         return body
 
     @api.hook("message_view")

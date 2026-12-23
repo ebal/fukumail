@@ -76,7 +76,7 @@ def rename_folder(account_id, old, new, delim="/"):
     pattern = _like(old + delim)
     where = "account_id=? AND (folder=? OR folder LIKE ? ESCAPE '\\')"
     args = (account_id, old, pattern)
-    for table in ("messages", "folder_state", "plugin_bodies"):
+    for table in ("messages", "folder_state", "messages_recheck", "plugin_bodies"):
         try:
             db.run(f"UPDATE {table} SET folder=? || substr(folder, ?) WHERE {where}", (new, len(old) + 1, *args))
         except Exception as exc:  # noqa: BLE001 - plugin_bodies exists only with local-index
@@ -90,6 +90,7 @@ def drop_folder(account_id, folder):
     sync state goes last, so if this stops halfway the sync finds the folder again."""
     forget(account_id, folder, cached_uids(account_id, folder))
     db.run("DELETE FROM folder_state WHERE account_id=? AND folder=?", (account_id, folder))
+    db.run("DELETE FROM messages_recheck WHERE account_id=? AND folder=?", (account_id, folder))
 
 
 def count(account_id, folder):

@@ -14,7 +14,7 @@ from .. import net
 from ..errors import BadInput
 from ..timing import measure
 from . import cache, query
-from .parse import summary_from_headers
+from .parse import summary_from_headers, unreadable_summary
 
 log = logging.getLogger("fukumail.imap")
 
@@ -772,12 +772,14 @@ class ImapBackend:
         # `local`: words were looked up in FukuMail's index; the page can offer a server search.
         return {"total": len(uids), "items": [cache.row_to_item(rows[u], aid) for u in page if u in rows], "local": texty}
 
-    def _refresh(self, conn, folder, uids):
+    def _refresh(self, conn, folder, uids, again=False):
+        """Cache what is missing of these messages, and their flags. `again` reads the headers
+        of cached ones once more."""
         if not uids:
             return
         known = cache.get(self.account.id, folder, uids)
         # rows cached before threading existed get their headers fetched once more
-        missing = [u for u in uids if u not in known or not known[u]["thread"]]
+        missing = list(uids) if again else [u for u in uids if u not in known or not known[u]["thread"]]
         # Flags for everything on the page, headers only for what we haven't seen.
         if known:
             typ, data = conn.uid("FETCH", _uidset(known.keys()), "(UID FLAGS)")
@@ -795,7 +797,12 @@ class ImapBackend:
                 # connection): they carry no headers and must not blank a cached message.
                 if rec["uid"] not in asked or not rec["lits"]:
                     continue
-                summary = summary_from_headers(rec["lits"][0])
+                try:
+                    summary = summary_from_headers(rec["lits"][0])
+                except Exception:  # noqa: BLE001 - one odd message must not stop the whole folder
+                    log.warning("Can't read the headers of message %s in %s (account %s)", rec["uid"], folder,
+                                self.account.id, exc_info=True)
+                    summary = unreadable_summary()
                 if not summary["date"]:
                     summary["date"] = _internaldate_epoch(rec["internaldate"])
                 cache.upsert(self.account.id, folder, rec["uid"], summary, rec["flags"], rec["size"])
@@ -856,12 +863,30 @@ class ImapBackend:
             if pause:
                 time.sleep(pause)
         complete = fetched == len(new)
+        changed += self._recheck(folder, batch)
         db.run("""INSERT INTO folder_state(account_id, folder, uidnext, modseq, exists_count, synced_at, complete)
                   VALUES(?,?,?,?,?,?,?)
                   ON CONFLICT(account_id, folder) DO UPDATE SET uidnext=excluded.uidnext, modseq=excluded.modseq,
                       exists_count=excluded.exists_count, synced_at=excluded.synced_at, complete=excluded.complete""",
                (aid, folder, st.get("uidnext"), st.get("modseq"), st["exists"], int(time.time()), 1 if complete else 0))
         return {"new": fetched, "gone": gone, "changed": changed, "complete": complete}
+
+    def _recheck(self, folder, batch):
+        """Read again, a batch per sync, the headers of messages an older FukuMail may have
+        cached with the wrong sender (db.MIGRATIONS 10). Returns how many."""
+        from .. import db
+
+        aid = self.account.id
+        uids = [r["uid"] for r in db.q("SELECT uid FROM messages_recheck WHERE account_id=? AND folder=? "
+                                       "ORDER BY uid DESC LIMIT ?", (aid, folder, min(int(batch), 500)))]
+        if not uids:
+            return 0
+        cached = sorted(cache.get(aid, folder, uids))
+        if cached:
+            self.run(lambda conn: (self._select(conn, folder), self._refresh(conn, folder, cached, again=True)))
+        db.run(f"DELETE FROM messages_recheck WHERE account_id=? AND folder=? AND uid IN ({','.join('?' * len(uids))})",
+               (aid, folder, *uids))
+        return len(cached)
 
     def _apply_flags(self, folder, recs):
         """Store fetched FLAGS in the cache; returns how many differed."""

@@ -1473,6 +1473,7 @@ def remove_user(user_id):
         if db.one("SELECT 1 FROM sqlite_master WHERE name='local_messages'"):    # POP3 mail, before 0.31
             db.run("DELETE FROM local_messages WHERE account_id=?", (aid,))
         db.run("DELETE FROM folder_state WHERE account_id=?", (aid,))
+        db.run("DELETE FROM messages_recheck WHERE account_id=?", (aid,))
         imap.pool.drop(aid)
         forget_account(aid)
     # Account ids can be given out again, so per-account plugin data must go now.

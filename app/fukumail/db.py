@@ -305,6 +305,15 @@ MIGRATIONS = [
            at INTEGER NOT NULL,
            PRIMARY KEY (user_id, send_id));
        CREATE INDEX IF NOT EXISTS send_ids_at ON send_ids(at);""",
+    # 10: messages whose headers are read once more (ImapBackend._recheck). Before 0.44.1 an
+    # encoded sender with a comma in the name was cached as a wrong address without a name.
+    """CREATE TABLE IF NOT EXISTS messages_recheck (
+           account_id INTEGER NOT NULL,
+           folder TEXT NOT NULL,
+           uid INTEGER NOT NULL,
+           PRIMARY KEY (account_id, folder, uid)) WITHOUT ROWID;
+       INSERT OR IGNORE INTO messages_recheck
+           SELECT account_id, folder, uid FROM messages WHERE from_name = '' AND from_addr != '';""",
 ]
 
 

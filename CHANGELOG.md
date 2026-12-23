@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- One message with odd headers (a raw non-ASCII character in its Message-ID, say) no longer
+  stops its whole folder from opening and syncing, and the message itself opens too.
+- Senders whose name has a comma, such as "Müller, Hans", show their name and address in the
+  message list. Mail already in the list is corrected by the next syncs.
+
+### Security
+
+- A message can no longer freeze FukuMail for everyone with HTML or headers made to be slow
+  to read.
+- A message can no longer show someone else's address as its sender in the message list.
+- One broken link in a message no longer hides all its phishing warnings.
+
 ## [0.44.0] - 2026-12-21
 
 ### Changed
