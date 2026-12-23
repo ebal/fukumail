@@ -308,9 +308,13 @@ def _error(rid, code, message):
 
 
 def _handle(user, msg):
+    if not isinstance(msg, dict):
+        return _error(None, -32600, "Invalid request: send a JSON-RPC object")
     rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if rid is None:  # notification
         return None
+    if not isinstance(params, dict):
+        return _error(rid, -32602, "params must be an object")
     if method == "initialize":
         asked = params.get("protocolVersion")
         return _result(rid, {
@@ -325,6 +329,8 @@ def _handle(user, msg):
         return _result(rid, {"tools": _tool_list(user)})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
+        if not isinstance(name, str) or not isinstance(args, dict):
+            return _error(rid, -32602, "A tool call needs a name (text) and arguments (an object)")
         reply = _tool_call(user, rid, name, args)
         failed = "error" in reply or reply.get("result", {}).get("isError")
         detail = reply["error"]["message"] if "error" in reply else (
@@ -372,6 +378,8 @@ async def mcp_post(request: Request):
         body = await request.json()
     except Exception:
         return JSONResponse(_error(None, -32700, "Parse error"), status_code=400)
+    if not isinstance(body, dict) and not (isinstance(body, list) and body):
+        return JSONResponse(_error(None, -32600, "Invalid request: send a JSON-RPC object"), status_code=400)
     if isinstance(body, list):
         replies = [r for r in [await run_in_threadpool(_handle, user, m) for m in body] if r]
         return JSONResponse(replies) if replies else Response(status_code=202)

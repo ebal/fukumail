@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A broken web address (`https://example.com:99999`, `https://[x`) in an unsubscribe link, a
   feed, a calendar account or a push subscription gets a reason instead of a server error, and
   one broken link no longer stops a whole feed or calendar list.
+- MCP requests of the wrong shape get a JSON-RPC error instead of a server error.
 
 ## [0.44.7] - 2026-12-23
 
