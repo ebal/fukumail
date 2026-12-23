@@ -2,7 +2,7 @@
 
 Runs against a FukuMail filled by tests/e2e/demo.py inside the compose stack, in a real
 browser. Each check prints "ok <name>" or raises; the script exits 1 when any fails.
-Only=<comma,separated,names> runs a subset, for debugging.
+ONLY=<comma,separated,names> runs a subset, for debugging.
 """
 import json
 import os
@@ -292,6 +292,10 @@ def close_settings(page):
 
 
 def main():
+    unknown = set(ONLY) - {name for name, _ in CHECKS + PHONE_CHECKS}
+    if unknown:
+        print("No check is called:", ", ".join(sorted(unknown)))
+        return 2
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
