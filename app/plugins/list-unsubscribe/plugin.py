@@ -6,7 +6,7 @@ private, loopback and link-local targets are refused (no requests into your netw
 import http.client
 import re
 from email.utils import getaddresses
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
@@ -67,7 +67,7 @@ def options(parsed):
 def one_click(url):
     """POST the one-click unsubscribe (RFC 8058). Only public https addresses, connected to
     the address that was checked, and no redirects."""
-    if urlsplit(url).scheme != "https":
+    if not url.lower().startswith("https://"):
         raise HTTPException(400, "This unsubscribe address isn't a public https address")
     try:
         status = net.request("POST", url, body=b"List-Unsubscribe=One-Click", headers={

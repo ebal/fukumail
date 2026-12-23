@@ -102,9 +102,13 @@ class Client:
     def url(self, href):
         """The full URL for an href from the server or the browser. Only on the account's own
         server: an href naming another host or scheme would carry the password there."""
-        url = urljoin(self.base, href or "")
-        a, b = urlsplit(url), urlsplit(self.base)
-        if (a.scheme.lower(), a.hostname, a.port) != (b.scheme.lower(), b.hostname, b.port):
+        try:
+            url = urljoin(self.base, href or "")
+            a, b = urlsplit(url), urlsplit(self.base)
+            same = (a.scheme.lower(), a.hostname, a.port) == (b.scheme.lower(), b.hostname, b.port)
+        except ValueError as exc:                       # "https://[x", or a port over 65535
+            raise DavError("That server address isn't valid", 400) from exc
+        if not same:
             raise DavError("That address isn't on this account's server", 400)
         return url
 
@@ -148,9 +152,13 @@ class Client:
             finally:
                 conn.close()
             if res.status in (301, 302, 303, 307, 308) and res.getheader("Location"):
-                new = urljoin(url, res.getheader("Location"))
-                n = urlsplit(new)
-                if (n.scheme, n.hostname, n.port or _PORTS.get(n.scheme)) != (parts.scheme, parts.hostname, parts.port or _PORTS.get(parts.scheme)):
+                try:
+                    new = urljoin(url, res.getheader("Location"))
+                    n = urlsplit(new)
+                    there = (n.scheme, n.hostname, n.port or _PORTS.get(n.scheme))
+                except ValueError as exc:
+                    raise DavError(f"{parts.hostname} sent an address that isn't valid") from exc
+                if there != (parts.scheme, parts.hostname, parts.port or _PORTS.get(parts.scheme)):
                     send_auth = False                   # never send the password elsewhere, or over plain http
                 url = new
                 if res.status == 303:
@@ -211,6 +219,10 @@ def multistatus(payload, base):
     out = []
     for resp in root.iter(tag(D, "response")):
         href = resp.findtext(tag(D, "href")) or ""
+        try:
+            path = unquote(urlsplit(urljoin(base, href)).path)
+        except ValueError:                              # "http://[": names nothing
+            continue
         props, status = {}, resp.findtext(tag(D, "status")) or ""
         for ps in resp.findall(tag(D, "propstat")):
             if " 200 " not in (ps.findtext(tag(D, "status")) or "") + " ":
@@ -218,7 +230,7 @@ def multistatus(payload, base):
             found = ps.find(tag(D, "prop"))
             for prop in (found if found is not None else []):
                 props[prop.tag] = prop
-        out.append({"href": unquote(urlsplit(urljoin(base, href)).path), "status": status, "props": props})
+        out.append({"href": path, "status": status, "props": props})
     return out
 
 

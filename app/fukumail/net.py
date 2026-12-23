@@ -35,6 +35,19 @@ def blocked(ip) -> bool:
             or ip.is_multicast or ip.is_unspecified or (ip.version == 6 and ip.is_site_local))
 
 
+def split(url):
+    """(parts, port) of an http(s) URL. Raises BlockedAddress when it isn't one, or is
+    broken: urlsplit raises ValueError for "https://[x", and .port for "https://x:99999"."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as exc:
+        raise BlockedAddress("That address isn't valid") from exc
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise BlockedAddress(f"Unsupported address: {url}")
+    return parts, port or (443 if parts.scheme == "https" else 80)
+
+
 def resolve(host, port, allow_private=False) -> str:
     """The address to connect to for host:port. Raises BlockedAddress when the name can't
     be found or any of its addresses is private (unless allow_private)."""
@@ -74,10 +87,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 def connection(url, allow_private=False, timeout=10, verify=True):
     """A pinned connection for an http(s) URL, and the path to request. Raises BlockedAddress."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise BlockedAddress(f"Unsupported address: {url}")
-    port = parts.port or (443 if parts.scheme == "https" else 80)
+    parts, port = split(url)
     ip = resolve(parts.hostname, port, allow_private)
     if parts.scheme == "https":
         ctx = ssl.create_default_context()

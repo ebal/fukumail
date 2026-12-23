@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The size of an upload is checked while it arrives, so a huge one can no longer fill the
   server's memory. Drafts saved on the server have the same attachment limit as sending.
 - Messages with more than 1 MB of text can be sent and saved.
+- A broken web address (`https://example.com:99999`, `https://[x`) in an unsubscribe link, a
+  feed, a calendar account or a push subscription gets a reason instead of a server error, and
+  one broken link no longer stops a whole feed or calendar list.
 
 ## [0.44.7] - 2026-12-23
 

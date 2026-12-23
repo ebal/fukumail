@@ -52,9 +52,10 @@ def normalise_url(url):
         url = url[5:]
     if url and "://" not in url:
         url = "https://" + url
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise bad
+    try:
+        net.split(url)
+    except net.BlockedAddress as exc:
+        raise bad from exc
     return url
 
 
@@ -69,10 +70,10 @@ def fetch(url, etag=None, modified=None, allow_private=False, verify=True):
     """GET url. Returns {"status", "url" (after redirects), "etag", "modified", "type", "body"}.
     status 304 means unchanged (body b"")."""
     for _ in range(REDIRECTS + 1):
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise FeedError(f"Unsupported address: {url}")
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            parts, port = net.split(url)
+        except net.BlockedAddress as exc:
+            raise FeedError(str(exc)) from exc
         ip = _address(parts.hostname, port, allow_private)
         if parts.scheme == "https":
             ctx = ssl.create_default_context()
@@ -116,6 +117,8 @@ def fetch(url, etag=None, modified=None, allow_private=False, verify=True):
                     "body": body}
         except (OSError, http.client.HTTPException) as exc:
             raise FeedError(f"Couldn't reach {parts.hostname}: {exc}") from exc
+        except ValueError as exc:                 # a redirect to a broken address
+            raise FeedError(f"{parts.hostname} sent an address that isn't valid") from exc
         finally:
             conn.close()
     raise FeedError("Too many redirects")
@@ -154,7 +157,13 @@ def find_feed_links(page, base):
     except Exception:
         return []
     order = {"application/atom+xml": 0, "application/rss+xml": 1}
-    return [urljoin(base, href) for _, href, _ in sorted(finder.links, key=lambda x: order.get(x[0], 2))]
+    out = []
+    for _, href, _ in sorted(finder.links, key=lambda x: order.get(x[0], 2)):
+        try:
+            out.append(urljoin(base, href))
+        except ValueError:                        # "http://[": leads nowhere
+            pass
+    return out
 
 
 def looks_like_html(res):
@@ -203,7 +212,10 @@ def web_url(url):
     """url when it is an http(s) address, else "". A feed chooses its links: a javascript: or
     data: link must never reach a link or a player in the page."""
     url = (url or "").strip()
-    return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
+    try:
+        return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
+    except ValueError:                            # "http://[": one bad link must not end the feed
+        return ""
 
 
 def parse(res):

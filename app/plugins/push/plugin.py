@@ -107,8 +107,11 @@ def vapid_header(key, endpoint, subject, now=None):
 
 
 def check_endpoint(endpoint):
-    parts = urlsplit(str(endpoint or ""))
-    if parts.scheme != "https" or not parts.hostname or len(endpoint) > 1000:
+    try:
+        good = net.split(str(endpoint or ""))[0].scheme == "https" and len(endpoint) <= 1000
+    except net.BlockedAddress:
+        good = False
+    if not good:
         raise HTTPException(400, "This isn't a push address FukuMail can use")
     return endpoint
 

@@ -118,3 +118,37 @@ def test_push_has_no_unpinned_lookup():
     push = load_plugin("push")
     assert not hasattr(push, "public_host")
     assert push.net is net
+
+
+BROKEN = ["https://example.com:99999/x", "https://example.com:port/", "https://[x", "https://[::1"]
+
+
+@pytest.mark.parametrize("url", BROKEN)
+def test_a_broken_address_is_refused_with_a_reason(url):
+    """Python raises ValueError for these, which used to end as a server error."""
+    with pytest.raises(net.BlockedAddress):
+        net.connection(url)
+    with pytest.raises(HTTPException) as e:
+        load_plugin("list-unsubscribe").one_click(url)
+    assert e.value.status_code == 400
+    with pytest.raises(HTTPException) as e:
+        load_plugin("push").check_endpoint(url)
+    assert e.value.status_code == 400
+    feedlib = load_plugin("feeds").feedlib
+    for call in (feedlib.normalise_url, feedlib.fetch):
+        with pytest.raises(feedlib.FeedError):
+            call(url)
+    davlib = load_plugin("dav").davlib
+    with pytest.raises(davlib.DavError) as e:
+        davlib.Client(url).url("")
+    assert e.value.status == 400
+
+
+def test_one_broken_link_does_not_end_a_feed_or_a_calendar_list():
+    feedlib = load_plugin("feeds").feedlib
+    assert feedlib.web_url("http://[") == "" and feedlib.web_url("http://a.example/") == "http://a.example/"
+    page = '<link rel="alternate" type="application/rss+xml" href="{}">'
+    assert feedlib.find_feed_links(page.format("http://[") + page.format("/rss"), "https://a.example/") == ["https://a.example/rss"]
+    answer = '<d:multistatus xmlns:d="DAV:"><d:response><d:href>{}</d:href></d:response><d:response><d:href>/b/</d:href></d:response></d:multistatus>'
+    found = load_plugin("dav").davlib.multistatus(answer.format("http://["), "https://a.example/")
+    assert [r["href"] for r in found] == ["/b/"]

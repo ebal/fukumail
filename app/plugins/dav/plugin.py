@@ -126,8 +126,8 @@ def register(api):
             c = client(acc, password or "")
             found = davlib.discover(c)
         except DavError as exc:
-            host = davlib.urlsplit(acc["url"] if "://" in acc["url"] else "https://" + acc["url"]).hostname
-            log.warning("Adding a CalDAV/CardDAV account at %s failed: %s", host, exc)
+            host = acc["url"].split("://")[-1].split("/")[0].split("@")[-1][:200]
+            log.warning("Adding a CalDAV/CardDAV account at %r failed: %s", host, exc)
             _fail(exc)
         acc["url"] = c.base
         acc["homes"] = found["homes"]
