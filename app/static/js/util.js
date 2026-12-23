@@ -220,12 +220,15 @@ window.addEventListener('resize', closeMenu);
 
 export const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
+// `raw` is what the server gets. The name is quoted there: without quotes, "Doe, John <j@x.org>"
+// is two recipients, and a sender's name could add an address of its own to your reply.
 export function parseRecipient(s) {
-  s = s.trim().replace(/[,;]+$/, '');
+  s = s.replace(/\s+/g, ' ').trim().replace(/[,;]+$/, '');
   const m = s.match(/^(.*)<([^>]+)>$/);
   const email = (m ? m[2] : s).trim();
-  const name = m ? m[1].trim().replace(/^"|"$/g, '') : '';
-  return { name, email, valid: EMAIL_RE.test(email), raw: name ? `${name} <${email}>` : email };
+  let name = m ? m[1].trim() : '';
+  if (/^".*"$/.test(name) && name.length > 1) name = name.slice(1, -1).replace(/\\(.)/g, '$1');
+  return { name, email, valid: EMAIL_RE.test(email), raw: name ? `"${name.replace(/["\\]/g, '\\$&')}" <${email}>` : email };
 }
 
 /* Tooltips for [data-tip]. One floating element on <body>, positioned with

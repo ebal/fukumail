@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from . import __version__, service, tokens
 from .config import config
 from .errors import BadInput
-from .mail import accounts
+from .mail import accounts, smtp
 from .plugins import plugins
 from .security import bearer_user
 
@@ -163,7 +163,7 @@ def _compose_payload(user, a):
         payload["references"] = orig["references"]
         payload["reply_of"] = reply
         if not payload["to"]:
-            payload["to"] = [f"{x['name']} <{x['email']}>" for x in (orig["reply_to"] or [orig["from"]])]
+            payload["to"] = [smtp.recipient(x["name"], x["email"]) for x in (orig["reply_to"] or [orig["from"]])]
         if not payload["subject"]:
             s = orig["subject"]
             payload["subject"] = s if s.lower().startswith("re:") else f"Re: {s}"

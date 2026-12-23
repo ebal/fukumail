@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Replying to someone whose name has a comma, such as "Doe, John", no longer adds a second
+  recipient called "Doe". Drafts, address suggestions, contacts and AI agents' replies too.
+
+### Security
+
+- An address inside a sender's name is no longer added as a recipient when you reply.
+
 ## [0.44.1] - 2026-12-23
 
 ### Fixed

@@ -223,8 +223,21 @@ def _whole(value):
     return isinstance(value, int) or (isinstance(value, str) and value.isdecimal())
 
 
+_BARE_COMMA = re.compile(r'([^"<>@,]*,[^"<>@]*)<([^<>]+)>')
+
+
+def recipient(name, email) -> str:
+    """A name and an address as one recipient. The name is quoted: without quotes,
+    "Doe, John <j@x.org>" is two recipients."""
+    name = " ".join((name or "").split())
+    return '"{}" <{}>'.format(re.sub(r'(["\\])', r"\\\1", name), email) if name else email
+
+
 def _addr_header(values):
-    pairs = getaddresses([v for v in values or [] if v and v.strip()])
+    values = [v.strip() for v in values or [] if v and v.strip()]
+    # A comma in a name without quotes: no "@" before it, so it can't be a list of addresses.
+    bare = (_BARE_COMMA.fullmatch(v) for v in values)
+    pairs = getaddresses([recipient(m.group(1), m.group(2)) if m else v for m, v in zip(bare, values, strict=True)])
     return ", ".join(formataddr((n, a)) for n, a in pairs if a)
 
 

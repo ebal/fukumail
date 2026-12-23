@@ -6,6 +6,7 @@ ONLY=<comma,separated,names> runs a subset, for debugging.
 """
 import json
 import os
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -268,6 +269,50 @@ def check_lost_answer_sends_once(page):
         assert n == 1, f"{subject}: sent {n} times"
 
 
+def check_reply_quotes_names(page):
+    """A comma or an address in the sender's name adds no recipient: not in Reply all, and
+    not when the draft it became is opened and saved again."""
+    names = {"evil@attacker.example, Bob": "bob@example.org", "Doe, John": "john@example.org"}
+
+    def renamed(route):
+        res = route.fetch()
+        (bob, bob_at), (john, john_at) = names.items()
+        me = {"name": "<x@y.example>, Me", "email": ME}
+        route.fulfill(response=res, json={**res.json(), "from": {"name": bob, "email": bob_at}, "reply_to": [],
+                                          "to": [me, {"name": john, "email": john_at}], "cc": []})
+
+    def save(subject):
+        page.fill('.compose input[aria-label="Subject"]', subject)      # only a changed draft is saved
+        with page.expect_response(lambda r: "/api/drafts" in r.url) as res:
+            page.click('.compose [data-c="save"]')
+        assert res.value.ok, res.value.text()
+        d = res.value.json()
+        msg = page.request.get(f"{BASE}/api/message?account={acc}&folder={d['folder']}&uid={d['uid']}").json()
+        got = {p["name"]: p["email"] for p in msg["to"] + msg["cc"]}
+        assert got == names and len(msg["to"] + msg["cc"]) == 2, f"recipients: {msg['to']} {msg['cc']}"
+
+    acc = page.request.get(BASE + "/api/me").json()["accounts"][0]["id"]
+    page.goto(BASE + "/app")
+    page.wait_for_selector("li.msg", timeout=20000)
+    page.route(re.compile(r"/api/message\?"), renamed)
+    page.locator("li.msg").first.click()
+    page.wait_for_selector("#reader-bar [data-act=archive]", timeout=15000)
+    page.get_by_text("evil@attacker.example, Bob").first.wait_for(timeout=15000)
+    page.keyboard.press("a")
+    page.wait_for_selector(".compose")
+    page.unroute_all()
+    save("Reply with odd names")
+    page.click('.compose [data-c="close"]')
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+    page.locator(".nav-item", has_text="Drafts").first.click()
+    page.get_by_text("Reply with odd names").first.click()
+    page.wait_for_selector(".compose .recip", timeout=15000)
+    save("Reply with odd names, again")
+    page.once("dialog", lambda d: d.accept())
+    page.click('.compose [data-c="discard"]')
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -280,6 +325,7 @@ CHECKS = [
     ("send later waits for its time", check_send_later_waits),
     ("a lost answer does not send twice", check_lost_answer_sends_once),
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
+    ("a reply goes to nobody named in a name", check_reply_quotes_names),
 ]
 
 

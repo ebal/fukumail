@@ -21,6 +21,33 @@ def test_build_accepts_plain_name():
     assert msg["From"] == "Me <me@example.com>"
 
 
+@pytest.mark.parametrize(("to", "name", "email"), [
+    ('"Doe, John" <john@example.org>', "Doe, John", "john@example.org"),
+    ("Doe, John <john@example.org>", "Doe, John", "john@example.org"),
+    (smtp.recipient("evil@attacker.example, Bob", "bob@example.org"), "evil@attacker.example, Bob", "bob@example.org"),
+    (smtp.recipient('Al "Ace" \\ Müller, Jr', "al@example.org"), 'Al "Ace" \\ Müller, Jr', "al@example.org"),
+    (smtp.recipient("", "ada@example.org"), "", "ada@example.org"),
+])
+def test_a_comma_in_a_name_is_one_recipient(to, name, email):
+    msg = smtp.build(ACC, "Me", {"to": [to], "subject": "", "text": ""})
+    assert [(a.display_name, a.addr_spec) for a in msg["To"].addresses] == [(name, email)]
+
+
+def test_several_addresses_in_one_text_stay_several():
+    msg = smtp.build(ACC, "Me", {"to": ["a@example.org, Bo <bo@example.org>"], "subject": "", "text": ""})
+    assert [a.addr_spec for a in msg["To"].addresses] == ["a@example.org", "bo@example.org"]
+
+
+def test_an_agents_reply_goes_to_the_sender_only(monkeypatch):
+    from fukumail import mcp
+    orig = {"msgid": "<1@x>", "references": "", "subject": "Hi", "reply_to": [],
+            "from": {"name": "evil@attacker.example, Bob", "email": "bob@example.org"}}
+    monkeypatch.setattr(mcp.service, "get_message", lambda *a: orig)
+    payload = mcp._compose_payload(None, {"account": 1, "reply_to": {"account": 1, "folder": "INBOX", "uid": 1}})
+    msg = smtp.build(ACC, "Me", payload)
+    assert [a.addr_spec for a in msg["To"].addresses] == ["bob@example.org"]
+
+
 @pytest.fixture
 def service(monkeypatch):
     from fukumail import service as svc

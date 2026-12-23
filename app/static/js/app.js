@@ -1539,12 +1539,12 @@ async function reply(mode = 'reply') {
   if (mode === 'all') {
     const seen = new Set([...primary.map((p) => p.email.toLowerCase()), ...me]);
     for (const p of [...(msg.to || []), ...(msg.cc || [])]) {
-      if (!seen.has(p.email.toLowerCase())) { cc.push(fmt(p)); seen.add(p.email.toLowerCase()); }
+      if (!seen.has(p.email.toLowerCase())) { cc.push(p); seen.add(p.email.toLowerCase()); }
     }
   }
   for (const i of identities()) me.add(i.email.toLowerCase());
   if (me.has((msg.from?.email || '').toLowerCase()) && msg.to?.length) to = msg.to.map(fmt);
-  if (mode === 'all') cc = cc.filter((c) => !me.has((parseAddr(c) || '').toLowerCase()));
+  if (mode === 'all') cc = cc.filter((p) => !me.has(p.email.toLowerCase())).map(fmt);
   compose({
     identity: ident?.id || '', signature: sigId, format,
     html: `${sigHtml}<div data-quote><div>${esc(quoteHead(msg))}</div><blockquote>${original}</blockquote></div>`,
@@ -1553,8 +1553,6 @@ async function reply(mode = 'reply') {
     reply_of: { account: msg.account, folder: msg.folder, uid: msg.uid },
   });
 }
-
-function parseAddr(s) { const m = String(s).match(/<([^>]+)>/); return m ? m[1] : String(s).trim(); }
 
 async function openDraftFromServer(item) {
   try {
