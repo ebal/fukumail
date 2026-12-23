@@ -525,3 +525,67 @@ def html_to_text(html: str) -> str:
     text = "\n".join(line.strip(" \t") for line in text.split("\n"))     # not a pattern: see _REMOTE_RE
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+def _auth_parts(header):
+    """[(text, [comments])] of the ";"-separated parts of an Authentication-Results header.
+    Quoted text and comments are taken out of the text: they repeat what the sender wrote."""
+    parts, text, notes, note, depth, quoted, i = [], [], [], [], 0, False, 0
+    while i < len(header):
+        ch = header[i]
+        if ch == "\\" and (quoted or depth):
+            i += 2
+            continue
+        if quoted:
+            quoted = ch != '"'
+        elif depth:
+            depth += (ch == "(") - (ch == ")")
+            if depth:
+                note.append(ch)
+            else:
+                notes.append("".join(note))
+                note = []
+        elif ch == '"':
+            quoted = True
+            text.append(" ")
+        elif ch == "(":
+            depth = 1
+            text.append(" ")
+        elif ch == ";":
+            parts.append(("".join(text), notes))
+            text, notes = [], []
+        else:
+            text.append(ch)
+        i += 1
+    return [*parts, ("".join(text), notes)]
+
+
+AUTH_RESULT = re.compile(r"\s*(spf|dkim|dmarc)\s*(?:/\s*\d+\s*)?=\s*([a-z]+)(?![a-z0-9_-])", re.I)
+
+
+def read_auth_results(header):
+    """{spf, dkim, dmarc, dmarc_policy} from one Authentication-Results header (RFC 8601).
+    A result counts only where the server writes it, at the start of a part: addresses the
+    sender chose are in there too, and may say "dkim=pass"."""
+    found, policy = {}, None
+    for text, notes in _auth_parts(str(header or "")):
+        m = AUTH_RESULT.match(text)
+        if not m:
+            continue
+        method, result = m.group(1).lower(), m.group(2).lower()
+        found.setdefault(method, []).append((result, text.lower()))
+        if method == "dmarc" and policy is None:
+            p = re.search(r"\bp=(\w+)", " ".join(notes), re.I)
+            policy = p.group(1).lower() if p else None
+    out = {}
+    for method, results in found.items():
+        only = [r for r, _ in results]
+        if method == "dkim":            # one per signature: one good one is enough
+            out[method] = "pass" if "pass" in only else only[0]
+        elif method == "spf":           # the envelope sender's, not the greeting's
+            out[method] = next((r for r, text in results if "smtp.mailfrom" in text), only[0])
+        else:                           # there is only one DMARC result: if two disagree, not a pass
+            out[method] = next((r for r in only if r != "pass"), "pass")
+    if policy:
+        out["dmarc_policy"] = policy
+    return out

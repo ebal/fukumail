@@ -15,6 +15,8 @@ import re
 import urllib.error
 import urllib.request
 
+from fukumail.mail.parse import read_auth_results
+
 LABELS = ("Action needed", "Personal", "Newsletter", "Promotion", "Notification", "Scam", "Spam")
 
 PROMO = re.compile(r"\b(sale|% off|\d+% |discount|deal|deals|offer|coupon|promo|free shipping|last chance|black friday|"
@@ -38,8 +40,8 @@ def classify(headers, from_addr="", subject="", text="", auth_results=()):
     if spam_flag.startswith("yes") or spam_status.startswith("yes"):
         return "Spam", True
 
-    auth = " ".join(auth_results).lower()
-    failed = "dmarc=fail" in auth or ("spf=fail" in auth and "dkim=pass" not in auth)
+    auth = read_auth_results(next(iter(auth_results), ""))
+    failed = auth.get("dmarc") == "fail" or (auth.get("spf") == "fail" and auth.get("dkim") != "pass")
     if SCAMMY.search(f"{subject}\n{text[:2000]}"):
         return "Scam", failed            # sure only when the sender is also forged
 

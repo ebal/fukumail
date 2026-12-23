@@ -107,3 +107,8 @@ def test_decide():
     def down():
         raise OSError("no answer")
     assert tp.decide("Scam", False, down) == ("Scam", "rule")
+
+
+def test_a_sender_cannot_write_their_own_check_results():
+    auth = ['mx; spf=fail smtp.mailfrom="dkim=pass"@evil.example; dkim=none; dmarc=none']
+    assert lib.classify([], "info@bank.example", "Hi", "Please verify your account", auth) == ("Scam", True)

@@ -2,6 +2,12 @@
 grade for the sender's domain based on its public DNS records."""
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi import HTTPException
+
+from fukumail import db
+from fukumail.mail.parse import read_auth_results
 
 GLOBAL = 0  # plugin storage owner for shared (non-user) data
 
@@ -10,36 +16,28 @@ WEIGHTS = {"spf": 25, "spf_strict": 10, "dmarc": 30, "dkim": 20, "mta_sts": 7, "
 
 def _auth_results(headers, trusted):
     """Pick the Authentication-Results header to believe, and read spf/dkim/dmarc from it."""
-    chosen = None
     for h in headers:
-        authserv = h.split(";", 1)[0].strip().split()[0].lower() if h.strip() else ""
+        authserv = (h.split(";", 1)[0].split() or [""])[0].lower()
         if not trusted or authserv in trusted:
-            chosen = h
-            break
-    if not chosen:
-        return None
-    out = {}
-    for method in ("spf", "dkim", "dmarc"):
-        found = re.findall(rf"\b{method}=([a-z]+)", chosen, re.I)
-        if found:
-            found = [f.lower() for f in found]
-            out[method] = "pass" if "pass" in found else found[0]
-    m = re.search(r"\bdmarc=\w+\s*\(([^)]*)\)", chosen, re.I)
-    if m:
-        p = re.search(r"\bp=(\w+)", m.group(1), re.I)
-        if p:
-            out["dmarc_policy"] = p.group(1).lower()
-    return out
+            return read_auth_results(h)
+    return None
+
+
+class NoAnswer(Exception):
+    """The DNS didn't answer: that says nothing about the record."""
 
 
 def _txt(name):
     import dns.exception
+    import dns.name
     import dns.resolver
 
     try:
         answer = dns.resolver.resolve(name, "TXT", lifetime=3)
-    except (dns.exception.DNSException, OSError):
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.name.LabelTooLong, dns.name.EmptyLabel, dns.name.NameTooLong, UnicodeError):
         return []
+    except (dns.exception.DNSException, OSError) as exc:
+        raise NoAnswer(name) from exc
     out = []
     for rr in answer:
         out.append(b"".join(rr.strings).decode("utf-8", "replace"))
@@ -54,21 +52,24 @@ def _starts(records, prefix):
 
 
 def domain_report(domain):
+    """The mail records of a domain. The lookups run side by side, so a DNS that doesn't
+    answer costs seconds once. Raises NoAnswer then."""
+    labels = domain.split(".")
+    names = [domain, f"_dmarc.{domain}", "_dmarc." + ".".join(labels[-2:]), f"_mta-sts.{domain}", f"_smtp._tls.{domain}",
+             f"default._bimi.{domain}"]
+    with ThreadPoolExecutor(max_workers=len(names), thread_name_prefix="sender-trust") as pool:
+        base, dmarc, org_dmarc, mta_sts, tls_rpt, bimi = pool.map(_txt, names)
     rep = {"domain": domain, "checked_at": int(time.time())}
-    spf = _starts(_txt(domain), "v=spf1")
+    spf = _starts(base, "v=spf1")
     rep["spf_record"] = spf
     m = re.search(r"([-~?+])all\b", spf or "")
     rep["spf_all"] = m.group(1) + "all" if m else None
-    dmarc = _starts(_txt(f"_dmarc.{domain}"), "v=DMARC1")
-    labels = domain.split(".")
-    if not dmarc and len(labels) > 2:
-        dmarc = _starts(_txt("_dmarc." + ".".join(labels[-2:])), "v=DMARC1")
-    rep["dmarc_record"] = dmarc
-    p = re.search(r"\bp=(\w+)", dmarc or "", re.I)
+    rep["dmarc_record"] = _starts(dmarc, "v=DMARC1") or _starts(org_dmarc, "v=DMARC1")
+    p = re.search(r"\bp=(\w+)", rep["dmarc_record"] or "", re.I)
     rep["dmarc_policy"] = p.group(1).lower() if p else None
-    rep["mta_sts"] = bool(_starts(_txt(f"_mta-sts.{domain}"), "v=STSv1"))
-    rep["tls_rpt"] = bool(_starts(_txt(f"_smtp._tls.{domain}"), "v=TLSRPTv1"))
-    rep["bimi"] = bool(_starts(_txt(f"default._bimi.{domain}"), "v=BIMI1"))
+    rep["mta_sts"] = bool(_starts(mta_sts, "v=STSv1"))
+    rep["tls_rpt"] = bool(_starts(tls_rpt, "v=TLSRPTv1"))
+    rep["bimi"] = bool(_starts(bimi, "v=BIMI1"))
     return rep
 
 
@@ -136,10 +137,18 @@ def register(api):
         trusted = [t.lower() for t in api.settings.get("trusted_authserv") or []]
         auth = _auth_results(parsed.get("auth_results") or [], trusted) or {}
         if "spf" not in auth and parsed.get("received_spf"):
-            auth["spf"] = parsed["received_spf"][0].split()[0].lower()
+            auth["spf"] = (parsed["received_spf"][0].split() or ["none"])[0].lower()
         return auth
 
     api.export(auth=read_auth)              # for other plugins (junk-stats)
+
+    silent = {}         # domain → when its DNS last didn't answer: not asked again for a while
+
+    def forget_old():
+        """Grades nobody asked for lately go, so the cache doesn't grow with every sender."""
+        db.run("""DELETE FROM plugin_data WHERE plugin='sender-trust' AND user_id=? AND (key LIKE 'domain:%' OR key LIKE 'dkim:%')
+                  AND COALESCE(json_extract(value, '$.checked_at'), json_extract(value, '$.t'), 0) < ?""",
+               (GLOBAL, int(time.time()) - 30 * 86400))
 
     def cached_domain(domain):
         store = api.storage(GLOBAL)
@@ -148,8 +157,17 @@ def register(api):
         ttl = float(api.settings.get("cache_hours") or 24) * 3600
         if hit and time.time() - hit.get("checked_at", 0) < ttl:
             return hit
-        rep = domain_report(domain)
+        if time.time() - silent.get(domain, 0) < 600:
+            raise NoAnswer(domain)
+        try:
+            rep = domain_report(domain)
+        except NoAnswer:
+            if len(silent) > 1000:
+                silent.clear()
+            silent[domain] = time.time()
+            raise
         store.set(key, rep)
+        forget_old()
         return rep
 
     def cached_dkim(selector, domain):
@@ -158,7 +176,13 @@ def register(api):
         hit = store.get(key)
         if hit and time.time() - hit["t"] < 86400:
             return hit["ok"]
-        ok = bool(_starts(_txt(f"{selector}._domainkey.{domain}"), "v=DKIM1") or _txt(f"{selector}._domainkey.{domain}"))
+        if time.time() - silent.get(key, 0) < 600:
+            raise NoAnswer(domain)
+        try:
+            ok = bool(_txt(f"{selector}._domainkey.{domain}"))
+        except NoAnswer:
+            silent[key] = time.time()
+            raise
         store.set(key, {"ok": ok, "t": time.time()})
         return ok
 
@@ -170,23 +194,34 @@ def register(api):
         sender = (parsed.get("from") or {}).get("email", "")
         domain = sender.rsplit("@", 1)[-1].lower() if "@" in sender else ""
         if domain and api.settings.get("dns_checks", True):
-            rep = cached_domain(domain)
-            sigs = [s for s in parsed.get("dkim_signatures") or [] if s.get("s")]
-            aligned = [s for s in sigs if s["d"] == domain or domain.endswith("." + s["d"]) or s["d"].endswith("." + domain)]
-            dkim_ok = any(cached_dkim(s["s"], s["d"]) for s in (aligned or sigs)[:2])
-            score, grade, checks = score_report(rep, dkim_ok)
-            out["domain"] = {"name": domain, "score": score, "grade": grade, "checks": checks, "level": level(score),
-                             "dmarc_policy": rep.get("dmarc_policy"), "spf_all": rep.get("spf_all")}
+            try:
+                out["domain"] = grade_sender(domain, parsed)
+            except NoAnswer:
+                out["dns_silent"] = True
         return out
+
+    def grade_sender(domain, parsed):
+        rep = cached_domain(domain)
+        sigs = [s for s in parsed.get("dkim_signatures") or [] if s.get("s")]
+        aligned = [s for s in sigs if s["d"] == domain or domain.endswith("." + s["d"]) or s["d"].endswith("." + domain)]
+        dkim_ok = any(cached_dkim(s["s"], s["d"]) for s in (aligned or sigs)[:2])
+        score, grade, checks = score_report(rep, dkim_ok)
+        return {"name": domain, "score": score, "grade": grade, "checks": checks, "level": level(score),
+                "dmarc_policy": rep.get("dmarc_policy"), "spf_all": rep.get("spf_all")}
 
     @api.mcp_tool("check_sender_domain", "Grade a sending domain's email set-up (SPF, DMARC, DKIM, MTA-STS, "
                   "TLS-RPT, BIMI) from A to F.",
                   {"type": "object", "properties": {"domain": {"type": "string"},
                                                     "dkim_selector": {"type": "string"}}, "required": ["domain"]}, access="read")
     def check(user, args):
-        domain = args["domain"].lower().strip()
-        rep = cached_domain(domain)
-        dkim_ok = cached_dkim(args["dkim_selector"], domain) if args.get("dkim_selector") else False
+        domain, selector = str(args.get("domain") or "").lower().strip(), str(args.get("dkim_selector") or "").strip()
+        if not re.fullmatch(r"(?=.{3,253}$)[^\s.@/]{1,63}(\.[^\s.@/]{1,63})+", domain):
+            raise HTTPException(400, "domain should look like example.com")
+        try:
+            rep = cached_domain(domain)
+            dkim_ok = cached_dkim(selector, domain) if selector else False
+        except NoAnswer as exc:
+            raise HTTPException(502, f"The DNS for {domain} doesn't answer right now. Try again in a few minutes") from exc
         score, grade, checks = score_report(rep, dkim_ok)
         return {"domain": domain, "grade": grade, "score": score, "level": level(score), "checks": checks,
                 "spf_record": rep.get("spf_record"), "dmarc_record": rep.get("dmarc_record")}

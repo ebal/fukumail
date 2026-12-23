@@ -46,6 +46,7 @@ FukuMail.plugin('sender-trust', (app) => {
             <div class="trust-grade big lvl-${dom.level || levelOf(dom.score)}">${esc(dom.grade)}</div>
             <div class="grow">${meter(dom.name, dom.score, 'The sender domain’s mail set-up, from its public DNS.')}</div></div>
           ${dom.checks.map((c) => `<div class="trust-check"><span class="pill lvl-${c.ok ? 'a' : c.partial ? 'c' : 'e'}">${icon(c.ok ? 'check' : c.partial ? 'minus' : 'x')}</span>${esc(c.label)}<span class="faint">${c.points}</span></div>`).join('')}`
+        : d.dns_silent ? '<p class="hint">The sender domain’s DNS doesn’t answer right now, so there is no grade.</p>'
         : '<p class="hint">Turn on DNS checks in the admin area to grade the sender’s domain too.</p>'}`;
       document.body.append(pop);
       const r = e.currentTarget.getBoundingClientRect();
