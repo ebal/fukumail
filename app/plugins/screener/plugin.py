@@ -52,7 +52,16 @@ FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.c
             "yahoo.co.uk", "yahoo.gr", "hotmail.co.uk", "outlook.gr", "hotmail.gr", "windowslive.com"}
 MAX_BATCH = 200
 SLACK = 600                     # a Date header a few minutes before turning it on still counts
-_lock = threading.RLock()
+_locks, _locks_lock = {}, threading.Lock()
+
+
+def _lock(user_id):
+    """One change at a time for each person. Not one for everybody: the work under it talks to
+    their mail server, and a slow one must not keep the others waiting."""
+    with _locks_lock:
+        return _locks.setdefault(user_id, threading.RLock())
+
+
 log = logging.getLogger("fukumail.plugin.screener")
 
 
@@ -343,7 +352,7 @@ def _name_of(user, email):
 
 def let_in(user, email):
     email = check_who(email)
-    with _lock:
+    with _lock(user.id):
         name = _name_of(user, email)
         old = db.one("SELECT filters FROM plugin_screener_senders WHERE user_id=? AND email=?", (user.id, email))
         for aid in json.loads(old["filters"]) if old else []:
@@ -361,7 +370,7 @@ def screen_out(user, email):
     accs = imap_accounts(user.id)
     if not accs:
         raise HTTPException(400, "The screener needs an IMAP account")
-    with _lock:
+    with _lock(user.id):
         name = _name_of(user, email)
         waiting_in = {m["account"] for s in waiting(user, sync=False) if s["email"] == email for m in s["messages"]}
         filters, notes = [], []
@@ -380,7 +389,7 @@ def screen_out(user, email):
 def forget(user, email, undo=False):
     """Drop a decision. With undo, the mail it moved goes back to New senders."""
     email = norm(email)
-    with _lock:
+    with _lock(user.id):
         row = db.one("SELECT * FROM plugin_screener_senders WHERE user_id=? AND email=?", (user.id, email))
         if not row:
             raise HTTPException(404, "No decision for that sender")
@@ -434,7 +443,7 @@ def register(api):
 
     def run_screen(acc, count):
         try:
-            with _lock:
+            with _lock(acc.user_id):
                 store = api.storage(acc.user_id)
                 user = _load_user(acc.user_id, "screener")
                 if user and store.get("on"):

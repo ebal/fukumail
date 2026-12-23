@@ -134,3 +134,26 @@ def test_refuses_unsafe_or_wrong_files():
     big = zipped({"word/document.xml": "<a>" + "x" * (office.MAX_MEMBER + 10) + "</a>"})
     with pytest.raises(office.OfficeError, match="too large"):
         office.preview(big)
+
+
+def test_a_wrong_number_does_not_stop_the_preview():
+    assert office.preview(docx(p("One", num="x")))["blocks"][0]["runs"][0]["text"] == "One"
+    body = '<text:h text:outline-level="big">Title</text:h>'
+    assert office.preview(odf("application/vnd.oasis.opendocument.text", f"<office:text>{body}</office:text>"))["blocks"]
+
+
+def test_locked_and_absurd_files_are_refused_with_a_reason():
+    deep = "<text:span>" * 5000 + "x" + "</text:span>" * 5000
+    nested = odf("application/vnd.oasis.opendocument.text", f"<office:text><text:p>{deep}</text:p></office:text>")
+    locked = bytearray(docx(p("One")))
+    at = 0
+    while (at := locked.find(b"PK\x01\x02", at)) >= 0:       # the "encrypted" bit of every entry
+        locked[at + 8] |= 1
+        at += 4
+    at = 0
+    while (at := locked.find(b"PK\x03\x04", at)) >= 0:
+        locked[at + 6] |= 1
+        at += 4
+    for data in (nested, bytes(locked)):
+        with pytest.raises(office.OfficeError, match="Download it"):
+            office.preview(data)

@@ -27,7 +27,14 @@ CREATE TABLE IF NOT EXISTS plugin_mute_threads (
 MAX_MUTED = 1000          # the oldest are forgotten past this
 MAX_BATCH = 200           # newest Inbox messages looked at after a sync
 INBOX = "INBOX"
-_lock = threading.RLock()
+_locks, _locks_lock = {}, threading.Lock()
+
+
+def _lock(user_id):
+    """One change at a time for each person. Not one for everybody: the work under it talks to
+    their mail server, and a slow one must not keep the others waiting."""
+    with _locks_lock:
+        return _locks.setdefault(user_id, threading.RLock())
 
 
 def imap_accounts(user_id):
@@ -89,7 +96,7 @@ def mute(user, account_id, folder, uid):
     if not found:
         raise HTTPException(404, "That message isn't here any more. Refresh and try again")
     thread, subject = found
-    with _lock:
+    with _lock(user.id):
         db.run("""INSERT INTO plugin_mute_threads(user_id, thread, subject, muted) VALUES (?,?,?,?)
                   ON CONFLICT(user_id, thread) DO UPDATE SET muted=excluded.muted""",
                (user.id, thread, subject[:300], int(time.time())))
@@ -105,7 +112,7 @@ def mute(user, account_id, folder, uid):
 
 def unmute(user, thread, undo=False):
     """Unmute a conversation. With undo, what muting archived goes back to the Inbox."""
-    with _lock:
+    with _lock(user.id):
         row = db.one("SELECT * FROM plugin_mute_threads WHERE user_id=? AND thread=?", (user.id, str(thread or "")))
         if not row:
             raise HTTPException(404, "That conversation isn't muted")
@@ -153,7 +160,7 @@ def register(api):
 
     def run_skip(acc, count):
         try:
-            with _lock:
+            with _lock(acc.user_id):
                 user = _load_user(acc.user_id, "mute")
                 if user:
                     n = skip_inbox(user, acc, count)

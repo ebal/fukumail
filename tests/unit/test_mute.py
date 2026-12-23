@@ -1,5 +1,6 @@
 """Mute a conversation: muting archives the thread's Inbox mail, new replies skip the
 Inbox, Undo brings mail back, and push stays quiet for muted conversations."""
+import threading
 import time
 import types
 
@@ -194,3 +195,26 @@ def test_push_stays_quiet_for_muted_conversations(fresh, monkeypatch):
     put(5, "INBOX", 11, "<hi@x>", subject="Hello there")
     hook(acc(5), "INBOX", 2)
     assert len(sent) == 1 and "Hello there" in str(sent[0]) and "Plans" not in str(sent[0])
+
+
+def test_one_persons_slow_mail_server_does_not_hold_up_the_others(fresh, monkeypatch):
+    put(7, "INBOX", 1, "<y1@x>")
+    stuck, go = threading.Event(), threading.Event()
+
+    def slow(user, a, thread, uids=None):
+        if user.id == 1:
+            stuck.set()
+            go.wait(5)
+        return []
+
+    put(5, "INBOX", 1, "<m1@x>")
+    monkeypatch.setattr(mu, "archive_thread", slow)
+    t = threading.Thread(target=lambda: mu.mute(types.SimpleNamespace(id=1), 5, "INBOX", 1), daemon=True)
+    t.start()
+    assert stuck.wait(3)
+    done = threading.Event()
+    threading.Thread(target=lambda: (mu.mute(types.SimpleNamespace(id=2), 7, "INBOX", 1), done.set()), daemon=True).start()
+    waited = done.wait(2)
+    go.set()
+    t.join(5)
+    assert waited

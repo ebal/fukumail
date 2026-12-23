@@ -8,7 +8,7 @@ FukuMail.plugin('feeds', (app) => {
   let data = null;                 // GET /feeds
   const myPrefs = () => app.prefs.plugin_prefs?.feeds || {};
   const setMyPref = (k, v) => app.setPref('plugin_prefs', { ...(app.prefs.plugin_prefs || {}), feeds: { ...myPrefs(), [k]: v } });
-  const st = { scope: { kind: 'all' }, view: myPrefs().view || 'unread', q: '', items: [], total: 0, open: null, pane: 'list' };
+  const st = { scope: { kind: 'all' }, view: myPrefs().view || 'unread', q: '', items: [], total: 0, more: false, open: null, pane: 'list' };
   let root = null;
 
   async function loadFeeds() {
@@ -72,7 +72,7 @@ FukuMail.plugin('feeds', (app) => {
   }
 
   function listHtml() {
-    const more = st.items.length < st.total;
+    const { more } = st;
     const empty = !data?.feeds.length ? 'No feeds yet.' : st.scope.kind === 'starred' ? 'Nothing starred yet.'
       : st.view === 'unread' ? 'All read. Nice.' : 'No items here yet.';
     return `<div class="fd-list-head">
@@ -132,10 +132,17 @@ FukuMail.plugin('feeds', (app) => {
     });
   }
 
+  // Under Unread, what you read since the list loaded is no longer on the server's list, so
+  // the next page starts that much earlier (Starred: the same for what you unstarred).
+  const stillListed = () => st.items.filter((x) => (viewFor() === 'unread' ? !x.read : viewFor() === 'starred' ? x.starred : true)).length;
+
   async function loadItems({ append = false } = {}) {
-    const res = await api(`${P}/items?${qs({ ...scopeParams(), view: viewFor(), q: st.q || undefined, offset: append ? st.items.length : 0, limit: 50 })}`);
-    st.items = append ? st.items.concat(res.items) : res.items;
+    const offset = append ? stillListed() : 0;
+    const res = await api(`${P}/items?${qs({ ...scopeParams(), view: viewFor(), q: st.q || undefined, offset, limit: 50 })}`);
+    const have = new Set(append ? st.items.map((x) => x.id) : []);
+    st.items = append ? st.items.concat(res.items.filter((x) => !have.has(x.id))) : res.items;
     st.total = res.total;
+    st.more = offset + res.items.length < res.total && res.items.length > 0;
     drawList();
   }
 
@@ -183,7 +190,7 @@ FukuMail.plugin('feeds', (app) => {
     const i = st.items.findIndex((x) => x.id === st.open?.id);
     const next = st.items[i < 0 ? 0 : i + dir];
     if (next) openItem(next.id);
-    else if (dir > 0 && st.items.length < st.total) loadItems({ append: true }).then(() => step(dir));
+    else if (dir > 0 && st.more) loadItems({ append: true }).then(() => step(dir));
   }
 
   async function toggleStar() {
@@ -220,7 +227,7 @@ FukuMail.plugin('feeds', (app) => {
     data = res;
     app.renderSidebar();
     st.items.forEach((x) => { x.read = true; });
-    if (st.view === 'unread') { st.items = []; st.total = 0; }
+    if (st.view === 'unread') { st.items = []; st.total = 0; st.more = false; }
     drawSide(); drawList();
     toast(res.changed ? `${res.changed.toLocaleString()} marked as read in ${label}` : 'Nothing unread there');
   }

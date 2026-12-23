@@ -2,6 +2,7 @@
 except one folder listing per account to learn which folders are Sent, Junk, ...)."""
 import datetime as dt
 import json
+import re
 import time
 from collections import Counter
 
@@ -37,6 +38,8 @@ def _guess_role(folder):
 
 
 def period_bounds(period, tz_minutes=0):
+    if abs(tz_minutes) > 24 * 60:
+        raise HTTPException(400, "tz is the difference to UTC in minutes, such as -120")
     now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=tz_minutes)
     if period == "12m":
         y, m = now.year, now.month - 11
@@ -46,7 +49,9 @@ def period_bounds(period, tz_minutes=0):
         end = now + dt.timedelta(days=1)
         label = "last 12 months"
     else:
-        year = int(period) if str(period).isdigit() else now.year
+        if not re.fullmatch(r"(19|20)[0-9]{2}", period):
+            raise HTTPException(400, "period is 12m or a year such as 2026")
+        year = int(period)
         start = dt.datetime(year, 1, 1, tzinfo=dt.timezone.utc)
         end = dt.datetime(year + 1, 1, 1, tzinfo=dt.timezone.utc)
         label = str(year)

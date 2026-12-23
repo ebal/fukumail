@@ -130,12 +130,25 @@ def kind_of(data):
     return None
 
 
+def _int(value, default):
+    """A number from the file; the default when it's missing or not a number."""
+    try:
+        return int(value or default)
+    except ValueError:
+        return default
+
+
 def preview(data):
-    kind = kind_of(data)
-    if not kind:
-        raise OfficeError("This isn't a Word, Excel, PowerPoint or OpenDocument file.")
-    z = _Zip(data)
-    out = {"docx": _docx, "xlsx": _xlsx, "pptx": _pptx, "odt": _odt, "ods": _ods, "odp": _odp}[kind](z)
+    try:
+        kind = kind_of(data)
+        if not kind:
+            raise OfficeError("This isn't a Word, Excel, PowerPoint or OpenDocument file.")
+        z = _Zip(data)
+        out = {"docx": _docx, "xlsx": _xlsx, "pptx": _pptx, "odt": _odt, "ods": _ods, "odp": _odp}[kind](z)
+    except OfficeError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a password, a damaged zip, text nested thousands deep...
+        raise OfficeError("This file is damaged or protected with a password. Download it to open it.") from exc
     out["format"] = kind
     return out
 
@@ -206,7 +219,7 @@ def _docx(z):
                 num = ppr.find(W + "numPr")
                 if num is not None:
                     lvl = num.find(W + "ilvl")
-                    level = int(lvl.get(W + "val") or 0) if lvl is not None else 0
+                    level = _int(lvl.get(W + "val"), 0) if lvl is not None else 0
             runs = _docx_runs(el)
             if not runs:
                 if blocks and blocks[-1]["t"] != "gap":
@@ -276,11 +289,11 @@ def _date_styles(z):
     fmts = root.find(S + "numFmts")
     for f in (fmts if fmts is not None else []):
         code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", f.get("formatCode") or "").lower()
-        custom[int(f.get("numFmtId") or 0)] = bool(re.search(r"[dy]|m{3,}", code)) or ("m" in code and ("d" in code or "y" in code))
+        custom[_int(f.get("numFmtId"), 0)] = bool(re.search(r"[dy]|m{3,}", code)) or ("m" in code and ("d" in code or "y" in code))
     out = set()
     xfs = root.find(S + "cellXfs")
     for i, xf in enumerate(xfs if xfs is not None else []):
-        fid = int(xf.get("numFmtId") or 0)
+        fid = _int(xf.get("numFmtId"), 0)
         if fid in DATE_FORMATS or custom.get(fid):
             out.add(i)
     return out
@@ -331,13 +344,13 @@ def _xlsx(z):
                     val = "TRUE" if v == "1" else "FALSE"
                 elif t in ("str", "e"):
                     val = v or ""
-                elif v is not None and int(c.get("s") or 0) in dates:
+                elif v is not None and _int(c.get("s"), 0) in dates:
                     val = _excel_date(v, date1904)
                 else:
                     val = _number(v) if v is not None else ""
                 if val != "":
                     cells[col] = val
-            r = int(row.get("r") or len(rows) + 1) - 1
+            r = _int(row.get("r"), len(rows) + 1) - 1
             if cells:
                 while len(rows) < r and len(rows) < MAX_ROWS:
                     rows.append([])            # keep blank rows between filled ones
@@ -388,7 +401,7 @@ def _odf_text(el):
     out = [el.text or ""]
     for ch in el:
         if ch.tag == TX + "s":
-            out.append(" " * min(int(ch.get(TX + "c") or 1), 100))
+            out.append(" " * min(_int(ch.get(TX + "c"), 1), 100))
         elif ch.tag == TX + "tab":
             out.append("\t")
         elif ch.tag == TX + "line-break":
@@ -406,7 +419,7 @@ def _odf_cells(row):
     for c in row:
         if c.tag not in (TB + "table-cell", TB + "covered-table-cell"):
             continue
-        rep = min(int(c.get(TB + "number-columns-repeated") or 1), MAX_COLS)
+        rep = min(_int(c.get(TB + "number-columns-repeated"), 1), MAX_COLS)
         val = "\n".join(_odf_text(p) for p in c.iter(TX + "p")).strip()
         cells += [val] * rep
         if len(cells) >= MAX_COLS:
@@ -420,7 +433,7 @@ def _odf_rows(table):
     rows, truncated = [], False
     for row in table.iter(TB + "table-row"):
         cells = _odf_cells(row)
-        rep = int(row.get(TB + "number-rows-repeated") or 1)
+        rep = _int(row.get(TB + "number-rows-repeated"), 1)
         for _ in range(min(rep, MAX_ROWS) if cells else min(rep, 1)):
             if len(rows) >= MAX_ROWS:
                 truncated = True
@@ -449,7 +462,7 @@ def _odt(z):
             if ch.tag == TX + "h":
                 text = _odf_text(ch).strip()
                 if text:
-                    lvl = int(ch.get(TX + "outline-level") or 1)
+                    lvl = _int(ch.get(TX + "outline-level"), 1)
                     blocks.append({"t": "h", "level": min(lvl + 1, 4), "runs": [{"text": text}]})
             elif ch.tag == TX + "p":
                 text = _odf_text(ch).strip()

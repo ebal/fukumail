@@ -319,3 +319,31 @@ def test_prune_keeps_starred_and_listed(plug):
     plug.inner.prune()
     left = {r["guid"] for r in db.q("SELECT guid FROM plugin_feed_items")}
     assert left == {"e1", "e2", "kept"}       # still in the feed, or starred; "gone" went
+
+
+def test_attachment_details_from_a_feed_are_text(plug):
+    data = plug.call("POST", "/feeds")(body={"url": plug.site + "/rss.xml"}, user=plug.me)
+    item = plug.call("GET", "/items")(feed=data["id"], folder="", view="all", q="", offset=0, limit=1, user=plug.me)["items"][0]
+    db.run("UPDATE plugin_feed_items SET enclosures=? WHERE id=?",
+           ('[{"url": "https://x.example/a?b=1&c=\\"<i>", "type": "x</a><form action=//evil><input>"}]', item["id"]))
+    page = plug.call("GET", "/item/{item_id}/body")(item_id=item["id"], user=plug.me).body.decode()
+    assert "<form" not in page and "<i>" not in page and "x&lt;/a&gt;&lt;form" in page and "a?b=1&amp;c=&quot;" in page
+
+
+def test_wrong_kinds_of_input_get_a_400(plug):
+    for method, path, body in (("POST", "/items/read", {"ids": ["x"]}), ("POST", "/items/read", {"ids": 5}), ("POST", "/items/star", {"id": "x"}),
+                               ("POST", "/items/star", {}), ("POST", "/refresh", {"feed": "x"}), ("POST", "/items/read-all", {"feed": [1]}),
+                               ("POST", "/items/read", {"ids": [10**30]}), ("POST", "/opml", {"text": 5})):
+        with pytest.raises(HTTPException) as err:
+            plug.call(method, path)(body=body, user=plug.me)
+        assert err.value.status_code in (400, 404), (path, body)
+
+
+def test_opml_with_folders_in_folders():
+    text = ('<opml><body><outline text="A"><outline xmlUrl="https://1.example/"/><outline text="B"><outline xmlUrl="https://2.example/"/></outline>'
+            '<outline xmlUrl="https://3.example/"/></outline><outline xmlUrl="https://4.example/"/></body></opml>')
+    assert [(f["url"][8], f["folder"]) for f in lib.opml_import(text)] == [("1", "A"), ("2", "B"), ("3", "A"), ("4", "")]
+    deep = "<opml><body>" + '<outline text="x">' * 5000 + '<outline xmlUrl="https://1.example/"/>' + "</outline>" * 5000 + "</body></opml>"
+    assert len(lib.opml_import(deep)) == 1
+    with pytest.raises(lib.FeedError, match="DOCTYPE"):
+        lib.opml_import("<!--" + " " * 5000 + "--><!DOCTYPE x><opml/>")

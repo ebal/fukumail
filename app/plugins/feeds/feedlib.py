@@ -277,7 +277,7 @@ def opml_export(feeds, title="FukuMail feeds"):
 
 def opml_import(text):
     """[{url, title, folder}] from OPML. Nested outlines become the folder name."""
-    if re.search(r"<!(DOCTYPE|ENTITY)", text[:4000], re.I):
+    if re.search(r"<!(DOCTYPE|ENTITY)", text, re.I):
         raise FeedError("OPML files with DOCTYPE or ENTITY declarations aren't accepted")
     try:
         root = ElementTree.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
@@ -286,15 +286,14 @@ def opml_import(text):
     body = root.find("body")
     out = []
 
-    def walk(node, folder):
-        for o in node.findall("outline"):
-            url = o.get("xmlUrl") or o.get("xmlurl")
-            name = o.get("title") or o.get("text") or ""
-            if url:
-                out.append({"url": url.strip(), "title": name.strip(), "folder": folder})
-            else:
-                walk(o, (name or folder).strip())
-
-    if body is not None:
-        walk(body, "")
+    # In document order, without recursion: the file decides how deep folders nest.
+    todo = [(o, "") for o in reversed(body.findall("outline"))] if body is not None else []
+    while todo:
+        o, folder = todo.pop()
+        url = o.get("xmlUrl") or o.get("xmlurl")
+        name = o.get("title") or o.get("text") or ""
+        if url:
+            out.append({"url": url.strip(), "title": name.strip(), "folder": folder})
+        else:
+            todo += [(x, (name or folder).strip()) for x in reversed(o.findall("outline"))]
     return out

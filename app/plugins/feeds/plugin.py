@@ -203,11 +203,20 @@ def register(api):
                 "folders": sorted({f["folder"] for f in feeds if f["folder"]}, key=str.lower),
                 "refresh_minutes": interval() // 60}
 
+    def number(value, name):
+        try:
+            n = int(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(400, f"{name} should be a number") from exc
+        if not 0 <= n < 2**63:
+            raise HTTPException(400, f"{name} should be a number")
+        return n
+
     def scope(user, feed=None, folder=None, view="unread", q=""):
         where, params = ["f.user_id=?"], [user.id]
         if feed:
             where.append("f.id=?")
-            params.append(int(feed))
+            params.append(number(feed, "feed"))
         elif folder is not None and folder != "":
             where.append("f.folder=?")
             params.append(folder)
@@ -247,7 +256,9 @@ def register(api):
         return row
 
     def set_read(user, ids, read=True):
-        ids = [int(i) for i in ids][:1000]
+        if not isinstance(ids, list):
+            raise HTTPException(400, "ids is a list of item numbers")
+        ids = [number(i, "ids") for i in ids[:1000]]
         if not ids:
             return 0
         marks = ",".join("?" * len(ids))
@@ -310,9 +321,10 @@ def register(api):
     def refresh(body: dict = Body(default={}), user=Depends(current_user)):
         """{feed?}: fetch one feed, or all of yours, now."""
         if body.get("feed"):
-            own_feed(user, int(body["feed"]))
+            feed_id = number(body["feed"], "feed")
+            own_feed(user, feed_id)
             try:
-                added = refresh_one(int(body["feed"]))
+                added = refresh_one(feed_id)
             except FeedError as exc:
                 raise HTTPException(502, str(exc)) from exc
         else:
@@ -339,14 +351,14 @@ def register(api):
         r = own_item(user, item_id)
         body = r["content"] or f"<p>{html.escape(r['summary'])}</p>"
         for enc in json.loads(r["enclosures"] or "[]"):
-            url = (enc.get("url") or "").replace('"', "%22")
+            url = html.escape(enc.get("url") or "")
             if not url.startswith(("https://", "http://")):
                 continue
             kind = (enc.get("type") or "").split("/")[0]
             if kind in ("audio", "video"):
                 body += f'<p><{kind} controls preload="none" src="{url}" style="width:100%"></{kind}></p>'
             else:
-                body += f'<p><a href="{url}">Attachment ({enc.get("type") or "file"})</a></p>'
+                body += f'<p><a href="{url}">Attachment ({html.escape(str(enc.get("type") or "file"))})</a></p>'
         remote = "https: http:" if setting("images", True) else ""
         csp = (f"default-src 'none'; img-src 'self' data: {remote}; style-src 'unsafe-inline'; "
                f"media-src {remote or chr(39) + 'none' + chr(39)}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; "
@@ -371,8 +383,9 @@ def register(api):
     @api.router.post("/items/star")
     def star(body: dict = Body(...), user=Depends(current_user)):
         """{id, starred}: starred items are kept however old they get."""
-        own_item(user, int(body.get("id") or 0))
-        db.run("UPDATE plugin_feed_items SET starred=? WHERE id=?", (int(bool(body.get("starred", True))), int(body["id"])))
+        item_id = number(body.get("id"), "id")
+        own_item(user, item_id)
+        db.run("UPDATE plugin_feed_items SET starred=? WHERE id=?", (int(bool(body.get("starred", True))), item_id))
         return {"ok": True}
 
     @api.router.get("/opml")
@@ -386,6 +399,8 @@ def register(api):
         """{text}: an OPML file's contents. Feeds are added at once and fetched in the
         background within a minute."""
         text = body.get("text") or ""
+        if not isinstance(text, str):
+            raise HTTPException(400, "text is the contents of an OPML file")
         if len(text) > 2_000_000:
             raise HTTPException(400, "That file is too large")
         try:
