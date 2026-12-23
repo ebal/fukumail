@@ -324,6 +324,68 @@ def check_reply_quotes_names(page):
     page.wait_for_selector(".compose", state="detached", timeout=15000)
 
 
+def rows(page):
+    """The subjects in the list, top to bottom."""
+    return page.eval_on_selector_all("#list li.msg .subject", "els => els.map((e) => e.textContent.trim())")
+
+
+def go(page, role):
+    page.keyboard.press("g")
+    page.keyboard.press({"inbox": "i", "sent": "s"}[role])
+    page.wait_for_timeout(1500)
+
+
+def undo(page, nth):
+    page.locator(".toast button", has_text="Undo").nth(nth).click()
+    page.wait_for_timeout(600)
+
+
+def check_move_shortcut(page):
+    """v opens the folder list for the open message."""
+    go(page, "inbox")
+    page.locator("li.msg").first.click()
+    page.wait_for_selector("#reader-bar [data-act=archive]", timeout=15000)
+    page.keyboard.press("v")
+    page.wait_for_selector(".menu .menu-input", timeout=3000)
+    page.keyboard.press("Escape")
+
+
+def check_undo_puts_back_only_its_own(page):
+    """Undo brings back its own messages, in their own folder, and leaves the rest alone."""
+    go(page, "sent")
+    sent = rows(page)
+    go(page, "inbox")
+    before = rows(page)
+    assert len(before) > 3 and sent, "the demo mail is missing"
+
+    def archive(n):
+        page.locator("li.msg").nth(n).click()
+        page.wait_for_timeout(300)
+        page.keyboard.press("e")
+        page.wait_for_timeout(200)
+
+    archive(1)
+    archive(1)
+    assert rows(page) == before[:1] + before[3:], "archived messages stay in the list"
+    undo(page, 0)
+    assert rows(page) == before[:2] + before[3:], f"undoing one of two: {rows(page)[:4]}"
+    undo(page, 0)
+    assert rows(page) == before, f"undoing both: {rows(page)[:4]}"
+
+    archive(2)
+    archive(1)
+    undo(page, 0)
+    undo(page, 0)
+    assert rows(page) == before, f"undoing both, the lower one first: {rows(page)[:4]}"
+
+    archive(1)
+    go(page, "sent")
+    undo(page, 0)
+    assert rows(page) == sent, f"an Inbox message is in Sent: {rows(page)[:3]}"
+    go(page, "inbox")
+    assert rows(page) == before, "the message is not back in the Inbox"
+
+
 def recipients(page):
     return page.evaluate("[...document.querySelectorAll('.compose .recips')[0].querySelectorAll('.recip')].map((r) => "
                          "(r.classList.contains('invalid') ? '! ' : '') + r.firstChild.textContent + ' | ' + r.title)")
@@ -412,6 +474,8 @@ CHECKS = [
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
     ("a reply goes to nobody named in a name", check_reply_quotes_names),
     ("a name with a comma is one recipient", check_names_with_commas),
+    ("v opens the folder list", check_move_shortcut),
+    ("undo puts back only its own messages", check_undo_puts_back_only_its_own),
 ]
 
 PHONE_CHECKS = [

@@ -2,7 +2,7 @@ import { api, cached, qs } from './api.js';
 import { icon, injectSprite, ROLE_ICONS } from './icons.js';
 import { store } from './store.js';
 import {
-  $, $$, esc, debounce, avatar, displayName, shortDate, longDate, fileSize, textToHtml, toast, menu,
+  $, $$, esc, decode, debounce, avatar, displayName, shortDate, longDate, fileSize, textToHtml, toast, menu,
   setClock, getClock, clockOptions, timeOf,
   closeMenu, hashIndex, installTooltips,
 } from './util.js';
@@ -410,15 +410,18 @@ function listUrl(offset, limit = 50) {
 async function loadList({ append = false, silent = false } = {}) {
   if (S.cur.view) return;
   const token = ++S.list.token;
-  const offset = append ? S.list.raw.length : 0;
+  // Messages waiting for their Undo time are still on the server's list.
+  const offset = append ? S.list.raw.length + pendingHere() : 0;
   const { q, url, deep } = listUrl(offset);
   const use = (res) => {
     S.list.searched = !q ? '' : deep ? 'server' : res.local ? 'index' : '';
     const gone = pendingKeys();
-    const fresh = gone.size ? res.items.filter((i) => !gone.has(keyOf(i))) : res.items;
+    const have = new Set(append ? S.list.raw.map(keyOf) : []);      // new mail pushed some to the next page
+    const fresh = res.items.filter((i) => !gone.has(keyOf(i)) && !have.has(keyOf(i)));
+    const hidden = res.items.filter((i) => gone.has(keyOf(i))).length;
     S.list.raw = append ? S.list.raw.concat(fresh) : fresh;
     S.list.items = transform(S.list.raw);
-    S.list.total = Math.max(0, res.total - (res.items.length - fresh.length));
+    S.list.total = Math.max(0, res.total - Math.max(hidden, pendingHere()));
   };
   // A list saved on this device shows at once (no skeleton); the server's answer replaces it.
   let shown = false;
@@ -442,7 +445,7 @@ async function loadList({ append = false, silent = false } = {}) {
       S.list.error = e.offline ? 'You are offline, and this folder isn\'t saved on this device yet.' : e.message;
     }
   } finally {
-    S.list.loading = false;
+    if (token === S.list.token) S.list.loading = false;
   }
   renderList();
   emit('list', { items: S.list.items, folder: S.cur });
@@ -590,7 +593,7 @@ function renderBulk() {
     <span class="count">${n.toLocaleString()}<span class="count-word"> selected</span></span>
     <button class="icon-btn" data-act="archive" aria-label="Archive" data-tip="Archive">${icon('archive')}</button>
     ${junkButton()}
-    <button class="icon-btn danger" data-act="trash" aria-label="Delete" data-tip="${deleteLabel()}">${icon('trash')}</button>
+    <button class="icon-btn danger" data-act="trash" aria-label="Delete" data-tip="${esc(deleteLabel())}">${icon('trash')}</button>
     <button class="icon-btn" data-act="move" aria-label="Move to" data-tip="Move">${icon('folder')}</button>
     <button class="icon-btn" data-act="tag" aria-label="Tag" data-tip="Tag">${icon('tag')}</button>
     <button class="icon-btn" data-act="read" aria-label="Mark read" data-tip="Read / unread">${icon('mailopen')}</button>
@@ -667,12 +670,14 @@ function groups(items) {
 function deferred(items, label, run) {
   if (!items.length) return;
   const keys = items.map(keyOf);
-  const snapshot = S.list.raw.slice();
-  const total = S.list.total;
+  const before = S.list.raw.slice();
+  const where = listing();
   removeItems(keys);
   adjustUnread(items, -1);       // the sidebar badge drops at once, before the server is told
   const id = Math.random().toString(36).slice(2);
   const exec = async () => {
+    if (!S.pending.has(id) || S.pending.get(id).sent) return;
+    S.pending.get(id).sent = true;
     try { await run(); } catch (e) { handleOpError(e, run); }
     S.pending.delete(id);
     // Once the last pending action is done, reload the list and the counts from the server,
@@ -680,19 +685,50 @@ function deferred(items, label, run) {
     if (!S.pending.size) refreshAfterAction(); else refreshCountsSoon();
   };
   const timer = setTimeout(exec, 4500);
-  S.pending.set(id, { timer, exec, keys });
+  S.pending.set(id, { timer, exec, keys, where, before });
   toast(label, {
     action: 'Undo', timeout: 4400,
     onAction: () => {
+      // Told to the server already (the page was hidden meanwhile): too late.
+      if (!S.pending.has(id) || S.pending.get(id).sent) { toast('Too late to undo: it\'s done already', { error: true }); return; }
       clearTimeout(timer);
+      const mine = S.pending.get(id).before;
       S.pending.delete(id);
-      S.list.raw = snapshot;
-      S.list.items = transform(snapshot);
-      S.list.total = total;
-      renderList();
+      // Others still waiting must know where these go, or a second Undo mixes up the order.
+      for (const p of S.pending.values()) if (p.where === where) p.before = withRows(p.before, mine, keys);
+      if (listing() === where) putBack(mine, keys);
       loadFolders();
     },
   });
+}
+
+// Which list is on screen: an Undo puts rows back only into the list they came from.
+const listing = () => JSON.stringify([S.cur.view, S.cur.account, S.cur.folder, S.filters.has('everywhere'), buildQuery()]);
+
+// How many messages of this list wait for their Undo time.
+const pendingHere = () => [...S.pending.values()].filter((p) => p.where === listing()).reduce((n, p) => n + p.keys.length, 0);
+
+// `rows` with the messages `keys` back where they were in `before`.
+function withRows(rows, before, keys) {
+  const back = new Set(keys);
+  const have = new Set(rows.map(keyOf));
+  const out = rows.slice();
+  let pos = 0;
+  for (const i of before) {
+    const k = keyOf(i);
+    if (have.has(k)) pos = out.findIndex((x) => keyOf(x) === k) + 1;
+    else if (back.has(k)) { out.splice(pos, 0, i); pos += 1; }
+  }
+  return out;
+}
+
+// Put removed messages back among whatever the list holds by now.
+function putBack(before, keys) {
+  const raw = withRows(S.list.raw, before, keys);
+  S.list.total += raw.length - S.list.raw.length;
+  S.list.raw = raw;
+  S.list.items = transform(raw);
+  renderList();
 }
 
 // Messages removed by an action still waiting for its Undo time: a reload (live update,
@@ -720,8 +756,11 @@ function refreshAfterAction() {
   if (!S.cur.view && !S.checked.size && S.list.raw.length <= 50) loadList({ silent: true });
 }
 
+let leaving = false;
 function flushPending() {
+  leaving = true;                 // the page may be going away: the requests must outlive it
   for (const [, p] of S.pending) { clearTimeout(p.timer); p.exec(); }
+  leaving = false;
 }
 
 async function handleOpError(e, retry) {
@@ -736,12 +775,14 @@ async function handleOpError(e, retry) {
 }
 
 function op(path, body) {
-  const fn = () => api(path, { method: 'POST', body });
+  // Browsers refuse keepalive for large requests (64 KB).
+  const fn = () => api(path, { method: 'POST', body, keepalive: leaving && JSON.stringify(body).length < 60000 });
   fn.op = { path, body };
   return fn;
 }
 
 async function runOps(fns) {
+  if (leaving) { await Promise.all(fns.map((fn) => fn().catch((e) => handleOpError(e, fn)))); return; }
   for (const fn of fns) {
     try { await fn(); } catch (e) { await handleOpError(e, fn); if (!e.offline) return; }
   }
@@ -889,7 +930,10 @@ async function setFlag(flag, value, items = selection()) {
     const li = S.list.items.find((x) => keyOf(x) === keyOf(i) || (x.members || []).some((m) => keyOf(m) === keyOf(i)));
     if (li) { if (keyOf(li) === keyOf(i) || field === 'seen' && li.members?.every((m) => m[field] === value)) li[field] = value; updateRow(li); }
   }
-  if (S.open && items.some((i) => keyOf(i) === S.open.key)) { S.open.msg[field] = value; renderReaderBar(); }
+  if (S.open && items.some((i) => keyOf(i) === S.open.key)) {
+    if (S.open.msg) S.open.msg[field] = value;        // null while it's still loading
+    renderReaderBar();
+  }
   await runOps(groups(items).map((g) => op('/api/messages/flags', { ...g, [value ? 'add' : 'remove']: [flag] })));
   refreshCountsSoon();
 }
@@ -1335,7 +1379,7 @@ function renderBody(opts = {}) {
       if (!doc) return;
       doc.addEventListener('click', (e) => {
         const a = e.target.closest && e.target.closest('a[href^="mailto:"]');
-        if (a) { e.preventDefault(); compose({ to: [decodeURIComponent(a.getAttribute('href').slice(7).split('?')[0])] }); }
+        if (a) { e.preventDefault(); compose({ to: [decode(a.getAttribute('href').slice(7).split('?')[0])] }); }
       });
       doc.addEventListener('keydown', (e) => document.dispatchEvent(new KeyboardEvent('keydown', e)));
       emit('body', { msg, mode: 'html', doc, el: doc.body, frame });
@@ -2183,7 +2227,8 @@ const appApi = {
   },
   util: { textToHtml, displayName, shortDate, longDate, avatar, fileSize, debounce, hashIndex, timeOf, clockOptions, clock: getClock },
   renderList, loadList, expand,
-  relist() { S.list.items = transform(S.list.raw); renderList(); },   // run the list transforms again (a plugin's data changed) moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
+  relist() { S.list.items = transform(S.list.raw); renderList(); },   // run the list transforms again (a plugin's data changed)
+  moveMenu: (a) => moveMenu(a || $('[data-act="move"]') || el.list),
   tagMenu: (a) => tagMenu(a || $('[data-act="tag"]') || el.list),
   toggleRead: () => setFlag('\\Seen'), toggleFlag: () => setFlag('\\Flagged'), setFlag, tagItems,
   toggleFocus, setViewMode, goRole, goFolder, selectAll, selection, toggleCheck, keyOf, itemByKey, refresh: () => { loadFolders(); loadList(); },
@@ -2309,8 +2354,7 @@ async function boot() {
 
 // The folder in the address (#folder@account), or the Inbox.
 function openFirstFolder(address = location.hash) {
-  const hash = decodeURIComponent(address.slice(1));
-  const [hf, ha] = hash.split('@');
+  const [, hf, ha] = decode(address.slice(1)).match(/^(.*?)(?:@(\d+))?$/s);      // a folder's name may have an @ too
   const f = allFolders().find((x) => x.id === hf && (!ha || String(x.account) === ha)) || allFolders().find((x) => x.role === 'inbox');
   if (f) goFolder({ account: f.account, folder: f.id, label: f.role === 'inbox' ? 'Inbox' : f.name, role: f.role });
   else { S.cur.account = S.accounts[0]?.id; loadList(); }

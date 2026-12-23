@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Sender trust: an address chosen by the sender can no longer pass for a check result. A
+  message from `"dkim=pass"@example.org` could show as verified, also in the Junk report and
+  Triage. Results now count only where your mail server writes them.
+- Feeds: the type and address of a feed's attachments are shown as text, not as HTML.
+
+### Added
+
+- Filters: "domain is" and "domain isn't" compare the domain of From, To or Cc, with the
+  domains under it.
+
+### Changed
+
+- Junk report: "Always send mail from this domain to Junk" matches that domain and the ones
+  under it. For `shop.co` it also caught `shop.com`. Filters made earlier are corrected the next
+  time you add or remove one on the Junk report.
+
+### Fixed
+
+- Contacts: saving a contact keeps everything you didn't change. It used to drop second
+  addresses and websites, the parts of a name or company, and labels.
+- Calendar: moving a repeating event to another day moves all of it, with its deleted and
+  separately changed dates. Making one all-day no longer drops the earlier ones.
+- Calendar: deleting one date of a repeating event is written in the event's own time zone, so
+  other calendar apps leave it out too. One that was moved on its own can be deleted.
+- Calendar: one damaged event no longer hides every calendar, and an event that repeats every
+  second no longer keeps the server busy.
+- Calendar: invitations without an ID no longer overwrite each other.
+- Undo after Archive, Move, Junk or Delete puts back only its own messages, and only in the
+  folder they came from. It says so when it is too late.
+- An action still waiting for its Undo time is no longer lost when you close the tab.
+- The `v` shortcut opens "Move to folder" again.
+- "Load more" no longer repeats or skips messages, and in Feeds no longer skips unread items.
+- Marking or tagging a message while it is still loading works.
+- Links to folders with `@` in their name open that folder, and a broken `mailto:` link opens a
+  new message.
+- Sender trust: when a domain's DNS doesn't answer, it says so instead of showing a bad grade
+  for a day, and the message opens without a long wait.
+- Junk report: a mail server that doesn't answer no longer stops the scan for everyone, and
+  its messages are tried again.
+- Mute and Screener: one slow mail server no longer keeps other people waiting.
+- Attachment preview: damaged and password-protected Office files say so, and a wrong number
+  inside a file no longer stops its preview.
+- Mail Wrapped and Feeds answer wrong input with a clear message instead of an error 500.
+- Admin: a button whose request fails shows why.
+
 ## [0.44.9] - 2026-12-23
 
 ### Fixed

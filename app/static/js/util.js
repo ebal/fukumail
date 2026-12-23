@@ -4,6 +4,8 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// decodeURIComponent that keeps text it can't decode ("100%") instead of throwing.
+export const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 export function debounce(fn, ms) {

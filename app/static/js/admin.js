@@ -43,7 +43,7 @@ function field(f) {
   } else if (f.type === 'list') {
     control = `<textarea class="textarea" id="${id}" data-key="${f.key}" data-type="list" rows="3" placeholder="One per line">${esc((val || []).join('\n'))}</textarea>`;
   } else {
-    control = `<input class="input" id="${id}" data-key="${f.key}" ${f.type === 'number' ? 'type="number" data-type="number"' : ''} ${f.type === 'password' ? 'type="password"' : ''} value="${esc(val ?? '')}" placeholder="${esc(f.placeholder || '')}">`;
+    control = `<input class="input" id="${id}" data-key="${f.key}" ${f.type === 'number' ? 'type="number" data-type="number" required' : ''} ${f.type === 'password' ? 'type="password"' : ''} value="${esc(val ?? '')}" placeholder="${esc(f.placeholder || '')}">`;
   }
   return `<div class="field"><label for="${id}">${esc(f.label)}${badge}</label>${control}${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}${f.after || ''}</div>`;
 }
@@ -387,7 +387,7 @@ function shell() {
       <button class="nav-item" data-logout>${icon('logout')}<span>Sign out</span></button>
     </nav><main class="admin-main"></main></div>`;
 
-  root.addEventListener('click', async (e) => {
+  const click = async (e) => {
     const t = e.target.closest('[data-notice-action], [data-page], [data-go], [data-test], [data-reset], [data-reload], [data-reset-all], [data-del-user], [data-two-step], [data-user-action], [data-logout], [data-cfg-fold], [data-cfg-copy], [data-use-url]');
     if (!t) return;
     if (t.dataset.noticeAction) {    // a plugin notice's button (update-check: Check now), then draw the page again
@@ -460,7 +460,8 @@ function shell() {
       await api('/api/admin/logout', { method: 'POST' });
       location.reload();
     }
-  });
+  };
+  root.addEventListener('click', (e) => { click(e).catch((err) => toast(err.message, { error: true })); });
 
   root.addEventListener('submit', async (e) => {
     e.preventDefault();
