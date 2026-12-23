@@ -567,61 +567,67 @@ class ImapBackend:
 
     # -- folders --
     def folders(self):
+        """Every folder with its role and its unread and total counts (one STATUS each)."""
         def work(conn):
-            typ, data = conn.list()
-            if typ != "OK":
-                raise MailError("Can't list folders")
-            folders = []
-            items = list(data or [])
-            i = 0
-            while i < len(items):
-                item = items[i]
-                if isinstance(item, tuple):
-                    line, name = item[0].decode("utf-8", "replace"), item[1].decode("utf-8", "replace")
-                    m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) ', line)
-                elif item is None:
-                    i += 1
-                    continue
-                else:
-                    line = item.decode("utf-8", "replace")
-                    m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) (?P<name>.+)$', line)
-                    name = m.group("name") if m else None
-                i += 1
-                if not m or name is None:
-                    continue
-                name = name.strip()
-                if name.startswith('"') and name.endswith('"'):
-                    name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-                flags = m.group("flags").split()
-                delim = m.group("delim").strip('"') if m.group("delim") != "NIL" else ""
-                lower_flags = {f.lower() for f in flags}
-                if "\\noselect" in lower_flags or "\\nonexistent" in lower_flags:
-                    continue
-                decoded = utf7_decode(name)
-                parts = decoded.split(delim) if delim else [decoded]
-                folders.append({
-                    "id": name,
-                    "name": parts[-1],
-                    "path": decoded,
-                    "depth": len(parts) - 1,
-                    "role": self._role(name, decoded, lower_flags),
-                    "delim": delim,
-                    "special_flags": flags,
-                })
-            # Only the first folder found gets a role, so there's one Sent, one Trash...
-            seen_roles = set()
-            for f in sorted(folders, key=lambda f: "\\" not in " ".join(f["special_flags"])):
-                if f["role"] in seen_roles:
-                    f["role"] = None
-                elif f["role"]:
-                    seen_roles.add(f["role"])
+            folders = self._list(conn)
             for f in folders:
                 f["unread"], f["total"] = self._status(conn, f["id"])
-                del f["special_flags"]
-            folders.sort(key=lambda f: (ROLE_ORDER.get(f["role"], 4), f["path"].lower()))
             return folders
-
         return self.run(work)
+
+    def _list(self, conn):
+        """The folders without counts: a single LIST, however many there are."""
+        typ, data = conn.list()
+        if typ != "OK":
+            raise MailError("Can't list folders")
+        folders = []
+        items = list(data or [])
+        i = 0
+        while i < len(items):
+            item = items[i]
+            if isinstance(item, tuple):
+                line, name = item[0].decode("utf-8", "replace"), item[1].decode("utf-8", "replace")
+                m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) ', line)
+            elif item is None:
+                i += 1
+                continue
+            else:
+                line = item.decode("utf-8", "replace")
+                m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) (?P<name>.+)$', line)
+                name = m.group("name") if m else None
+            i += 1
+            if not m or name is None:
+                continue
+            name = name.strip()
+            if name.startswith('"') and name.endswith('"'):
+                name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+            flags = m.group("flags").split()
+            delim = m.group("delim").strip('"') if m.group("delim") != "NIL" else ""
+            lower_flags = {f.lower() for f in flags}
+            if "\\noselect" in lower_flags or "\\nonexistent" in lower_flags:
+                continue
+            decoded = utf7_decode(name)
+            parts = decoded.split(delim) if delim else [decoded]
+            folders.append({
+                "id": name,
+                "name": parts[-1],
+                "path": decoded,
+                "depth": len(parts) - 1,
+                "role": self._role(name, decoded, lower_flags),
+                "delim": delim,
+                "special_flags": flags,
+            })
+        # Only the first folder found gets a role, so there's one Sent, one Trash...
+        seen_roles = set()
+        for f in sorted(folders, key=lambda f: "\\" not in " ".join(f["special_flags"])):
+            if f["role"] in seen_roles:
+                f["role"] = None
+            elif f["role"]:
+                seen_roles.add(f["role"])
+        for f in folders:
+            del f["special_flags"]
+        folders.sort(key=lambda f: (ROLE_ORDER.get(f["role"], 4), f["path"].lower()))
+        return folders
 
     @staticmethod
     def _role(raw, decoded, flags):
@@ -660,7 +666,7 @@ class ImapBackend:
         return 0, 0
 
     def role_folder(self, role, create_name=None):
-        for f in self.folders():
+        for f in self.run(self._list):
             if f["role"] == role:
                 return f["id"]
         if create_name:

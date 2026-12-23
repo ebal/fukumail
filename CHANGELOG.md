@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending, saving a draft and deleting are quicker on accounts with many folders: FukuMail no
+  longer asks for the message counts of every folder just to find Sent, Drafts or Trash.
+
 ## [0.44.7] - 2026-12-23
 
 ### Fixed
