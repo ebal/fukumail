@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Undo send**: a message that was being sent when FukuMail restarted is saved to Drafts with
+  its attachments, and a notice in your Inbox says it may have gone out. It used to be deleted
+  10 minutes later.
+- **Undo send**: when a message can't be sent and Drafts can't be reached either, FukuMail
+  keeps it and tries again until it is in Drafts. It used to lose the attachments at once and
+  the text soon after.
+
 ## [0.44.6] - 2026-12-23
 
 ### Fixed

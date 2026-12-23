@@ -7,7 +7,9 @@ phone locks right after Send (iOS pauses a page's timers in the background).
 
 - Undo works while the message is still waiting; once it is being sent, it is too late.
 - A message that can't be sent is saved to Drafts, so nothing is lost even if the page
-  that sent it is gone.
+  that sent it is gone. When Drafts can't be reached either, it stays here, and that is
+  tried again until it works. The same goes for one that was being sent when FukuMail
+  stopped: it may have gone out, so it is never sent again without asking.
 - A background thread checks every second. Finished entries are kept 10 minutes, so the
   page can read the result, then removed.
 """
@@ -29,7 +31,7 @@ CREATE TABLE IF NOT EXISTS plugin_undo_send (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     send_at INTEGER NOT NULL,
     payload TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'waiting',      -- waiting | sending | sent | failed
+    status TEXT NOT NULL DEFAULT 'waiting',      -- waiting | sending | sent | failed | maybe; still to be saved to Drafts: unsaved | unsure
     result TEXT NOT NULL DEFAULT '',             -- a warning when sent, the error when failed
     created INTEGER NOT NULL
 );
@@ -46,6 +48,10 @@ CREATE TABLE IF NOT EXISTS plugin_undo_send_files (
 
 CHOICES = (5, 10, 20, 30)   # seconds people can pick
 KEEP = 600                  # seconds a finished entry stays readable
+RETRY_FIRST, RETRY_MOST = 60, 3600      # seconds between tries to save to Drafts: doubles each time
+GIVE_UP = 30 * 86400        # by then its mail account is gone for good
+RESTARTED = "FukuMail restarted while sending your message, so it may or may not have been sent."
+_tries = {}                 # hold id -> (failed tries to save it, not before); a restart tries at once
 
 
 def delay(value, default):
@@ -102,7 +108,8 @@ def status(user, hid):
     row = db.one("SELECT status, result, send_at FROM plugin_undo_send WHERE id=? AND user_id=?", (hid, user.id))
     if not row:
         raise HTTPException(404, "That message is no longer held")
-    return {"status": row["status"], "result": row["result"], "send_at": row["send_at"]}
+    state = {"unsaved": "failed", "unsure": "maybe"}.get(row["status"], row["status"])
+    return {"status": state, "result": row["result"], "send_at": row["send_at"]}
 
 
 def _detail(exc):
@@ -121,8 +128,22 @@ def send_due(log, now=None, run=_now):
         if not db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=? AND status='waiting'", (r["id"],)).rowcount:
             continue                                            # taken back a moment ago
         run(_send_held, log, r)
-    db.run("DELETE FROM plugin_undo_send WHERE status IN ('sent', 'failed') AND send_at<?", (now - KEEP,))
+    db.run("DELETE FROM plugin_undo_send WHERE status IN ('sent', 'failed', 'maybe') AND send_at<?", (now - KEEP,))
     return len(rows)
+
+
+def _files(hid):
+    return [(f["name"], f["type"], f["data"]) for f in
+            db.q("SELECT name, type, data FROM plugin_undo_send_files WHERE hold_id=? ORDER BY n", (hid,))]
+
+
+def _unconfirmed(exc):
+    """True when this failed send may have gone out all the same."""
+    while exc:
+        if isinstance(exc, smtp.Unconfirmed):
+            return True
+        exc = exc.__cause__
+    return False
 
 
 def _send_held(log, r):
@@ -130,25 +151,32 @@ def _send_held(log, r):
     row = db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (r["id"],))
     payload = json.loads(row["payload"])
     send_id = payload.pop("send_id", None)                  # claimed in hold()
-    files = [(f["name"], f["type"], f["data"]) for f in
-             db.q("SELECT name, type, data FROM plugin_undo_send_files WHERE hold_id=? ORDER BY n", (r["id"],))]
+    files = _files(r["id"])
     user = _load_user(r["user_id"], "plugin")
     try:
         if not user:
             raise RuntimeError("the account is gone")
         res = service.send(user, payload, files) or {}
     except Exception as exc:
-        error = _detail(exc)
+        error, maybe = _detail(exc), _unconfirmed(exc)
+        state = "maybe" if maybe else "failed"
         try:
             if user:
                 service.save_draft(user, payload, files)
                 error += ". It's saved in Drafts."
         except Exception as draft_exc:
-            error += f". Saving it to Drafts failed too: {_detail(draft_exc)}"
-        db.run("UPDATE plugin_undo_send SET status='failed', result=? WHERE id=?", (error[:500], r["id"]))
+            error += f". Saving it to Drafts failed too ({_detail(draft_exc)}): FukuMail keeps it and tries again."
+            state = "unsure" if maybe else "unsaved"
+            _tries[r["id"]] = (1, time.time() + RETRY_FIRST)
+        db.run("UPDATE plugin_undo_send SET status=?, result=? WHERE id=?", (state, error[:500], r["id"]))
         log.warning("Held message %s wasn't sent: %s", r["id"], error)
         if send_id and user:
-            service.release_send(user, send_id)
+            if maybe:
+                service.finish_send(user, send_id, {"ok": True, "unconfirmed": True, "refused": [], "warning": error})
+            else:
+                service.release_send(user, send_id)
+        if state in ("unsaved", "unsure"):
+            return                                          # its files are still needed
     else:       # outside the try: a problem writing this down must not turn a sent message into a draft
         if send_id:
             service.finish_send(user, send_id, res)
@@ -156,18 +184,65 @@ def _send_held(log, r):
     db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
 
 
+def save_unsent(log, now=None, run=_now):
+    """Save what couldn't be sent, nor saved to Drafts yet, each through run()."""
+    now = now or time.time()
+    db.run("DELETE FROM plugin_undo_send WHERE status IN ('unsaved', 'unsure') AND send_at<?", (int(now - GIVE_UP),))
+    for r in db.q("SELECT id, user_id, status, result FROM plugin_undo_send WHERE status IN ('unsaved', 'unsure') ORDER BY send_at"):
+        failures, not_before = _tries.get(r["id"], (0, 0))
+        if not_before <= now:
+            _tries[r["id"]] = (failures, float("inf"))      # one at a time
+            run(_save_unsent, log, r, now)
+
+
+def _save_unsent(log, r, now):
+    failures = _tries[r["id"]][0]
+    maybe = r["status"] == "unsure"
+    try:
+        payload = json.loads(db.one("SELECT payload FROM plugin_undo_send WHERE id=?", (r["id"],))["payload"])
+        send_id = payload.pop("send_id", None)
+        user = _load_user(r["user_id"], "plugin")
+        if not user:
+            raise RuntimeError("the account is gone")
+        why = RESTARTED if r["result"] == RESTARTED else (
+            "The mail server didn't confirm your message, so it may or may not have been sent." if maybe else "Your message couldn't be sent.")
+        service.keep_unsent(user, payload, _files(r["id"]), why, maybe)
+    except Exception as exc:
+        _tries[r["id"]] = (failures + 1, now + min(RETRY_MOST, RETRY_FIRST * 2 ** min(failures, 10)))
+        log.warning("Held message %s isn't in Drafts yet: %s", r["id"], _detail(exc))
+        return
+    result = f"{why} It's saved in Drafts."
+    db.run("UPDATE plugin_undo_send SET status=?, result=? WHERE id=?", ("maybe" if maybe else "failed", result, r["id"]))
+    db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
+    _tries.pop(r["id"], None)
+    if maybe and send_id:                                   # the browser may still ask how it went
+        service.finish_send(user, send_id, {"ok": True, "unconfirmed": True, "refused": [], "warning": result})
+    log.info("Held message %s is saved in Drafts", r["id"])
+
+
+def after_restart():
+    """What was being sent when FukuMail stopped may or may not have gone out: never send it
+    twice, but keep it (save_unsent). Waiting ones are sent by the next check, a little late."""
+    for r in db.q("SELECT id, user_id, payload FROM plugin_undo_send WHERE status='sending'"):
+        send_id = json.loads(r["payload"]).get("send_id")
+        known = send_id and db.one("SELECT 1 FROM send_ids WHERE user_id=? AND send_id=? AND state='sent'", (r["user_id"], send_id))
+        if known:                                           # it went out, only this entry wasn't updated
+            db.run("UPDATE plugin_undo_send SET status='sent' WHERE id=?", (r["id"],))
+            db.run("DELETE FROM plugin_undo_send_files WHERE hold_id=?", (r["id"],))
+        else:
+            db.run("UPDATE plugin_undo_send SET status='unsure', result=? WHERE id=?", (RESTARTED, r["id"]))
+
+
 def register(api):
     db.conn().executescript(SCHEMA)
-    # A message that was going out when FukuMail stopped may or may not have been sent:
-    # never send it twice. Waiting ones are sent by the next check, a little late.
-    db.run("UPDATE plugin_undo_send SET status='failed', result='FukuMail restarted while sending it. Check Sent before sending it again.' "
-           "WHERE status='sending'")
+    after_restart()
 
     def loop():
         while True:
             if api.enabled:
                 try:
                     send_due(api.log, run=service.in_background)
+                    save_unsent(api.log, run=service.in_background)
                 except Exception:
                     api.log.exception("Undo send: check failed")
             time.sleep(1)

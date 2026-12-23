@@ -825,24 +825,40 @@ def _notify_refused(acc, be, msg, refused):
     be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
 
 
-def _unconfirmed(user, acc, be, payload, files, msg):
-    """The server got the message but never confirmed it. Sending it again could deliver it
-    twice, so that is up to the person: keep it in Drafts, and say so in the Inbox too (the
-    message may have gone out long after Send was pressed). Returns the answer to give."""
-    text = "The mail server didn't confirm your message, so it may or may not have been sent."
-    save_draft(user, {**payload, "include_attachments": False}, files)      # an error here: the caller still has it
-    advice = "It's in Drafts. Ask the recipient before you send it again."
+def _unsent_notice(acc, be, msg, text, maybe):
+    """Say in the Inbox that a message wasn't sent (or, with `maybe`, that nobody can tell):
+    it may be long after Send was pressed. Never raises: the message itself is in Drafts."""
     try:
         note = smtp.build(acc, {"name": "FukuMail", "email": acc.email},
-                          {"to": [acc.email], "subject": f"Maybe not sent: {msg['Subject'] or '(no subject)'}",
-                           "text": f"{text}\n\n{advice}\n\nTo: {msg['To'] or msg['Cc'] or msg['Bcc']}\n"
-                                   f"Subject: {msg['Subject']}\nDate: {msg['Date']}\n",
-                           "in_reply_to": msg["Message-ID"]})
+                          {"to": [acc.email], "subject": f"{'Maybe not sent' if maybe else 'Not sent'}: {msg['Subject'] or '(no subject)'}",
+                           "text": f"{text}\n\nTo: {msg['To'] or msg['Cc'] or msg['Bcc']}\nSubject: {msg['Subject']}\n"})
         note["Auto-Submitted"] = "auto-generated"
         be.append(be.role_folder("inbox") or "INBOX", note.as_bytes(), ())
     except Exception as exc:
-        log.warning("Couldn't save the notice about an unconfirmed message: %s", exc)
-    return {"ok": True, "message_id": msg["Message-ID"], "warning": f"{text} {advice}", "refused": [], "unconfirmed": True}
+        log.warning("Couldn't save the notice about an unsent message: %s", exc)
+
+
+ASK_FIRST = "It's in Drafts. Ask the recipient before you send it again."
+
+
+def _unconfirmed(user, acc, be, payload, files, msg):
+    """The server got the message but never confirmed it. Sending it again could deliver it
+    twice, so that is up to the person: keep it in Drafts and say so. Returns the answer to
+    give; raises when it can't be saved to Drafts (the caller still has the message)."""
+    text = f"The mail server didn't confirm your message, so it may or may not have been sent. {ASK_FIRST}"
+    save_draft(user, {**payload, "include_attachments": False}, files)
+    _unsent_notice(acc, be, msg, text, maybe=True)
+    return {"ok": True, "message_id": msg["Message-ID"], "warning": text, "refused": [], "unconfirmed": True}
+
+
+@mail_errors
+def keep_unsent(user, payload, uploads, why, maybe):
+    """Save a message that wasn't sent (`maybe`: that may have been) to Drafts, with a notice
+    in the Inbox. Raises when it can't be saved."""
+    save_draft(user, payload, uploads)
+    acc, be = _backend(user, payload.get("account"))
+    msg = smtp.build(acc, identity(user, acc, payload.get("identity")), payload, [])
+    _unsent_notice(acc, be, msg, f"{why} {ASK_FIRST if maybe else 'It is in Drafts.'}", maybe)
 
 
 _background_slots = threading.BoundedSemaphore(8)

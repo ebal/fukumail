@@ -17,7 +17,7 @@ FukuMail.plugin('undo-send', (app, settings) => {
     for (let i = 0; i < 90 && !stopped(); i++) {
       try {
         const s = await app.api(`${P}/${id}`);
-        if (s.status === 'sent' || s.status === 'failed') return s;
+        if (['sent', 'failed', 'maybe'].includes(s.status)) return s;
       } catch (e) {
         return { status: 'unknown' };      // gone, or offline: say what we know
       }
@@ -70,9 +70,9 @@ FukuMail.plugin('undo-send', (app, settings) => {
       app.toast(s.result || 'Sent', s.result ? { error: true, timeout: 12000 } : {});
       app.emit('sent', payload);
       if (payload.reply_of) app.refresh();
-    } else if (s.status === 'failed') {
-      await composer.finish();                         // the server saved it to Drafts
-      app.toast(`Not sent: ${s.result}`, { error: true, timeout: 12000 });
+    } else if (s.status === 'failed' || s.status === 'maybe') {
+      await composer.finish();                         // the server saves it to Drafts
+      app.toast(s.status === 'maybe' ? s.result : `Not sent: ${s.result}`, { error: true, timeout: 12000 });
       app.refresh();
     } else {
       await composer.finish();

@@ -32,6 +32,7 @@ def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(us.service, "identity", lambda user, acc, ident: {})
     monkeypatch.setattr(us.smtp, "build", lambda acc, ident, payload, files: object())
     monkeypatch.setattr(us, "_load_user", lambda uid, kind: types.SimpleNamespace(id=uid))
+    us._tries.clear()
     yield
     db._local.conn.close()
     db._local.conn = None
@@ -131,7 +132,7 @@ def test_restart_never_sends_twice(fresh, monkeypatch):
         post=lambda path: (lambda fn: fn), get=lambda path: (lambda fn: fn)), settings={}, enabled=True, log=log)
     us.register(api)
     us.send_due(log, now=send_at + 5)
-    assert sent == [] and us.status(ME, hid)["status"] == "failed" and "restarted" in us.status(ME, hid)["result"]
+    assert sent == [] and us.status(ME, hid)["status"] == "maybe" and "restarted" in us.status(ME, hid)["result"]
 
 
 def test_a_sent_message_never_becomes_a_draft(fresh, monkeypatch):
@@ -149,3 +150,88 @@ def test_a_sent_message_never_becomes_a_draft(fresh, monkeypatch):
         us.send_due(log, now=send_at)
     monkeypatch.setattr(us.db, "run", real)
     assert us.status(ME, hid)["status"] == "sending"         # not waiting: it is never sent again
+
+
+@pytest.fixture
+def drafts(monkeypatch):
+    """Drafts, on a mail server that can be down."""
+    box = types.SimpleNamespace(up=True, saved=[], tried=0)
+
+    def keep(user, payload, files, why=None, maybe=None):
+        box.tried += 1
+        if not box.up:
+            raise HTTPException(502, "connection refused")
+        box.saved.append((payload, files, why, maybe))
+    monkeypatch.setattr(us.service, "keep_unsent", keep)
+    monkeypatch.setattr(us.service, "save_draft", keep)
+    return box
+
+
+def stopped_while_sending(**extra):
+    hid, send_at = us.hold(ME, {**MSG, **extra}, FILES, 5, now=1_000_000)
+    db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=?", (hid,))
+    us.after_restart()
+    return hid, send_at
+
+
+def test_a_message_cut_off_by_a_restart_is_kept_until_it_is_in_drafts(fresh, drafts, monkeypatch):
+    monkeypatch.setattr(us.service, "send", lambda *a: pytest.fail("sent again"))
+    hid, now = stopped_while_sending(send_id="x" * 32)
+    drafts.up = False
+    for later in (0, 1, 59, us.KEEP + 60, us.KEEP + 61, 86400):          # long after finished ones are cleared
+        us.send_due(log, now=now + later)
+        us.save_unsent(log, now=now + later)
+    assert drafts.tried == 3 and count("plugin_undo_send_files") == 2    # not at every check
+    drafts.up = True
+    us.save_unsent(log, now=now + 2 * 86400)
+    us.save_unsent(log, now=now + 3 * 86400)
+    (payload, files, why, maybe), = drafts.saved
+    assert payload["subject"] == "Hi" and files == FILES and maybe and "may or may not" in why
+    assert us.status(ME, hid)["status"] == "maybe" and count("plugin_undo_send_files") == 0
+    assert us.service.claim_send(ME, "x" * 32, wait=0)["unconfirmed"]    # a repeat isn't sent either
+    us.send_due(log, now=now + 3 * 86400)
+    assert count() == 0
+
+
+def test_a_message_known_to_be_sent_is_not_a_draft(fresh, drafts, monkeypatch):
+    """It went out and that was written down, just not in this table yet."""
+    hid, _ = us.hold(ME, {**MSG, "send_id": "y" * 32}, FILES, 5, now=1_000_000)
+    us.service.finish_send(ME, "y" * 32, {"ok": True})
+    db.run("UPDATE plugin_undo_send SET status='sending' WHERE id=?", (hid,))
+    us.after_restart()
+    us.save_unsent(log)
+    assert us.status(ME, hid)["status"] == "sent" and drafts.tried == 0 and count("plugin_undo_send_files") == 0
+
+
+@pytest.mark.parametrize("maybe", [False, True])
+def test_neither_sent_nor_saved_is_kept(fresh, drafts, monkeypatch, maybe):
+    def fail(*a):
+        raise HTTPException(502, "no answer") from (us.smtp.Unconfirmed("x") if maybe else None)
+    monkeypatch.setattr(us.service, "send", fail)
+    drafts.up = False
+    hid, _ = us.hold(ME, {**MSG, "send_id": "z" * 32}, FILES, 5)
+    us.send_due(log, now=time.time() + 10)
+    s = us.status(ME, hid)
+    assert s["status"] == ("maybe" if maybe else "failed") and "keeps it" in s["result"]
+    assert bool(us.service.claim_send(ME, "z" * 32, wait=0)) is maybe    # sent again only if it surely wasn't sent
+    drafts.up = True
+    us.save_unsent(log, now=time.time())
+    assert drafts.saved == []                                           # a minute later, not at once
+    us.save_unsent(log, now=time.time() + 61)
+    (_, files, _, unsure), = drafts.saved
+    assert files == FILES and unsure is maybe
+
+
+def test_a_save_still_running_is_not_started_twice(fresh, drafts):
+    _, now = stopped_while_sending()
+    jobs = []
+    for _ in range(3):
+        us.save_unsent(log, now=now, run=lambda fn, *a: jobs.append((fn, a)))
+    assert len(jobs) == 1
+
+
+def test_an_account_gone_for_good_is_given_up(fresh, drafts):
+    _, now = stopped_while_sending()
+    drafts.up = False
+    us.save_unsent(log, now=now + us.GIVE_UP + 1)
+    assert count() == 0 and count("plugin_undo_send_files") == 0

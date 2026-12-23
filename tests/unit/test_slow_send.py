@@ -157,3 +157,13 @@ def test_a_slow_server_holds_up_nobody_else(out, monkeypatch):  # noqa: F811
         go.set()
     wait_for(lambda: sorted(done) == ["quick", "quick", "slow", "slow"] and not busy)
     wait_for(lambda: db.one("SELECT COUNT(*) n FROM plugin_undo_send WHERE status='sent'")["n"] == 2)
+
+
+@pytest.mark.parametrize("maybe", [True, False])
+def test_a_message_that_was_not_sent_is_kept_with_a_notice(box, maybe):
+    service.keep_unsent(USER, mail(), [("a.txt", "text/plain", b"hello")], "It broke.", maybe)
+    draft, = box.saved["Drafts"]
+    assert [a["filename"] for a in parse.parse_message(draft)["attachments"]] == ["a.txt"]
+    note = parse.parse_message(box.saved["INBOX"][0])
+    assert note["subject"] == ("Maybe not sent: Plans" if maybe else "Not sent: Plans")
+    assert "It broke." in note["text"] and "Drafts" in note["text"] and ("Ask the recipient" in note["text"]) is maybe
