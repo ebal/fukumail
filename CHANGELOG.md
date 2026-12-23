@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.9] - 2026-12-23
+
 ### Fixed
 
 - Pasting or typing `Doe, John <john@example.org>` in To, Cc or Bcc adds one person. The comma

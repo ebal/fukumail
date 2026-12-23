@@ -10,7 +10,7 @@ name: fukumail
 services:
   fukumail:
     build: .
-    image: fukumail:${VERSION:-0.44.8}
+    image: fukumail:${VERSION:-0.44.9}
     # Built here, not published anywhere: `docker compose pull` skips it (and still updates
     # the other images), and `docker compose up` builds it.
     pull_policy: build
