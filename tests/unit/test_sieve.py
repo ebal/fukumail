@@ -87,7 +87,7 @@ def test_round_trip():
     ({"vacation": {"enabled": True, "body": " "}}, "Write"),
     ({"vacation": {"start": "2027-01-02", "end": "2027-01-01"}}, "ends before"),
     ({"rules": [rule(conditions=[{"field": "from", "op": "sounds_like", "value": "x"}])]}, "Unknown comparison"),
-    ({"rules": [rule(conditions=[{"field": "subject", "op": "address_is", "value": "x@y.org"}])]}, "works with From, To and Cc"),
+    ({"rules": [rule(conditions=[{"field": "subject", "op": "address_is", "value": "x@y.org"}])]}, "work with From, To and Cc"),
     ({"rules": [rule(conditions=[{"field": "subject", "op": "contains", "value": "  "}])]}, "condition with no text"),
     ({"rules": [rule(actions=[{"type": "delete_everything"}])]}, "Unknown action"),
     ({"vacation": {"start": "24/12/2026"}}, "Dates look like"),

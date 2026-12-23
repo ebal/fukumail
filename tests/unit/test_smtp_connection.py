@@ -90,7 +90,7 @@ def test_a_server_that_cannot_be_reached(server):
 SIGN_IN_FAILURES = [
     (smtplib.SMTPAuthenticationError(535, b"bad"), "rejected the sign-in for ann"),
     (smtplib.SMTPNotSupportedError("no AUTH"), "doesn't offer sign-in"),
-    (smtplib.SMTPServerDisconnected("gone"), "Signing in to smtp.example.org failed: gone"),
+    (smtplib.SMTPServerDisconnected("gone"), "closed the connection or stopped answering during sign-in"),
 ]
 
 
@@ -127,7 +127,7 @@ def account(server, monkeypatch):
 @pytest.mark.parametrize("error, says", [
     (smtplib.SMTPAuthenticationError(535, b"bad"), "rejected the sign-in for ann. Check the sending password"),
     (smtplib.SMTPNotSupportedError("no AUTH"), "doesn't offer sign-in here"),
-    (smtplib.SMTPServerDisconnected("gone"), "Signing in to smtp.example.org failed: gone"),
+    (smtplib.SMTPServerDisconnected("gone"), "closed the connection or stopped answering during sign-in"),
 ])
 def test_sending_says_why_signing_in_failed(account, server, error, says):
     server.script = {"login": error}

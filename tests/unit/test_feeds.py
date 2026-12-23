@@ -389,7 +389,7 @@ def test_an_item_and_its_attachments(plug):
     r = plug.call("GET", "/item/{item_id}/body")(item_id=iid, user=plug.me)
     body = r.body.decode()
     assert "<p>&lt;b&gt;a&lt;/b&gt; &amp; b</p>" in body and "javascript:" not in body
-    assert '<a href="https://ada.example/a%22b.pdf">Attachment (application/pdf)</a>' in body
+    assert '<a href="https://ada.example/a&quot;b.pdf">Attachment (application/pdf)</a>' in body
     assert '<a href="https://ada.example/c">Attachment (file)</a>' in body
     assert "img-src 'self' data: https: http:;" in r.headers["content-security-policy"]
     plug.api.settings["images"] = False

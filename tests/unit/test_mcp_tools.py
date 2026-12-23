@@ -109,7 +109,7 @@ def test_a_reply_draft_takes_the_thread_from_the_original(svc):
     call("create_draft", {"body": "Yes", "reply_to": {"account": 4, "folder": "INBOX", "uid": 3}})
     payload = svc.calls[-1][1][0]
     assert (payload["to"], payload["subject"], payload["in_reply_to"], payload["references"]) == (
-        ["Ann <ann@x>"], "Re: Lunch", "<o@x>", "<r@x> <o@x>")
+        ['"Ann" <ann@x>'], "Re: Lunch", "<o@x>", "<r@x> <o@x>")
     assert (payload["account"], payload["text"], payload["html"], payload["reply_of"]["uid"]) == (4, "Yes", None, 3)
     svc.answers["get_message"] = {**svc.answers["get_message"], "subject": "RE: Lunch",
                                   "reply_to": [{"name": "List", "email": "list@x"}]}
@@ -117,7 +117,7 @@ def test_a_reply_draft_takes_the_thread_from_the_original(svc):
     payload = svc.calls[-1][1][0]
     assert (payload["to"], payload["subject"]) == (["bob@x"], "RE: Lunch")
     call("create_draft", {"reply_to": {"account": 4, "folder": "INBOX", "uid": 3}})
-    assert svc.calls[-1][1][0]["to"] == ["List <list@x>"]
+    assert svc.calls[-1][1][0]["to"] == ['"List" <list@x>']
 
 
 def test_sending_needs_the_administrator(svc, monkeypatch):

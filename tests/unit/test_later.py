@@ -440,6 +440,7 @@ class Stop(Exception):
 
 def run_loop(monkeypatch, plugin, rounds):
     """The background loop for `rounds` checks (and its first wait)."""
+    monkeypatch.setattr(later.service, "in_background", lambda fn, *args: fn(*args))
     started, waits = [], []
     monkeypatch.setattr(later.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=lambda: started.append(target)))
 

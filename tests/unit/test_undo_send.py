@@ -274,7 +274,7 @@ def test_saving_the_draft_fails_too(fresh, monkeypatch):
     monkeypatch.setattr(us.service, "save_draft", no_draft)
     hid, send_at = us.hold(ME, MSG, [], 5, now=1_000_000)
     us.send_due(log, now=send_at)
-    assert us.status(ME, hid)["result"] == "SMTP said no. Saving it to Drafts failed too: OSError"
+    assert us.status(ME, hid)["result"] == "SMTP said no. Saving it to Drafts failed too (OSError): FukuMail keeps it and tries again."
 
 
 @pytest.fixture
@@ -311,6 +311,7 @@ class Stop(Exception):
 
 def run_loop(monkeypatch, plugin, seconds):
     """The background loop for `seconds` one-second rounds."""
+    monkeypatch.setattr(us.service, "in_background", lambda fn, *args: fn(*args))
     started, waits = [], []
     monkeypatch.setattr(us.threading, "Thread", lambda target, **kw: types.SimpleNamespace(start=lambda: started.append(target)))
 
@@ -328,7 +329,7 @@ def run_loop(monkeypatch, plugin, seconds):
 def test_the_loop_sends_while_on_and_survives_a_failure(plugin, monkeypatch, caplog):
     rounds = []
 
-    def send_due(log):
+    def send_due(log, run):
         rounds.append(1)
         if len(rounds) == 1:
             raise RuntimeError("database is locked")

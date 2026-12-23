@@ -156,7 +156,7 @@ def test_adding_an_account(dav, caplog):
     assert dav.refused("/accounts", "POST", body={"url": " "}) == (400, "Enter the server address")
     status, detail = dav.refused("/accounts", "POST", body={"url": "dav.example.org", "password": "wrong"})
     assert status == 400 and "didn't accept" in detail                      # never a 401: that means signed out of FukuMail
-    assert "Adding a CalDAV/CardDAV account at dav.example.org failed" in caplog.text
+    assert "Adding a CalDAV/CardDAV account at 'dav.example.org' failed" in caplog.text
     dav.srv.put(PEOPLE + "ada.vcf", vcard("c1", "Ada Lovelace", "ada@example.org"))
     dav.settings.update(allow_private=True, tls_verify=False)
     acc = add(dav)

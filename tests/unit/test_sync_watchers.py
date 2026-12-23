@@ -129,6 +129,7 @@ def watch(fresh, monkeypatch, online, **idler):
     monkeypatch.setattr(fresh.bus, "online", lambda uid: next(checks, False))
     monkeypatch.setattr(sync.imap, "Idler", lambda acc, folder: Idler(acc, folder, **idler))
     monkeypatch.setattr(sync, "_bg_backend", lambda acc: types.SimpleNamespace(role_folder=lambda role: "Inbox"))
+    monkeypatch.setattr(sync.accounts, "get", lambda user_id, account_id: ACC)     # read again on each try
     w = sync.Watcher(ACC)
     slept = []
     monkeypatch.setattr(w, "_sleep", lambda s: slept.append(s))

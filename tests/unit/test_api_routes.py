@@ -11,7 +11,7 @@ from conftest import ROOT, asgi, close_every_connection  # noqa: F401  (ROOT put
 from fastapi import FastAPI
 
 from fukumail import api, db, security, service  # noqa: E402
-from fukumail.mail.imap import MailError  # noqa: E402
+from fukumail.mail.imap import SignInRefused  # noqa: E402
 
 ACC = type("Acc", (), {"id": 1, "email": "me@example.com", "display_name": "Me"})()
 
@@ -104,7 +104,7 @@ def test_signing_in_sets_the_session(app, monkeypatch):
 
 def test_a_wrong_password_is_401_and_counts(app, monkeypatch):
     def refuse(server, user, password, verify):
-        raise MailError("Wrong email or password")
+        raise SignInRefused("Wrong email or password")
     monkeypatch.setattr(api.imapmod, "connect", refuse)
     status, headers, body = asgi(app, "POST", "/api/login", json={"email": "ada@example.org", "password": "nope"})
     assert status == 401 and b"Wrong email or password" in body and "set-cookie" not in headers
@@ -134,7 +134,7 @@ def test_a_sending_password_that_fails_stops_the_sign_in(app, monkeypatch):
     monkeypatch.setattr(api.config, "get", lambda key, default=None: {"mail.smtp": {"host": "smtp.example.org"}}.get(key, default))
 
     def refuse(server, user, password, verify, extra=True):
-        raise MailError("535 Authentication failed")
+        raise SignInRefused("535 Authentication failed")
     monkeypatch.setattr(api.smtpmod, "check", refuse)
     status, _, body = asgi(app, "POST", "/api/login", json={"email": "me@example.com", "password": "pw", "smtp_password": "x"})
     assert status == 401 and b"Reading mail works, but sending doesn't: 535" in body
