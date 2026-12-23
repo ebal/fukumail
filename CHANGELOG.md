@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After you change your mail password, live updates and the background sync use the new one
+  at once. They kept trying the old one while a page was open.
+- When the mail server refuses a stored password, FukuMail tries it less and less often (once
+  an hour at most in the end), so the mail server doesn't ban it for failed sign-ins.
+
 ## [0.44.4] - 2026-12-23
 
 ### Fixed

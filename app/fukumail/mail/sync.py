@@ -143,6 +143,7 @@ class Watcher(threading.Thread):
         backoff = 10
         while not self.stopping and bus.online(self.acc.user_id) and config.get("sync.push", True):
             try:
+                self.acc = accounts.get(self.acc.user_id, self.acc.id)      # the password may have changed
                 inbox = _bg_backend(self.acc).role_folder("inbox") or "INBOX"
                 self.idler = imap.Idler(self.acc, inbox)
                 self.idler.open()
@@ -228,6 +229,16 @@ class Manager:
         self.errors.pop(account_id, None)
         if w:
             w.stop()
+
+    def reconnect(self, user_id, account_id):
+        """The account's password was entered again and works: use it from now on. The watcher
+        and the background connection would otherwise go on with what they started with."""
+        imap.refused_passwords.forget(account_id)
+        self.forget(account_id)
+        # In a thread: it waits for a sync that is using the connection.
+        threading.Thread(target=bg_pool.drop, args=(account_id,), name="reconnect", daemon=True).start()
+        if bus.online(user_id):
+            self.user_online(user_id)
 
     def watcher_state(self, account_id):
         w = self.watchers.get(account_id)

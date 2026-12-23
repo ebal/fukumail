@@ -1151,6 +1151,7 @@ def change_password(user, account_id, password, current_token=None):
         raise HTTPException(503, f"The password wasn't checked or changed here: {exc}") from exc
     accounts.set_password(acc, password)
     imap.pool.drop(acc.id)
+    sync.manager.reconnect(user.id, acc.id)
     ended = end_sessions(user.id, keep_token=current_token if user.via == "cookie" else None)
     return {**sending(user, acc.id), "sessions_ended": ended}
 
@@ -1428,7 +1429,9 @@ def finish_sign_in(existing_id, email, username, protocol, password, incoming, s
            "ON CONFLICT(email) DO UPDATE SET last_login=excluded.last_login", (email, now, now))
     user_id = db.one("SELECT id FROM users WHERE email=?", (email,))["id"]
     accounts.save(user_id, email, username, protocol, password, incoming, smtp_cfg, smtp_password or None)
-    imap.pool.drop(db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"])
+    account_id = db.one("SELECT id FROM accounts WHERE user_id=? AND email=?", (user_id, email))["id"]
+    imap.pool.drop(account_id)
+    sync.manager.reconnect(user_id, account_id)
     return user_id
 
 
@@ -1496,6 +1499,7 @@ def forget_account(account_id):
     for key in [k for k in _unread_cache if k[0] == account_id]:
         _unread_cache.pop(key, None)
     sync.manager.forget(account_id)
+    imap.refused_passwords.forget(account_id)
 
 
 def sign_out_others(user, current_token):

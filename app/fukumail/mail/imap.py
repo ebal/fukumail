@@ -246,6 +246,53 @@ def connect(server, username, password, verify=True):
     return conn
 
 
+class RefusedPasswords:
+    """Stored passwords the server said no to, usually because they were changed there. The
+    watcher, the background sync and every click would each try again, and mail servers ban
+    an address that keeps failing: wait instead, longer each time, for all of them together.
+    A new password is another key, so it is tried at once."""
+    FIRST, MOST = 60, 3600          # seconds until the next try: doubles each time
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._tries = {}            # account id -> (key, failures, not before)
+
+    @staticmethod
+    def _key(account):
+        return hash((repr(sorted(account.incoming.items())), account.username, account.password))
+
+    def check(self, account):
+        key, _, until = self._tries.get(account.id, (None, 0, 0))
+        if time.time() < until and key == self._key(account):
+            raise SignInRefused("The mail server refused the stored password. If you changed it, enter the new one "
+                                "in Settings → Accounts, or sign in again.")
+
+    def failed(self, account):
+        with self._lock:
+            key, n, _ = self._tries.get(account.id, (None, 0, 0))
+            n = n + 1 if key == self._key(account) else 1
+            self._tries[account.id] = (self._key(account), n, time.time() + min(self.MOST, self.FIRST * 2 ** min(n - 1, 10)))
+
+    def forget(self, account_id):
+        with self._lock:
+            self._tries.pop(account_id, None)
+
+
+refused_passwords = RefusedPasswords()
+
+
+def connect_account(account):
+    """connect() with an account's stored password."""
+    refused_passwords.check(account)
+    try:
+        conn = connect(account.incoming, account.username, account.password, account.tls_verify)
+    except SignInRefused:
+        refused_passwords.failed(account)
+        raise
+    refused_passwords.forget(account.id)
+    return conn
+
+
 # --- FETCH response parsing ----------------------------------------------------
 
 _START = re.compile(rb"^\d+ \(")
@@ -435,8 +482,7 @@ class ImapBackend:
     def _ensure(self):
         s = self.slot
         if s.conn is None:
-            s.conn = connect(self.account.incoming, self.account.username, self.account.password,
-                             self.account.tls_verify)
+            s.conn = connect_account(self.account)
             s.conn._encoding = "utf-8"
             s.selected = None
             try:
@@ -1102,8 +1148,7 @@ class Idler:
         self._stopped = False
 
     def open(self):
-        self.conn = connect(self.account.incoming, self.account.username, self.account.password,
-                            self.account.tls_verify)
+        self.conn = connect_account(self.account)
         typ, data = self.conn.capability()
         caps = set(data[0].decode().upper().split()) if typ == "OK" and data and data[0] else set()
         self.supported = "IDLE" in caps
