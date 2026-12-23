@@ -18,10 +18,10 @@ from .mail import accounts
 from .mail import imap as imapmod
 from .mail import smtp as smtpmod
 from .mail import sync
-from .mail.imap import MailError
+from .mail.imap import MailError, SignInRefused, SignInUnclear
 from .plugins import plugins
 from .security import (SESSION_COOKIE, User, browser_user, client_ip, create_session, current_user, drop_session,
-                       login_check, login_failed, login_ok, set_cookie)
+                       login_check, login_failed, login_ok, login_unreachable, set_cookie)
 
 router = APIRouter(prefix="/api")
 
@@ -44,6 +44,19 @@ class LoginBody(BaseModel):
     smtp_password: Optional[str] = None
     # The second step (an authenticator code or a recovery code), when a plugin asks for one.
     code: str = ""
+
+
+def _sign_in_error(exc, ip, email, custom, prefix=""):
+    """The answer to a sign-in the mail server didn't accept. Only a password the server got
+    counts as a failed try: an outage must not lock people out once it is over."""
+    text = prefix + str(exc)
+    if isinstance(exc, (SignInRefused, SignInUnclear)):
+        login_failed(ip, email)
+        return HTTPException(401 if isinstance(exc, SignInRefused) else 503, text)
+    if custom:                    # a server the visitor typed: probably the wrong one
+        login_unreachable(ip)
+        return HTTPException(400, text)
+    return HTTPException(503, text)
 
 
 @router.post("/login")
@@ -75,16 +88,14 @@ def login(body: LoginBody, request: Request, response: Response):
     try:
         imapmod.connect(server, username, body.password, verify).logout()
     except MailError as exc:
-        login_failed(ip, email)
-        raise HTTPException(401, str(exc)) from exc
+        raise _sign_in_error(exc, ip, email, bool(incoming)) from exc
     if body.smtp_password:
         out = {**smtp_cfg, "_custom": True} if smtp_cfg else dict(config.get("mail.smtp", {}))
         if out.get("host") and out.get("auth", True):
             try:
                 smtpmod.check(out, out.get("username") or username, body.smtp_password, verify, extra=False)
             except MailError as exc:
-                login_failed(ip, email)
-                raise HTTPException(401, f"Reading mail works, but sending doesn't: {exc}") from exc
+                raise _sign_in_error(exc, ip, email, bool(smtp_cfg), "Reading mail works, but sending doesn't: ") from exc
     existing = service.user_for_sign_in(email, protocol, incoming)
     # 428: the password is right, and a second step is needed (or that code was wrong). The
     # step belongs to the mailbox: a new address for it is asked too.

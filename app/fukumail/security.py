@@ -406,6 +406,12 @@ def login_failed(ip, email):
     user_limiter.fail(_user_key(ip, email))
 
 
+def login_unreachable(ip):
+    """A server typed on the sign-in page didn't answer. No password was guessed, but the
+    visitor's count goes up: the page must not be a way to look for open ports."""
+    visitor_limiter.fail(ip)
+
+
 def login_ok(ip, email):
     """A sign-in worked: forget this address's failures. The visitor's count stays, so one
     working account can't be used to reset it while guessing others."""

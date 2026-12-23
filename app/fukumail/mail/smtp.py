@@ -1,4 +1,5 @@
 """SMTP sending (SSL, STARTTLS or plain) and building outgoing messages."""
+import base64
 import re
 import smtplib
 import time
@@ -8,7 +9,8 @@ from email.utils import formataddr, formatdate, getaddresses, make_msgid
 from ..errors import BadInput
 from ..net import BlockedAddress, blocked, resolve
 from ..timing import measure
-from .imap import MailError, cert_name_hint, security_of, server_pin, tls_context
+from .imap import (MailError, SignInRefused, SignInUnclear, cert_name_hint, check_credentials, security_of,
+                   server_pin, tls_context)
 
 
 class _Pinned:
@@ -73,6 +75,38 @@ def _open(server, verify=True, timeout=30, pin=None):
     return conn
 
 
+def _sign_in(conn, server, username, password):
+    """conn.login, which takes only ASCII; other passwords go as UTF-8."""
+    check_credentials(username, password)
+    try:
+        if f"{username}{password}".isascii():
+            conn.login(username, password)
+            return
+        conn.ehlo_or_helo_if_needed()
+        if not conn.has_extn("auth"):
+            raise smtplib.SMTPNotSupportedError("SMTP AUTH extension not supported by server.")
+
+        def b64(text):
+            return base64.b64encode(text.encode()).decode()
+        if "PLAIN" in conn.esmtp_features["auth"].upper().split():
+            code, answer = conn.docmd("AUTH", "PLAIN " + b64(f"\0{username}\0{password}"))
+        else:
+            code, answer = conn.docmd("AUTH", "LOGIN " + b64(username))
+            if code == 334:
+                code, answer = conn.docmd(b64(password))
+        if code not in (235, 503):               # 503: already signed in
+            raise smtplib.SMTPAuthenticationError(code, answer)
+    except smtplib.SMTPAuthenticationError as exc:
+        if 400 <= exc.smtp_code < 500:           # a passing problem: it couldn't check the password
+            raise MailError(f"{server['host']} can't check passwords right now. Try again in a few minutes.") from exc
+        raise
+    except (OSError, smtplib.SMTPServerDisconnected) as exc:
+        if isinstance(exc, smtplib.SMTPException) and not isinstance(exc, smtplib.SMTPServerDisconnected):
+            raise                                # SMTPException is an OSError too
+        raise SignInUnclear(f"{server['host']} closed the connection or stopped answering during sign-in. "
+                            "Check the sending password, or try again in a few minutes.") from exc
+
+
 def _connect(account, server_id=None):
     """Opens and signs in to the account's sending server (its default, or server_id)."""
     from .accounts import outgoing
@@ -85,10 +119,13 @@ def _connect(account, server_id=None):
     conn = _open(server, account.tls_verify, pin=pin)
     try:
         if server.get("auth", True):
-            conn.login(username, password)
+            _sign_in(conn, server, username, password)
+    except MailError:
+        _quit(conn)
+        raise
     except smtplib.SMTPAuthenticationError as exc:
         _quit(conn)
-        raise MailError(f"{server['host']} rejected the sign-in for {username}. Check the sending password in Settings → Accounts.") from exc
+        raise SignInRefused(f"{server['host']} rejected the sign-in for {username}. Check the sending password in Settings → Accounts.") from exc
     except smtplib.SMTPNotSupportedError as exc:
         _quit(conn)
         raise MailError(f"{server['host']} doesn't offer sign-in here. Turn off \"Sign in\" for this server, or use STARTTLS or SSL/TLS.") from exc
@@ -118,9 +155,9 @@ def check(server, username, password, verify=True, allow_private=False, extra=Tr
     conn = _open(server, verify, timeout=15, pin=pin)
     try:
         if server.get("auth", True):
-            conn.login(username, password)
+            _sign_in(conn, server, username, password)
     except smtplib.SMTPAuthenticationError as exc:
-        raise MailError(f"{server['host']} rejected the sign-in for {username}: wrong username or password") from exc
+        raise SignInRefused(f"{server['host']} rejected the sign-in for {username}: wrong username or password") from exc
     except smtplib.SMTPNotSupportedError as exc:
         raise MailError(f"{server['host']} doesn't offer sign-in on this connection. Try STARTTLS or SSL/TLS, or turn off \"Sign in\".") from exc
     except smtplib.SMTPException as exc:

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When the mail server is down, trying to sign in no longer locks you out for 15 minutes, and
+  FukuMail says what is wrong instead of blaming the password.
+- Passwords with letters such as ä or κ work, for reading and for sending.
+- A mail server that stops answering during sign-in no longer causes a server error.
+
 ## [0.44.2] - 2026-12-23
 
 ### Fixed

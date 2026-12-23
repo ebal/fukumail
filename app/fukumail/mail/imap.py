@@ -36,6 +36,25 @@ class MailError(Exception):
     pass
 
 
+class SignInRefused(MailError):
+    """The server said no to this username and password."""
+
+
+class SignInUnclear(MailError):
+    """The server got the username and password and never answered. Some hang up on a wrong
+    password, so this counts as a failed try too (see api.login)."""
+
+
+def check_credentials(username, password):
+    """Refuse what no mail server could take, before it is sent."""
+    try:
+        text = f"{username}{password}".encode()
+    except UnicodeEncodeError:
+        text = b"\0"
+    if any(c in text for c in b"\0\r\n"):
+        raise SignInRefused("Sign-in failed: the username or password has a character that can't be used")
+
+
 def cert_name_hint(host, exc):
     """A mail server typed as an IP address, with a certificate for a name, fails with a raw
     SSL error. Say what to do about it instead; empty for everything else."""
@@ -198,15 +217,32 @@ def open_connection(server: dict, verify=True, timeout=20):
 
 
 def connect(server, username, password, verify=True):
+    check_credentials(username, password)
     conn = open_connection(server, verify)
     try:
-        conn.login(username, password)
+        if f"{username}{password}".isascii():
+            conn.login(username, password)
+        elif "AUTH=PLAIN" in conn.capabilities:
+            conn.authenticate("PLAIN", lambda _challenge: f"\0{username}\0{password}".encode())
+        else:                                    # LOGIN is for ASCII, but most servers take UTF-8
+            conn._encoding, saved = "utf-8", conn._encoding
+            conn.login(username, password)
+            conn._encoding = saved
+    except (OSError, imaplib.IMAP4.abort) as exc:
+        try:
+            conn.shutdown()                      # no LOGOUT: it would wait for the server again
+        except Exception:
+            pass
+        raise SignInUnclear("The mail server closed the connection or stopped answering during sign-in. "
+                            "Check your password, or try again in a few minutes.") from exc
     except imaplib.IMAP4.error as exc:
         try:
             conn.logout()
         except Exception:
             pass
-        raise MailError("Sign-in failed: wrong address or password") from exc
+        if "[UNAVAILABLE]" in str(exc).upper():  # RFC 5530: it couldn't check the password
+            raise MailError("The mail server can't check passwords right now. Try again in a few minutes.") from exc
+        raise SignInRefused("Sign-in failed: wrong address or password") from exc
     return conn
 
 

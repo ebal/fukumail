@@ -171,7 +171,7 @@ def test_sign_in_page_cant_probe_the_network(env, monkeypatch):
     monkeypatch.setattr(imap, "connect", lambda server, *a, **k: imap.open_connection(server))
     with pytest.raises(HTTPException) as e:
         sign_in("mallory@example.org", "127.0.0.1", 25)
-    assert e.value.status_code == 401 and "private network" in e.value.detail
+    assert e.value.status_code == 400 and "private network" in e.value.detail
     assert "127.0.0.1:25" not in e.value.detail
 
 

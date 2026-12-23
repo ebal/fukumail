@@ -1145,8 +1145,10 @@ def change_password(user, account_id, password, current_token=None):
         raise HTTPException(400, accounts.NO_POP3)
     try:
         imap.connect(acc.incoming, acc.username, password, verify).logout()
-    except MailError as exc:
+    except imap.SignInRefused as exc:
         raise HTTPException(400, f"The mail server didn't accept that password: {exc}") from exc
+    except MailError as exc:
+        raise HTTPException(503, f"The password wasn't checked or changed here: {exc}") from exc
     accounts.set_password(acc, password)
     imap.pool.drop(acc.id)
     ended = end_sessions(user.id, keep_token=current_token if user.via == "cookie" else None)
