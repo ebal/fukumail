@@ -170,6 +170,7 @@ export class Composer {
     this.renderFiles();
     this.bind();
     setTimeout(() => {
+      if (el.contains(document.activeElement)) return;      // already typing: leave the cursor there
       if (!this.to.values.length) this.to.input.focus();
       else this.editor.focus();
     }, 50);

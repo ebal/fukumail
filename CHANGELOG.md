@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/api/send` answers with `unconfirmed`.
 - A slow mail server no longer holds up other people's held or scheduled messages.
 - A scheduled message the mail server puts off ("try again later") is tried again by itself.
+- A new message no longer moves the cursor away while you are already typing: a subject typed
+  right after the window opened could end up in the message text.
 
 ## [0.44.5] - 2026-12-23
 

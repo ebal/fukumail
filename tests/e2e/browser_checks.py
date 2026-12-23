@@ -230,6 +230,22 @@ def write_message(page, subject):
     page.fill('.compose input[aria-label="Subject"]', subject)
 
 
+def check_compose_leaves_the_cursor(page):
+    """Someone quick is in the subject before the new window picks a field: they stay there."""
+    page.evaluate("""() => new MutationObserver((_, seen) => {
+        const subject = document.querySelector('.compose input[aria-label="Subject"]');
+        if (subject) { seen.disconnect(); subject.focus(); }
+    }).observe(document.body, {childList: true})""")
+    page.keyboard.press("c")
+    page.wait_for_selector(".compose")
+    page.wait_for_timeout(300)
+    page.keyboard.type("Quick")
+    assert page.input_value('.compose input[aria-label="Subject"]') == "Quick", "the cursor was moved out of the subject"
+    page.once("dialog", lambda d: d.accept())
+    page.click('.compose [data-c="discard"]')
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+
+
 def check_send_later_waits(page):
     """Send later schedules the message, also with Undo send on (the default)."""
     write_message(page, "Not before tomorrow")
@@ -322,6 +338,7 @@ CHECKS = [
     ("a dark theme darkens the mail", check_dark_theme_darkens_mail),
     ("the settings nav scrolls on its own", check_settings_nav_scrolls),
     ("compose, send, and find it in Sent", check_compose_send_sent),
+    ("a new message leaves the cursor where it is", check_compose_leaves_the_cursor),
     ("send later waits for its time", check_send_later_waits),
     ("a lost answer does not send twice", check_lost_answer_sends_once),
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
