@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.10] - 2026-12-23
+
 ### Security
 
 - Sender trust: an address chosen by the sender can no longer pass for a check result. A
