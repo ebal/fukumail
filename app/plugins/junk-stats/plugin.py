@@ -33,6 +33,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from fukumail import db, service
 from fukumail.mail import accounts, cache, parse
+from fukumail.mail.imap import MessageGone
 from fukumail.mail.sync import sync_and_notify
 from fukumail.plugins import Storage, plugins
 from fukumail.security import browser_user, current_user
@@ -253,6 +254,10 @@ def record(user_id, acc, row, found=None, skipped=False):
             1 if skipped else 0, int(time.time())))
 
 
+tries = Counter()           # (account, message) → how often the server didn't hand it over
+MAX_TRIES = 3
+
+
 def scan_batch(user_id, acc, be, limit=BATCH, pause=PAUSE, should_stop=None, folders=()):
     done = 0
     own = own_addresses(user_id)
@@ -264,8 +269,21 @@ def scan_batch(user_id, acc, be, limit=BATCH, pause=PAUSE, should_stop=None, fol
         else:
             try:
                 raw, _flags = be.fetch_raw(row["folder"], row["uid"])
+            except Exception as exc:
+                # Moved or deleted meanwhile: skip it. Any other error is the server's: the round
+                # stops and the message is tried again, but not for ever.
+                key = (acc.id, row["msgid"])
+                tries[key] += 1
+                if not isinstance(exc, MessageGone) and tries[key] < MAX_TRIES:
+                    raise
+                tries.pop(key, None)
+                log.info("Junk report: message %s/%s not checked: %s", acc.id, row["uid"], exc)
+                record(user_id, acc, row, skipped=True)
+                done += 1
+                continue
+            try:
                 record(user_id, acc, row, examine(parse.parse_message(raw), own))
-            except Exception as exc:  # noqa: BLE001 - moved or deleted meanwhile, or unparsable: skip it
+            except Exception as exc:  # noqa: BLE001 - unparsable: skip it
                 log.info("Junk report: message %s/%s not checked: %s", acc.id, row["uid"], exc)
                 record(user_id, acc, row, skipped=True)
         done += 1
@@ -323,13 +341,16 @@ class Scanner:
             for acc in accounts.for_user(user_id):
                 if acc.protocol != "imap":
                     continue
-                be = accounts.backend(acc)
-                fs = junk_folders(user_id, acc, be)
-                for f in fs:
-                    sync_and_notify(acc, f, be)              # Junk changes all the time: its headers first
-                store(user_id).set(f"synced:{acc.id}", int(time.time()))
-                if fs and scan_batch(user_id, acc, be, should_stop=lambda: not self.api.enabled, folders=fs):
-                    busy = True
+                try:
+                    be = accounts.backend(acc)
+                    fs = junk_folders(user_id, acc, be)
+                    for f in fs:
+                        sync_and_notify(acc, f, be)          # Junk changes all the time: its headers first
+                    store(user_id).set(f"synced:{acc.id}", int(time.time()))
+                    if fs and scan_batch(user_id, acc, be, should_stop=lambda: not self.api.enabled, folders=fs):
+                        busy = True
+                except Exception as exc:  # noqa: BLE001 - this server doesn't answer: the others still get their turn
+                    log.warning("Junk report: account %s not scanned this time: %s", acc.id, exc)
         return busy
 
 
@@ -579,9 +600,14 @@ def set_rule(user, domain, on):
             continue
         model = state["model"]
         rules = [r for r in model["rules"] if r.get("id") != rule_id(domain)]
+        for r in rules:                 # made before 0.44.10: "@shop.co" also caught "@shop.com"
+            if str(r.get("id", "")).startswith("junk-report-"):
+                for c in r.get("conditions") or []:
+                    if c.get("op") == "contains" and str(c.get("value", "")).startswith("@"):
+                        c.update(op="domain_is", value=c["value"][1:])
         if on:
             rules.append({"id": rule_id(domain), "name": f"Junk report: mail from {domain} to Junk", "enabled": True, "match": "all",
-                          "conditions": [{"field": "from", "op": "contains", "value": "@" + domain}],
+                          "conditions": [{"field": "from", "op": "domain_is", "value": domain}],
                           "actions": [{"type": "move", "folder": junk}], "stop": True})
         if on or len(rules) != len(model["rules"]):
             sieve["write"](user, {"rules": rules, "vacation": model["vacation"]}, acc_id)

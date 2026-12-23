@@ -27,7 +27,7 @@ log = logging.getLogger("fukumail.plugin.sieve")
 
 MARK = "# fukumail:v1 "
 FIELDS = {"from", "to", "cc", "to_or_cc", "subject", "list_id", "header", "size", "all"}
-OPS = {"contains", "not_contains", "is", "not_is", "starts", "ends", "address_is", "not_address_is"}
+OPS = {"contains", "not_contains", "is", "not_is", "starts", "ends", "address_is", "not_address_is", "domain_is", "not_domain_is"}
 ADDRESS_FIELDS = {"from", "to", "cc", "to_or_cc"}       # "address is" compares just the address
 ACTIONS = {"move", "copy", "mark_read", "flag", "forward", "discard"}
 HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,60}$")
@@ -68,6 +68,9 @@ def _test(cond):
     base = op[4:] if negate else op
     if base == "address_is":                  # the address alone, any case: not "xbad@x.org" for "bad@x.org"
         test = f"address :is :all {ql(headers)} {q(value)}"
+    elif base == "domain_is":                 # the domain itself and the ones under it, nothing longer
+        test = (f"anyof (address :is :domain {ql(headers)} {q(value)}, "
+                f"address :matches :domain {ql(headers)} {q('*.' + glob(value))})")
     elif base == "starts":
         test = f"header :matches {ql(headers)} {q(glob(value) + '*')}"
     elif base == "ends":
@@ -185,8 +188,8 @@ def validate(model):
             elif field != "all":
                 if op not in OPS:
                     raise SieveError(f"Unknown comparison: {op}")
-                if op.endswith("address_is") and field not in ADDRESS_FIELDS:
-                    raise SieveError("“address is” works with From, To and Cc")
+                if op.endswith(("address_is", "domain_is")) and field not in ADDRESS_FIELDS:
+                    raise SieveError("“address is” and “domain is” work with From, To and Cc")
                 if not value:
                     raise SieveError(f"“{r.get('name') or 'Rule'}” has a condition with no text")
             cond = {"field": field, "op": op, "value": value[:500]}

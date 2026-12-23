@@ -36,6 +36,10 @@ class MailError(Exception):
     pass
 
 
+class MessageGone(MailError):
+    """The message isn't in that folder any more: asking again won't help."""
+
+
 class SignInRefused(MailError):
     """The server said no to this username and password."""
 
@@ -997,7 +1001,7 @@ class ImapBackend:
             typ, data = conn.uid("FETCH", str(int(uid)), "(UID FLAGS BODY.PEEK[])")
             recs = parse_fetch(data)
             if not recs or not recs[0]["lits"]:
-                raise MailError("Message not found (it may have been moved or deleted)")
+                raise MessageGone("Message not found (it may have been moved or deleted)")
             if not cache.get(self.account.id, folder, [uid]):
                 self._refresh(conn, folder, [uid])
             return recs[0]["lits"][0], recs[0]["flags"]

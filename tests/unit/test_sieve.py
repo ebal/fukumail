@@ -136,3 +136,11 @@ def test_address_is_compares_the_address_only():
     assert 'allof(address :is :all "from" "bad@spam.org", not address :is :all ["to", "cc"] "me@example.com")' in s
     with pytest.raises(sv.SieveError, match="address is"):
         sv.validate({"rules": [rule(conditions=[{"field": "subject", "op": "address_is", "value": "x"}])]})
+
+
+def test_domain_is_takes_the_domain_and_those_under_it():
+    r = rule(conditions=[{"field": "from", "op": "domain_is", "value": "shop.co"}])
+    s = sv.build_script({"rules": [sv.validate({"rules": [r]})["rules"][0]]}, ALL)
+    assert 'anyof (address :is :domain "from" "shop.co", address :matches :domain "from" "*.shop.co")' in s
+    with pytest.raises(sv.SieveError, match="domain is"):
+        sv.validate({"rules": [rule(conditions=[{"field": "subject", "op": "domain_is", "value": "x"}])]})

@@ -8,6 +8,7 @@ from conftest import load_plugin
 from fastapi import HTTPException
 
 from fukumail import db
+from fukumail.mail.imap import MessageGone
 
 js = load_plugin("junk-stats")
 phish = load_plugin("phishing-check")
@@ -95,7 +96,7 @@ class FakeBackend:
     def fetch_raw(self, folder, uid):
         self.fetched.append(uid)
         if self.bodies.get(uid) is None:
-            raise RuntimeError("gone")
+            raise MessageGone("gone")
         return self.bodies[uid], ()
 
 
@@ -121,6 +122,52 @@ def test_scan_records_junk_once_and_keeps_it_after_junk_is_emptied(fresh):
     assert s["sender_domains"] == [{"domain": "bank-secure.example", "messages": 1, "failed": 1, "verified": 0, "share": 100}]
     assert s["relays"][0]["server"] == "host.example" and s["relays"][0]["ips"] == ["45.83.1.7"]
     assert len(s["days"]) == 7 and s["days"][-1]["junk"] == 1
+
+
+def test_a_lost_connection_does_not_skip_junk(fresh, monkeypatch):
+    put(1, "alerts@bank-secure.example")
+
+    class Down(FakeBackend):
+        def fetch_raw(self, folder, uid):
+            raise ConnectionResetError("the server went away")
+
+    js.tries.clear()
+    for _ in range(js.MAX_TRIES - 1):
+        with pytest.raises(ConnectionResetError):
+            js.scan_batch(1, ACC, Down({}), pause=0, folders=["Junk"])
+    assert js.progress(1) == {"done": 0, "total": 1}
+    assert js.scan_batch(1, ACC, FakeBackend({1: raw()}), pause=0, folders=["Junk"]) == 1
+    assert js.stats(1, "7d")["junk"] == 1
+
+
+def test_a_message_the_server_never_hands_over_is_skipped_in_the_end(fresh):
+    put(1, "x@spam.example")
+    be = FakeBackend({})
+    be.fetch_raw = lambda folder, uid: 1 / 0
+    js.tries.clear()
+    for _ in range(js.MAX_TRIES - 1):
+        with pytest.raises(ZeroDivisionError):
+            js.scan_batch(1, ACC, be, pause=0, folders=["Junk"])
+    assert js.scan_batch(1, ACC, be, pause=0, folders=["Junk"]) == 1
+    assert js.progress(1) == {"done": 1, "total": 1}
+
+
+def test_one_broken_account_does_not_stop_the_others(fresh, monkeypatch):
+    accs = {1: types.SimpleNamespace(id=1, protocol="imap"), 2: types.SimpleNamespace(id=2, protocol="imap")}
+    seen = []
+
+    def backend(acc):
+        if acc.id == 1:
+            raise ConnectionRefusedError("down")
+        return FakeBackend({})
+
+    monkeypatch.setattr(js.Scanner, "users", lambda self: [1, 2])
+    monkeypatch.setattr(js.accounts, "for_user", lambda uid: [accs[uid]])
+    monkeypatch.setattr(js.accounts, "backend", backend)
+    monkeypatch.setattr(js, "junk_folders", lambda *a: ["Junk"])
+    monkeypatch.setattr(js, "sync_and_notify", lambda acc, folder, be: seen.append(acc.id))
+    js.Scanner(types.SimpleNamespace(enabled=True)).round()
+    assert seen == [2]
 
 
 def test_periods(fresh):
@@ -268,7 +315,7 @@ def test_rule_only_for_domains_that_really_sent_the_spam(fresh, monkeypatch):
     assert js.set_rule(user, "moonbag.example", True) == 1
     rule = written[-1]["rules"][-1]
     assert written[-1]["rules"][0] == {"id": "mine"}                                   # other filters kept
-    assert rule["conditions"] == [{"field": "from", "op": "contains", "value": "@moonbag.example"}]
+    assert rule["conditions"] == [{"field": "from", "op": "domain_is", "value": "moonbag.example"}]
     assert rule["actions"] == [{"type": "move", "folder": "Junk"}]
     assert js.stats(1, "7d")["rules"] == ["moonbag.example"]
     js.set_rule(user, "moonbag.example", False)
