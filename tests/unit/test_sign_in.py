@@ -198,3 +198,12 @@ def test_changing_the_password_during_an_outage(monkeypatch):
     with pytest.raises(HTTPException) as e:
         service.change_password(SimpleNamespace(id=1, via="cookie"), 1, "new")
     assert e.value.status_code == 503 and "didn't accept" not in e.value.detail
+
+
+@pytest.mark.parametrize(("answer", "error"), [("no", smtp.SignInRefused), ("busy", smtp.NotSent), ("drop", smtp.NotSent), (None, smtp.NotSent)])
+def test_a_send_that_never_started_says_so(monkeypatch, start, answer, error):
+    from fukumail.mail import accounts
+    server = start("smtp", answer).server if answer else closed_port()
+    monkeypatch.setattr(accounts, "outgoing", lambda *a: (server, "me", "pw", False))
+    with pytest.raises(error):
+        smtp.send(SimpleNamespace(tls_verify=True), None)

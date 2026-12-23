@@ -107,6 +107,11 @@ def _sign_in(conn, server, username, password):
                             "Check the sending password, or try again in a few minutes.") from exc
 
 
+class NotSent(MailError):
+    """The sending server couldn't be reached or signed in to, for a reason that may pass.
+    Nothing went out, so trying again can't send the message twice."""
+
+
 def _connect(account, server_id=None):
     """Opens and signs in to the account's sending server (its default, or server_id)."""
     from .accounts import outgoing
@@ -171,7 +176,12 @@ def check(server, username, password, verify=True, allow_private=False, extra=Tr
 def send(account, msg: EmailMessage, server_id=None):
     """Send it. Returns the recipients the server refused while it took the message for the
     others: [{"email", "reason"}], empty when everyone was accepted."""
-    conn = _connect(account, server_id)
+    try:
+        conn = _connect(account, server_id)
+    except SignInRefused:
+        raise
+    except MailError as exc:
+        raise NotSent(str(exc)) from exc
     try:
         refused = conn.send_message(msg)
     except smtplib.SMTPRecipientsRefused as exc:

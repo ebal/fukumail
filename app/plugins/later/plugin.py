@@ -7,7 +7,9 @@
   from the Inbox on every device) and moves it back, unread, when the time comes. It is
   found again by its Message-ID, because the server gives it a new UID when it moves.
 
-A background thread checks every 20 seconds. IMAP accounts only for snoozing.
+A background thread checks every 20 seconds. IMAP accounts only for snoozing. When the mail
+server is down it tries again, less and less often: a snooze until the message is back, a
+scheduled message for a day and only when it certainly wasn't sent.
 """
 import json
 import threading
@@ -63,6 +65,8 @@ CREATE INDEX IF NOT EXISTS plugin_later_snoozes_due ON plugin_later_snoozes(stat
 TICK = 20                      # seconds between checks
 MAX_AHEAD = 400 * 86400        # furthest a message can be scheduled
 SNOOZED = "Snoozed"
+RETRY_FIRST, RETRY_MOST = 60, 3600      # seconds until the next try: doubles each time
+SEND_RETRY = 86400             # how late a scheduled message may still go out by itself
 BUSY = "It's being sent or moved to Drafts right now"
 
 
@@ -81,6 +85,36 @@ def check_time(ts, now=None):
 
 def _detail(exc):
     return str(getattr(exc, "detail", None) or exc) or type(exc).__name__
+
+
+def not_sent(exc):
+    """True when this failed send certainly didn't go out, and may work later."""
+    while exc:
+        if isinstance(exc, smtp.NotSent):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+class Backoff:
+    """When to try again what failed. Kept in memory: a restart tries everything at once."""
+
+    def __init__(self):
+        self._tries = {}                         # key -> (failures, not before)
+
+    def ready(self, key, now):
+        return self._tries.get(key, (0, 0))[1] <= now
+
+    def failures(self, key):
+        return self._tries.get(key, (0, 0))[0]
+
+    def failed(self, key, now):
+        n = self.failures(key) + 1
+        self._tries[key] = (n, now + min(RETRY_MOST, RETRY_FIRST * 2 ** min(n - 1, 10)))
+
+    def keep(self, keys):
+        """Forget everything else: it worked, or was removed."""
+        self._tries = {k: v for k, v in self._tries.items() if k in keys}
 
 
 def snoozed_folder(be):
@@ -142,7 +176,8 @@ def _load_send(user_id, sid):
 
 
 def send_one(user, sid):
-    """Send a stored message now. Removes it when sent; marks it failed otherwise."""
+    """Send a stored message now. Removes it when sent. When it certainly didn't go out it stays
+    as it was, with the reason; otherwise it is marked failed, for the person to decide."""
     row, payload, files = _load_send(user.id, sid)
     claimed = db.run("UPDATE plugin_later_sends SET status='sending' WHERE id=? AND status IN ('waiting', 'failed')", (sid,))
     if not claimed.rowcount:
@@ -150,7 +185,8 @@ def send_one(user, sid):
     try:
         res = service.send(user, payload, files)
     except Exception as exc:
-        db.run("UPDATE plugin_later_sends SET status='failed', error=? WHERE id=?", (_detail(exc)[:500], sid))
+        status = row["status"] if not_sent(exc) else "failed"
+        db.run("UPDATE plugin_later_sends SET status=?, error=? WHERE id=?", (status, _detail(exc)[:500], sid))
         raise
     db.run("DELETE FROM plugin_later_sends WHERE id=?", (sid,))
     return res
@@ -211,11 +247,54 @@ def wake(user, zid):
         service.set_flags(user, acc.id, z["snoozed_in"], [uid], remove=["\\Seen"])
         service.move(user, acc.id, z["snoozed_in"], [uid], dest)
         db.run("DELETE FROM plugin_later_snoozes WHERE id=?", (zid,))
-        sync_and_notify(acc, dest, be)
-        return {"ok": True, "found": True, "folder": dest}
     except Exception as exc:
         db.run("UPDATE plugin_later_snoozes SET status='failed', error=? WHERE id=?", (_detail(exc)[:500], zid))
         raise
+    try:
+        sync_and_notify(acc, dest, be)
+    except Exception:                            # it is back; the next sync shows it
+        pass
+    return {"ok": True, "found": True, "folder": dest}
+
+
+def send_due(log, backoff, now=None):
+    """Send the scheduled messages whose time has come."""
+    now = int(now or time.time())
+    rows = db.q("SELECT id, user_id, account_id, send_at FROM plugin_later_sends WHERE status='waiting' AND send_at<=? ORDER BY send_at", (now,))
+    backoff.keep({r["id"] for r in rows})
+    down = set()                                 # accounts whose server didn't answer: don't wait for it again now
+    for r in sorted((r for r in rows if backoff.ready(r["id"], now)), key=lambda r: backoff.failures(r["id"]))[:20]:
+        user = _load_user(r["user_id"], "plugin")
+        if not user or r["account_id"] in down:
+            continue
+        try:
+            send_one(user, r["id"])
+            log.info("Sent scheduled message %s", r["id"])
+        except Exception as exc:
+            log.warning("Scheduled message %s failed: %s", r["id"], _detail(exc))
+            if not_sent(exc):
+                down.add(r["account_id"])
+                backoff.failed(r["id"], now)
+                if now - r["send_at"] > SEND_RETRY:       # too late to go out without asking
+                    db.run("UPDATE plugin_later_sends SET status='failed' WHERE id=? AND status='waiting'", (r["id"],))
+
+
+def wake_due(log, backoff, now=None):
+    """Bring back the snoozed messages whose time has come, and those that couldn't before."""
+    now = int(now or time.time())
+    rows = db.q("SELECT id, user_id, account_id FROM plugin_later_snoozes WHERE status IN ('snoozed', 'failed') AND until<=? ORDER BY until", (now,))
+    backoff.keep({r["id"] for r in rows})
+    down = set()
+    for r in sorted((r for r in rows if backoff.ready(r["id"], now)), key=lambda r: backoff.failures(r["id"]))[:20]:
+        user = _load_user(r["user_id"], "plugin")
+        if not user or r["account_id"] in down:
+            continue
+        try:
+            wake(user, r["id"])
+        except Exception as exc:
+            log.warning("Snoozed message %s couldn't come back: %s", r["id"], _detail(exc))
+            down.add(r["account_id"])
+            backoff.failed(r["id"], now)
 
 
 def items(user_id):
@@ -239,32 +318,15 @@ def register(api):
     db.run("UPDATE plugin_later_sends SET status='failed', error='FukuMail restarted while moving it to Drafts. Check Drafts before sending it.' "
            "WHERE status='editing'")
 
-    def tick():
-        now = int(time.time())
-        for r in db.q("SELECT id, user_id FROM plugin_later_sends WHERE status='waiting' AND send_at<=? ORDER BY send_at LIMIT 20", (now,)):
-            user = _load_user(r["user_id"], "plugin")
-            if not user:
-                continue
-            try:
-                send_one(user, r["id"])
-                api.log.info("Sent scheduled message %s", r["id"])
-            except Exception as exc:
-                api.log.warning("Scheduled message %s failed: %s", r["id"], _detail(exc))
-        for r in db.q("SELECT id, user_id FROM plugin_later_snoozes WHERE status='snoozed' AND until<=? ORDER BY until LIMIT 20", (now,)):
-            user = _load_user(r["user_id"], "plugin")
-            if not user:
-                continue
-            try:
-                wake(user, r["id"])
-            except Exception as exc:
-                api.log.warning("Snoozed message %s couldn't come back: %s", r["id"], _detail(exc))
+    sends, snoozes = Backoff(), Backoff()
 
     def loop():
         time.sleep(15)
         while True:
             if api.enabled:
                 try:
-                    tick()
+                    send_due(api.log, sends)
+                    wake_due(api.log, snoozes)
                 except Exception:
                     api.log.exception("Later: check failed")
             time.sleep(TICK)
@@ -286,6 +348,7 @@ def register(api):
 
     @api.router.post("/send/{sid}/now")
     def send_now(sid: int, user=Depends(current_user)):
+        service.check_may_send(user)             # before it is claimed: a refusal must not mark it failed
         return send_one(user, sid)
 
     @api.router.post("/send/{sid}/edit")

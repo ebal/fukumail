@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A snoozed message comes back even if the mail server was down when its time came: FukuMail
+  keeps trying. Messages that got stuck before this version come back too.
+- A scheduled message goes out by itself, up to a day late, when the sending server couldn't
+  be reached. If it may already have been sent, it still waits for you.
+- An API token that may not send can no longer stop a scheduled message from going out.
+
 ## [0.44.3] - 2026-12-23
 
 ### Fixed

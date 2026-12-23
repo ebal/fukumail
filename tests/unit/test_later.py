@@ -130,3 +130,141 @@ def test_items_lists_both(fresh):
     assert out["sends"][0]["to"] == ["a@example.org", "b@example.org"] and out["sends"][0]["attachments"] == 1
     assert out["snoozes"][0]["subject"] == "Bills" and out["snoozes"][0]["folder"] == "INBOX"
     assert later.items(2) == {"sends": [], "snoozes": []}
+
+
+# --- a mail server that is down for a while -------------------------------------------
+
+ME = types.SimpleNamespace(id=1, can_send=True)
+LOG = types.SimpleNamespace(info=lambda *a: None, warning=lambda *a: None)
+
+
+def _snooze(until=1000, status="snoozed", account=5, msgid="<m@x>"):
+    return db.run("""INSERT INTO plugin_later_snoozes(user_id, account_id, folder, snoozed_in, msgid, until, status, created)
+                     VALUES (1, ?, 'INBOX', 'Snoozed', ?, ?, ?, 0)""", (account, msgid, until, status)).lastrowid
+
+
+@pytest.fixture
+def server(fresh, monkeypatch):
+    """The mail server: `up` or not, what was moved and sent, and how often it was asked."""
+    srv = types.SimpleNamespace(up=True, moved=[], sent=[], asked=0, error=None)
+
+    def reach(*a, **k):
+        srv.asked += 1
+        if not srv.up:
+            raise later.smtp.MailError("Can't reach IMAP server")
+
+    def send(user, payload, files):
+        srv.asked += 1
+        if srv.error:
+            try:
+                raise srv.error
+            except Exception as exc:                 # as service.mail_errors does
+                raise HTTPException(502, str(exc)) from exc
+        srv.sent.append(payload["subject"])
+        return {"ok": True}
+    monkeypatch.setattr(later, "_load_user", lambda uid, via: ME)
+    monkeypatch.setattr(later.accounts, "get", lambda uid, aid: types.SimpleNamespace(id=aid))
+    monkeypatch.setattr(later.accounts, "backend", lambda acc: types.SimpleNamespace(folders=lambda: [{"id": "INBOX"}]))
+    monkeypatch.setattr(later, "sync_and_notify", reach)
+    monkeypatch.setattr(later, "find_uid", lambda *a: 7)
+    monkeypatch.setattr(later.service, "set_flags", lambda *a, **k: None)
+    monkeypatch.setattr(later.service, "move", lambda user, acc, folder, uids, dest: srv.moved.append((folder, uids, dest)))
+    monkeypatch.setattr(later.service, "send", send)
+    return srv
+
+
+def test_a_snooze_comes_back_after_an_outage(server):
+    _snooze()
+    tries, server.up = later.Backoff(), False
+    later.wake_due(LOG, tries, now=1000)
+    assert later.items(1)["snoozes"][0]["error"]                 # shown on the Later page
+    later.wake_due(LOG, tries, now=1020)
+    assert server.asked == 1                                     # not at every check
+    server.up = True
+    later.wake_due(LOG, tries, now=1000 + later.RETRY_FIRST)
+    assert server.moved == [("Snoozed", [7], "INBOX")] and later.items(1)["snoozes"] == []
+
+
+def test_a_snooze_stuck_since_an_older_version_comes_back(server):
+    _snooze(status="failed")
+    later.wake_due(LOG, later.Backoff(), now=2000)
+    assert len(server.moved) == 1 and later.items(1)["snoozes"] == []
+
+
+def test_a_snooze_that_is_back_stays_back_when_the_inbox_cannot_sync(server, monkeypatch):
+    def sync(acc, folder, be=None):
+        if folder == "INBOX":
+            raise later.smtp.MailError("gone again")
+    monkeypatch.setattr(later, "sync_and_notify", sync)
+    assert later.wake(ME, _snooze())["found"] and later.items(1)["snoozes"] == []
+
+
+def test_retries_get_rarer_and_never_stop(server):
+    _snooze()
+    tries, server.up = later.Backoff(), False
+    at = [t for t in range(1000, 1000 + 86400, later.TICK) if (n := server.asked, later.wake_due(LOG, tries, now=t), server.asked > n)[2]]
+    gaps = [b - a for a, b in zip(at, at[1:], strict=False)]
+    assert gaps[:4] == [60, 120, 240, 480] and gaps[-1] == later.RETRY_MOST
+
+
+def test_one_account_that_is_down_does_not_hold_up_the_others(server, monkeypatch):
+    for n in range(30):
+        _snooze(until=n, msgid=f"<{n}@x>")
+    _snooze(until=900, account=6, msgid="<other@x>")
+
+    def sync(acc, folder, be=None):
+        server.asked += 1
+        if acc.id == 5:
+            raise later.smtp.MailError("down")
+    monkeypatch.setattr(later, "sync_and_notify", sync)
+    tries = later.Backoff()
+    for t in range(1000, 1000 + 40 * later.TICK, later.TICK):
+        later.wake_due(LOG, tries, now=t)
+    assert len(server.moved) == 1                                # account 6's
+
+
+def test_a_scheduled_message_goes_out_after_an_outage(server):
+    _store(1000)
+    tries, server.error = later.Backoff(), later.smtp.NotSent("Can't reach SMTP server")
+    later.send_due(LOG, tries, now=1000)
+    row = later.items(1)["sends"][0]
+    assert row["status"] == "waiting" and "reach" in row["error"]
+    server.error = None
+    later.send_due(LOG, tries, now=1000 + later.RETRY_FIRST)
+    assert server.sent == ["Hi"] and later.items(1)["sends"] == []
+
+
+def test_a_message_that_may_have_gone_out_is_never_sent_again(server):
+    _store(1000)
+    tries, server.error = later.Backoff(), later.smtp.MailError("Sending failed: connection lost")
+    later.send_due(LOG, tries, now=1000)
+    server.error = None
+    later.send_due(LOG, tries, now=90000)
+    assert server.sent == [] and later.items(1)["sends"][0]["status"] == "failed"
+
+
+def test_a_scheduled_message_a_day_late_waits_for_the_person(server):
+    _store(1000)
+    server.error = later.smtp.NotSent("down")
+    later.send_due(LOG, later.Backoff(), now=1000 + later.SEND_RETRY + 1)
+    assert later.items(1)["sends"][0]["status"] == "failed"
+
+
+def test_send_now_during_an_outage_keeps_the_schedule(server):
+    sid = _store(5000)
+    server.error = later.smtp.NotSent("down")
+    with pytest.raises(HTTPException):
+        later.send_one(ME, sid)
+    assert later.items(1)["sends"][0]["status"] == "waiting"
+
+
+def test_a_token_that_may_not_send_changes_nothing(server):
+    routes = {}
+    keep = lambda path, **k: (lambda fn: routes.setdefault(path, fn))   # noqa: E731
+    api = types.SimpleNamespace(enabled=True, settings={}, log=LOG, hook=lambda name: (lambda fn: fn), mcp_tool=lambda *a, **k: (lambda fn: fn),
+                                router=types.SimpleNamespace(get=keep, post=keep))
+    later.register(api)
+    sid = _store(5000)
+    with pytest.raises(HTTPException) as e:
+        routes["/send/{sid}/now"](sid, user=types.SimpleNamespace(id=1, can_send=False))
+    assert e.value.status_code == 403 and later.items(1)["sends"][0]["status"] == "waiting"

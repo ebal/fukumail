@@ -101,6 +101,7 @@ FukuMail.plugin('later', (app) => {
   // --- the Later page ---------------------------------------------------------------
   const row = (kind, it) => {
     const failed = it.status === 'failed';
+    const retrying = kind === 'snooze' ? failed : it.status === 'waiting';
     const title = kind === 'send' ? (it.subject || '(no subject)') : (it.subject || '(no subject)');
     const sub = kind === 'send' ? `To ${it.to.slice(0, 3).join(', ')}${it.to.length > 3 ? ` and ${it.to.length - 3} more` : ''}${it.attachments ? ` · ${it.attachments} attachment${it.attachments > 1 ? 's' : ''}` : ''}`
       : `From ${it.sender || 'unknown'}`;
@@ -112,7 +113,7 @@ FukuMail.plugin('later', (app) => {
     return `<div class="later-row ${failed ? 'failed' : ''}">
       <div class="later-when">${icon(failed ? 'alert' : 'clock')}<span>${esc(when(kind === 'send' ? it.send_at : it.until))}</span></div>
       <div class="later-what"><b>${esc(title)}</b><span class="faint">${esc(sub)}</span>
-        ${failed ? `<span class="later-error">${esc(it.error || 'Failed')}</span>` : ''}</div>
+        ${failed || it.error ? `<span class="later-error">${esc((it.error || 'Failed') + (retrying ? ' — FukuMail keeps trying.' : ''))}</span>` : ''}</div>
       <div class="later-acts">${acts}</div></div>`;
   };
 
