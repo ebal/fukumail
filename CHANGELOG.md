@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.4] - 2026-12-23
+
 ### Fixed
 
 - A snoozed message comes back even if the mail server was down when its time came: FukuMail
