@@ -169,6 +169,10 @@ def register(api):
         return public(acc)
 
     def set_collection(user, acc_id, href, enabled=None, colour=None, label=None):
+        try:
+            colour = None if colour is None else int(colour) % COLOURS
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(400, f"colour is a number from 0 to {COLOURS - 1}") from exc
         accs = load(user)
         for a in accs:
             if a["id"] != acc_id:
@@ -178,7 +182,7 @@ def register(api):
                     if enabled is not None:
                         c["enabled"] = bool(enabled)
                     if colour is not None:
-                        c["colour"] = int(colour) % COLOURS
+                        c["colour"] = colour
                     if label is not None:
                         c["label"] = str(label).strip()[:80]
                     save(user, accs)
@@ -243,7 +247,12 @@ def register(api):
                 return [], f"{col.get('label') or col['name']}: {getattr(exc, 'detail', None) or exc}"
             out = []
             for href, etag, ics in rows:
-                for ev in davlib.occurrences(ics, s, e):
+                try:
+                    found = davlib.occurrences(ics, s, e)
+                except Exception:  # noqa: BLE001 - one odd event must not hide the whole calendar
+                    log.exception("An event in %s can't be read: %s", col["name"], href)
+                    continue
+                for ev in found:
                     out.append({**ev, "href": href, "etag": etag, "account": acc["id"], "calendar": col["href"],
                                 "colour": col.get("colour", 0), "readonly": bool(col.get("readonly"))})
             with cache_lock:
@@ -303,13 +312,13 @@ def register(api):
         forget_events(user.id)
         return {"href": target, "uid": uid, "account": acc_id, "calendar": calendar}
 
-    def delete_event(user, acc_id, href, etag=None, occurrence_start=None):
+    def delete_event(user, acc_id, href, etag=None, occurrence_start=None, tz=None):
         acc = find(user, acc_id)
         c = client(acc)
         try:
             if occurrence_start:
                 _, headers, body, _ = c.request("GET", href, ok=(200,))
-                ics = davlib.exclude_occurrence(body.decode("utf-8", "replace"), occurrence_start)
+                ics = davlib.exclude_occurrence(body.decode("utf-8", "replace"), occurrence_start, tz)
                 hdrs = {"Content-Type": "text/calendar; charset=utf-8"}
                 if headers.get("etag"):
                     hdrs["If-Match"] = headers["etag"]
@@ -737,7 +746,8 @@ def register(api):
     @r.post("/event/delete")
     def r_delete_event(body: dict = Body(...), user=Depends(current_user)):
         try:
-            return delete_event(user, body.get("account"), body.get("href"), body.get("etag"), body.get("occurrence_start"))
+            return delete_event(user, body.get("account"), body.get("href"), body.get("etag"), body.get("occurrence_start"),
+                                body.get("tz"))
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
 

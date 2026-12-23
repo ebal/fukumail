@@ -12,6 +12,7 @@
 Nothing here touches the database or FukuMail users; plugin.py does that.
 """
 import base64
+import calendar
 import datetime as dt
 import hashlib
 import http.client
@@ -379,8 +380,34 @@ def _iso(value):
     return None
 
 
+MAX_STEPS, MAX_SHOWN = 200_000, 12_000
+STEPS_A_DAY = {"SECONDLY": 86400, "MINUTELY": 1440, "HOURLY": 24, "DAILY": 1, "WEEKLY": 1 / 7, "MONTHLY": 1 / 30, "YEARLY": 1 / 365}
+
+
+def _bound_rule(ev, start, end):
+    """Keep one event's repeat rule from running for minutes: one that repeats every few
+    seconds, or never falls on a real date, counts as a single event."""
+    rule = ev.get("RRULE")
+    if rule is None:
+        return
+    try:
+        first = ev.get("DTSTART").dt
+        day = first.date() if isinstance(first, dt.datetime) else first
+        rate = STEPS_A_DAY[str(rule["FREQ"][0]).upper()] / max(1, int((rule.get("INTERVAL") or [1])[0]))
+        for part in ("BYHOUR", "BYMINUTE", "BYSECOND"):
+            rate *= max(1, len(rule.get(part) or []))
+        if rate * max(0, (end.date() - day).days) > MAX_STEPS or rate * (end - start).days > MAX_SHOWN:
+            raise ValueError("repeats too often")
+        months, dates = rule.get("BYMONTH") or range(1, 13), rule.get("BYMONTHDAY") or [1]
+        if all(abs(int(d)) > calendar.monthrange(2028, int(m))[1] for m in months for d in dates):
+            raise ValueError("on dates that don't exist, such as 30 February")       # searched up to the year 9999
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, OverflowError):
+        ev.pop("RRULE", None)
+
+
 def occurrences(ics, start, end):
-    """Expanded occurrences of the events in one .ics resource within [start, end)."""
+    """Expanded occurrences of the events in one .ics resource within [start, end). An event
+    that can't be read is left out."""
     try:
         cal = icalendar.Calendar.from_ical(ics)
     except ValueError:
@@ -389,33 +416,41 @@ def occurrences(ics, start, end):
     # event repeats is read from the source components.
     series = {str(c.get("UID")) for c in cal.walk("VEVENT")
               if c.get("RRULE") or c.get("RDATE") or c.get("RECURRENCE-ID") is not None}
+    for c in cal.walk("VEVENT"):
+        _bound_rule(c, start, end)
     out = []
     try:
         events = recurring_ical_events.of(cal).between(start, end)
     except Exception:  # noqa: BLE001 - a broken RRULE: show what we can
         events = [c for c in cal.walk("VEVENT")]
     for ev in events:
-        s = ev.get("DTSTART")
-        if s is None:
+        try:
+            out.append(_occurrence(ev, series))
+        except (AttributeError, TypeError, ValueError, OverflowError):     # no usable start, two starts...
             continue
-        s = s.dt
-        e = ev.get("DTEND").dt if ev.get("DTEND") is not None else None
-        if e is None:
-            dur = ev.get("DURATION")
-            e = s + (dur.dt if dur is not None else (dt.timedelta(days=1) if not isinstance(s, dt.datetime) else dt.timedelta()))
-        uid = str(ev.get("UID") or "")
-        out.append({
-            "uid": uid,
-            "title": str(ev.get("SUMMARY") or ""),
-            "start": _iso(s), "end": _iso(e),
-            "all_day": not isinstance(s, dt.datetime),
-            "location": str(ev.get("LOCATION") or ""),
-            "description": str(ev.get("DESCRIPTION") or ""),
-            "recurring": uid in series,
-            "status": str(ev.get("STATUS") or ""),
-            "organizer": str(ev.get("ORGANIZER") or "").replace("mailto:", "").replace("MAILTO:", ""),
-        })
     return out
+
+
+def _occurrence(ev, series):
+    s = ev.get("DTSTART").dt
+    if not isinstance(s, dt.date):
+        raise ValueError("no start")
+    e = ev.get("DTEND").dt if ev.get("DTEND") is not None else None
+    if e is None:
+        dur = ev.get("DURATION")
+        e = s + (dur.dt if dur is not None else (dt.timedelta(days=1) if not isinstance(s, dt.datetime) else dt.timedelta()))
+    uid = str(ev.get("UID") or "")
+    return {
+        "uid": uid,
+        "title": str(ev.get("SUMMARY") or ""),
+        "start": _iso(s), "end": _iso(e),
+        "all_day": not isinstance(s, dt.datetime),
+        "location": str(ev.get("LOCATION") or ""),
+        "description": str(ev.get("DESCRIPTION") or ""),
+        "recurring": uid in series,
+        "status": str(ev.get("STATUS") or ""),
+        "organizer": str(ev.get("ORGANIZER") or "").replace("mailto:", "").replace("MAILTO:", ""),
+    }
 
 
 FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
@@ -434,9 +469,21 @@ def _when(value, all_day, tz):
     return t
 
 
+def _calendar(ics):
+    """The parsed resource, when every event in it has a start that can be read."""
+    try:
+        cal = icalendar.Calendar.from_ical(ics)
+        for ev in cal.walk("VEVENT"):
+            if not isinstance(ev.get("DTSTART").dt, dt.date):
+                raise ValueError("no start")
+    except (AttributeError, ValueError) as exc:
+        raise DavError("This event is damaged on the calendar server, so it can't be opened here", 400) from exc
+    return cal
+
+
 def master_fields(ics):
     """The editable fields of the main event in a resource (for the editor)."""
-    cal = icalendar.Calendar.from_ical(ics)
+    cal = _calendar(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
     if ev is None:
         raise DavError("This event can't be edited here")
@@ -454,13 +501,87 @@ def master_fields(ics):
             "description": str(ev.get("DESCRIPTION") or ""), "repeat": freq, "tz": tzname}
 
 
+RULE_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+
+def _dates(ev, prop):
+    """Every date in EXDATE or RDATE, however many lines they are on."""
+    value = ev.get(prop)
+    return [d.dt for one in (value if isinstance(value, list) else [value] if value is not None else []) for d in one.dts]
+
+
+def _move_series(cal, ev, start, end, occurrence_start, tz):
+    """The new (start, end) of a series when one occurrence now starts at `start`: all of it
+    moves by the same amount, with its deleted and its separately changed occurrences."""
+    base, all_day = ev.get("DTSTART").dt, not isinstance(start, dt.datetime)
+    was_all_day = not isinstance(base, dt.datetime)
+    if occurrence_start:
+        old = _when(occurrence_start, was_all_day, tz)
+    else:
+        old = base
+    length = end - start
+    if not all_day and not was_all_day and base.tzinfo is None:          # floating time
+        old, start = old.replace(tzinfo=None), start.replace(tzinfo=None)
+    if all_day or was_all_day:
+        day = lambda t: t.date() if isinstance(t, dt.datetime) else t  # noqa: E731
+        days = by = day(start) - day(old)
+
+        def move(value):
+            if all_day:
+                return day(value) + by
+            if isinstance(value, dt.datetime):
+                return value + by
+            return dt.datetime.combine(value + by, start.time(), start.tzinfo)
+    else:
+        if start.tzinfo is not None and old.tzinfo is not None:
+            old = old.astimezone(start.tzinfo)                           # so the clock time moves, not UTC
+        by = start - old
+        days = (base + by).date() - base.date()
+
+        def move(value):
+            return value + by
+    if not by and all_day == was_all_day:
+        return (move(base), move(base) + length)
+    rule = ev.get("RRULE")
+    if days:
+        if rule.get("BYDAY"):
+            names = [str(d).upper() for d in rule["BYDAY"]]
+            if str(rule["FREQ"][0]).upper() != "WEEKLY" or not all(d in RULE_DAYS for d in names):
+                raise DavError("This event repeats on set days, so it can't move to another day here. You can change its time.", 400)
+            rule["BYDAY"] = [RULE_DAYS[(RULE_DAYS.index(d) + days.days) % 7] for d in names]
+        if any(rule.get(k) for k in ("BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYMONTH")):
+            raise DavError("This event repeats on set dates, so it can't move to another day here. You can change its time.", 400)
+    until = (rule.get("UNTIL") or [None])[0]
+    if until is not None:
+        if all_day:
+            rule["UNTIL"] = [(until.date() if isinstance(until, dt.datetime) else until) + by]
+        elif isinstance(until, dt.datetime):
+            rule["UNTIL"] = [until + by]
+        else:                                                           # a last day: all of it counts
+            rule["UNTIL"] = [dt.datetime.combine(until + days, dt.time(23, 59, 59), dt.timezone.utc)]
+    for prop in ("EXDATE", "RDATE"):
+        dates = [d for d in _dates(ev, prop) if isinstance(d, dt.date)]
+        ev.pop(prop, None)
+        for d in dates:
+            ev.add(prop.lower(), move(d))
+    for other in cal.walk("VEVENT"):
+        if other.get("RECURRENCE-ID") is None or str(other.get("UID")) != str(ev.get("UID")):
+            continue
+        for prop in ("RECURRENCE-ID", "DTSTART", "DTEND"):
+            if other.get(prop) is not None:
+                value = other.get(prop).dt
+                other.pop(prop)
+                other.add(prop.lower(), move(value))
+    return move(base), move(base) + length
+
+
 def build_event(fields, existing=None, occurrence_start=None):
     """An .ics for a new event, or `existing` changed. With `occurrence_start` (one
     occurrence of a repeating event was edited), a change of time moves the whole series
     by the same amount."""
     now = dt.datetime.now(dt.timezone.utc)
     if existing:
-        cal = icalendar.Calendar.from_ical(existing)
+        cal = _calendar(existing)
         ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
         if ev is None:
             raise DavError("This event can't be edited here")
@@ -488,16 +609,11 @@ def build_event(fields, existing=None, occurrence_start=None):
             end = start + dt.timedelta(days=1)
         if not all_day and end < start:
             raise DavError("The event ends before it starts")
-        if existing and occurrence_start and ev.get("RRULE"):
-            # One occurrence of a series was edited: move the whole series by the same amount.
-            base = ev.get("DTSTART").dt
-            old = _when(occurrence_start, all_day, fields.get("tz"))
-            if isinstance(base, dt.datetime) == (not all_day):
-                if isinstance(base, dt.datetime) and base.tzinfo is None:   # floating time
-                    old, start, end = (t.replace(tzinfo=None) for t in (old, start, end))
-                length = end - start
-                start = base + (start - old)
-                end = start + length
+        if existing and ev.get("RRULE"):
+            if fields.get("repeat") not in (None, "CUSTOM"):        # a new rule: the old one's days don't matter
+                for part in [k for k in ev["RRULE"] if k.upper().startswith("BY")]:
+                    ev["RRULE"].pop(part)
+            start, end = _move_series(cal, ev, start, end, occurrence_start, fields.get("tz"))
         for prop in ("DTSTART", "DTEND", "DURATION"):
             ev.pop(prop, None)
         ev.add("dtstart", start)
@@ -522,16 +638,30 @@ def build_event(fields, existing=None, occurrence_start=None):
     return cal.to_ical().decode(), str(ev.get("UID"))
 
 
-def exclude_occurrence(ics, occurrence_start):
-    """Delete one occurrence of a repeating event (adds an EXDATE)."""
-    cal = icalendar.Calendar.from_ical(ics)
+def exclude_occurrence(ics, occurrence_start, tz=None):
+    """Delete one occurrence of a repeating event (adds an EXDATE). `tz` is the zone of an
+    `occurrence_start` that doesn't say; without it, the event's own."""
+    cal = _calendar(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
-    if ev is None or not ev.get("RRULE"):
+    if ev is None or not (ev.get("RRULE") or ev.get("RDATE")):
         raise DavError("Not a repeating event")
     base = ev.get("DTSTART").dt
-    when = _when(occurrence_start, not isinstance(base, dt.datetime), "")
-    if isinstance(when, dt.datetime) and getattr(base, "tzinfo", None):
-        when = when.astimezone(base.tzinfo)
+    zone = getattr(base, "tzinfo", None)
+
+    def moment(like):
+        when = _when(occurrence_start, not isinstance(like, dt.datetime), tz or getattr(zone, "key", "") or "")
+        if isinstance(when, dt.datetime):
+            return when.astimezone(like.tzinfo) if like.tzinfo else when.replace(tzinfo=None)
+        return when
+
+    when = moment(base)
+    # One that was changed on its own is a component of its own: that goes, and so does the
+    # date it stood for in the series.
+    for other in cal.walk("VEVENT"):
+        if other.get("RECURRENCE-ID") is not None and other.get("DTSTART").dt == moment(other.get("DTSTART").dt):
+            when = other.get("RECURRENCE-ID").dt
+            cal.subcomponents.remove(other)
+            break
     ev.add("exdate", when)
     return cal.to_ical().decode()
 
@@ -558,7 +688,14 @@ def event_only(ics):
     """An invitation stripped of METHOD, ready to store in a calendar."""
     cal = icalendar.Calendar.from_ical(ics)
     cal.pop("METHOD", None)
-    return cal.to_ical().decode(), str(next(iter(cal.walk("VEVENT"))).get("UID"))
+    events = cal.walk("VEVENT")
+    uid = str(next(iter(events)).get("UID") or "").strip()
+    if not uid:         # required, but some senders leave it out: the same file always gets the same one
+        uid = hashlib.sha256(ics.encode()).hexdigest()[:32] + "@fukumail"
+        for ev in events:
+            ev.pop("UID", None)
+            ev.add("uid", uid)
+    return cal.to_ical().decode(), uid
 
 
 # --- tasks ----------------------------------------------------------------------------------
@@ -845,43 +982,81 @@ MANAGED = {"FN", "N", "EMAIL", "TEL", "ORG", "TITLE", "NOTE", "BDAY", "URL", "AD
            "BEGIN", "END"}
 
 
+# The types the contact editor can show: others look like "no type" there.
+EDITOR_TYPES = {"EMAIL": ("home", "work", "other"), "TEL": ("home", "work", "cell", "other")}
+
+
+def _same(a, b):
+    """Is a field of the editor unchanged? Its one-line boxes drop line breaks."""
+    return re.sub(r"[\r\n]+", "", str(a or "")).strip() == re.sub(r"[\r\n]+", "", str(b or "")).strip()
+
+
 def build_vcard(fields, existing=None):
-    """A vCard 3.0 with these fields. Properties FukuMail doesn't edit (photos, custom
-    fields) are kept from `existing`."""
+    """A vCard with these fields. From `existing`, everything FukuMail doesn't edit (photos,
+    custom fields) is kept, and so is every line whose field didn't change: a second address
+    or website, the parts of a name, types and labels."""
     fn = str(fields.get("fn") or "").strip()
     emails = [e for e in (fields.get("emails") or []) if str(e.get("value", "")).strip()]
     if not fn and not emails:
         raise DavError("Give the contact a name or an email address")
-    keep, uid, adr_kept = [], str(fields.get("uid") or ""), None
-    if existing:
-        for line in _unfold(existing):
-            if ":" not in line:
-                continue
-            name = line.split(":", 1)[0].split(";")[0].split(".")[-1].upper()
-            if name == "UID":
-                uid = uid or line.split(":", 1)[1].strip()
-            elif name == "ADR" and adr_kept is None:
-                adr_kept = line
-            elif name not in MANAGED:
-                keep.append(line)
+    keep, uid, version, had = [], str(fields.get("uid") or ""), "3.0", {}
+    old = parse_vcard(existing) if existing else {}
+    for line in _unfold(existing) if existing else []:
+        if ":" not in line:
+            continue
+        head, value = line.split(":", 1)
+        name = head.split(";")[0].split(".")[-1].upper()
+        if name == "UID":
+            uid = uid or value.strip()
+        elif name == "VERSION":
+            version = value.strip() if value.strip() in ("3.0", "4.0") else version
+        elif name not in MANAGED:
+            keep.append(line)
+        else:
+            had.setdefault(name, []).append(line)
     uid = uid or str(uuid.uuid4())
-    first, _, last = fn.rpartition(" ") if " " in fn else ("", "", fn)
-    out = ["BEGIN:VCARD", "VERSION:3.0", "PRODID:-//FukuMail//EN", f"UID:{uid}",
-           f"FN:{_escape(fn or emails[0]['value'])}", f"N:{_escape(last)};{_escape(first)};;;"]
-    for e in emails:
-        t = str(e.get("type") or "").strip().upper()
-        out.append(f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{_escape(e['value'].strip())}")
-    for p in fields.get("phones") or []:
-        if str(p.get("value", "")).strip():
-            t = str(p.get("type") or "").strip().upper()
-            out.append(f"TEL{';TYPE=' + t if t else ''}:{_escape(p['value'].strip())}")
-    for key, prop in (("org", "ORG"), ("title", "TITLE"), ("note", "NOTE"), ("bday", "BDAY"), ("url", "URL")):
-        v = str(fields.get(key) or "").strip()
+    fn = fn or str(emails[0]["value"]).strip()
+    out = ["BEGIN:VCARD", f"VERSION:{version}", "PRODID:-//FukuMail//EN", f"UID:{uid}"]
+
+    if had.get("N") and _same(fn, old["fn"]):
+        out += had.get("FN") or [f"FN:{_escape(fn)}"]
+        out += had["N"]
+    else:
+        first, _, last = fn.rpartition(" ") if " " in fn else ("", "", fn)
+        out += [f"FN:{_escape(fn)}", f"N:{_escape(last)};{_escape(first)};;;"]
+
+    def rows(prop, entries, before, line):
+        """One line per row of the editor: the old one where the row is unchanged."""
+        left = list(zip(had.get(prop, []), before, strict=True))
+        for e in entries:
+            value, kind = str(e["value"]).strip(), str(e.get("type") or "").strip().lower()
+            for i, (raw, was) in enumerate(left):
+                shown = was["type"].split(",")[0]
+                if was["value"] == value and kind in (was["type"], shown if shown in EDITOR_TYPES[prop] else ""):
+                    out.append(raw)
+                    del left[i]
+                    break
+            else:
+                out.append(line(kind.upper(), _escape(value)))
+
+    rows("EMAIL", emails, old.get("emails", []), lambda t, v: f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{v}")
+    rows("TEL", [p for p in fields.get("phones") or [] if str(p.get("value", "")).strip()], old.get("phones", []),
+         lambda t, v: f"TEL{';TYPE=' + t if t else ''}:{v}")
+    for key, prop in (("org", "ORG"), ("title", "TITLE"), ("note", "NOTE"), ("bday", "BDAY"), ("url", "URL"), ("adr", "ADR")):
+        v, lines = str(fields.get(key) or "").strip(), had.get(prop, [])
+        if lines and (_same(v, old[key]) if key != "note" else v.replace("\r\n", "\n") == old[key]):
+            out += lines
+            continue
+        # The editor shows one of them (parse_vcard: the first address that says something,
+        # the last of the others). Only that one changed.
+        if key == "adr":
+            at = next((i for i, x in enumerate(lines) if parse_vcard(x)["adr"]), 0)
+        else:
+            at = len(lines) - 1
+        new = []
         if v:
-            out.append(f"{prop}:{_escape(v) if prop != 'URL' else v}")
-    adr = str(fields.get("adr") or "").strip()
-    if adr:
-        out.append(f"ADR:;;{_escape(adr)};;;;")
+            new = [f"ADR:;;{_escape(v)};;;;" if prop == "ADR" else f"{prop}:{v if prop == 'URL' else _escape(v)}"]
+        out += lines[:max(at, 0)] + new + lines[at + 1:]
     out += keep
     out.append("REV:" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     out.append("END:VCARD")

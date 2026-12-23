@@ -459,3 +459,162 @@ def test_answer_with_a_doctype_is_refused(encoding):
             '<d:multistatus xmlns:d="DAV:"><d:response><d:href>&b;</d:href></d:response></d:multistatus>') % encoding
     with pytest.raises(dl.DavError, match="DOCTYPE"):
         dl.multistatus(bomb.encode(encoding), "https://dav.example.org/dav/")
+
+
+# --- odd events, series that move, and contacts that keep what they had ------------------------
+
+def event(*lines, uid="a@x"):
+    return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:x", "BEGIN:VEVENT", *([f"UID:{uid}"] if uid else []), *lines,
+                        "END:VEVENT", "END:VCALENDAR", ""])
+
+
+JAN = (dt.datetime(2027, 1, 1, tzinfo=UTC), dt.datetime(2027, 2, 1, tzinfo=UTC))
+MONDAYS = event("SUMMARY:Gym", "DTSTART;TZID=Europe/Athens:20270104T100000", "DTEND;TZID=Europe/Athens:20270104T110000",
+                "RRULE:FREQ=WEEKLY;BYDAY=MO")
+GYM = {"title": "Gym", "tz": "Europe/Athens", "repeat": "CUSTOM"}
+
+
+def starts(ics, window=JAN):
+    return [e["start"][:16] for e in dl.occurrences(ics, *window)]
+
+
+@pytest.mark.parametrize("rule,first", [("FREQ=SECONDLY", "20270101T100000Z"), ("FREQ=MINUTELY", "20270101T100000Z"),
+                                        ("FREQ=HOURLY", "19000101T100000Z"),
+                                        ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30", "19000101T100000Z"),
+                                        ("FREQ=DAILY;COUNT=5;BYMONTH=2;BYMONTHDAY=30", "20270101T100000Z")])
+def test_a_rule_that_never_ends_does_not_keep_the_server_busy(rule, first):
+    began = dt.datetime.now()
+    assert len(starts(event("SUMMARY:x", f"DTSTART:{first}", f"RRULE:{rule}"))) <= 1
+    assert (dt.datetime.now() - began).total_seconds() < 3
+
+
+def test_usual_rules_still_expand():
+    assert len(starts(event("DTSTART:19700101T100000Z", "RRULE:FREQ=DAILY"))) == 31
+    assert len(starts(event("DTSTART;VALUE=DATE:20200101", "RRULE:FREQ=WEEKLY;UNTIL=20270115"))) == 2
+    assert len(starts(event("DTSTART:20270101T100000", "RRULE:FREQ=DAILY;COUNT=3"))) == 3
+    assert len(starts(event("DTSTART:20270101T000000Z", "RRULE:FREQ=HOURLY"))) == 744
+
+
+@pytest.mark.parametrize("lines", [["DTSTART:20270105T100000Z", "DTSTART:20270106T100000Z"], ["DTSTART:tomorrow"], ["SUMMARY:x"]])
+def test_an_event_without_a_usable_start_is_left_out(lines):
+    assert dl.occurrences(event(*lines), *JAN) == []
+    with pytest.raises(dl.DavError) as err:
+        dl.master_fields(event(*lines))
+    assert err.value.status == 400
+
+
+def test_a_weekly_series_moves_to_another_day():
+    ics, _ = dl.build_event({**GYM, "start": "2027-01-12T10:00", "end": "2027-01-12T11:00"}, MONDAYS, "2027-01-11T10:00:00")
+    assert starts(ics) == ["2027-01-05T10:00", "2027-01-12T10:00", "2027-01-19T10:00", "2027-01-26T10:00"]
+
+
+def test_a_series_on_set_dates_only_changes_its_time():
+    ics = MONDAYS.replace("WEEKLY;BYDAY=MO", "MONTHLY;BYDAY=1MO")
+    with pytest.raises(dl.DavError, match="set days"):
+        dl.build_event({**GYM, "start": "2027-01-05T10:00", "end": "2027-01-05T11:00"}, ics, "2027-01-04T10:00:00")
+    out, _ = dl.build_event({**GYM, "start": "2027-01-04T12:00", "end": "2027-01-04T13:00"}, ics, "2027-01-04T10:00:00")
+    assert starts(out) == ["2027-01-04T12:00"]
+
+
+def test_a_new_rule_and_a_new_day_together():
+    ics = MONDAYS.replace("WEEKLY;BYDAY=MO", "MONTHLY;BYDAY=1MO")
+    out, _ = dl.build_event({**GYM, "repeat": "WEEKLY", "start": "2027-01-05T10:00", "end": "2027-01-05T11:00"}, ics, "2027-01-04T10:00:00")
+    assert starts(out) == ["2027-01-05T10:00", "2027-01-12T10:00", "2027-01-19T10:00", "2027-01-26T10:00"]
+
+
+def test_the_day_is_the_one_where_the_event_is():
+    # Seen from New York the time stays on Sunday, but in Athens the event moves from Monday to Sunday.
+    f = {**GYM, "tz": "America/New_York", "start": "2027-01-03T16:00", "end": "2027-01-03T17:00"}
+    ics = MONDAYS.replace("20270104T100000", "20270104T010000").replace("20270104T110000", "20270104T020000")
+    out, _ = dl.build_event(f, ics, "2027-01-03T18:00:00")
+    assert starts(out) == ["2027-01-03T23:00", "2027-01-10T23:00", "2027-01-17T23:00", "2027-01-24T23:00", "2027-01-31T23:00"]
+
+
+def test_making_a_later_one_all_day_keeps_the_earlier_ones():
+    ics, _ = dl.build_event({**GYM, "all_day": True, "start": "2027-01-18", "end": "2027-01-19"}, MONDAYS, "2027-01-18T10:00:00")
+    assert starts(ics) == ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"]
+    back, _ = dl.build_event({**GYM, "start": "2027-01-18T09:00", "end": "2027-01-18T10:00"}, ics, "2027-01-18")
+    assert starts(back) == ["2027-01-04T09:00", "2027-01-11T09:00", "2027-01-18T09:00", "2027-01-25T09:00"]
+
+
+def test_deleted_and_changed_occurrences_move_with_the_series():
+    ics = dl.exclude_occurrence(MONDAYS, "2027-01-11T10:00:00", "Europe/Athens")
+    changed = "\r\n".join(["BEGIN:VEVENT", "UID:a@x", "SUMMARY:Gym late", "RECURRENCE-ID;TZID=Europe/Athens:20270118T100000",
+                           "DTSTART;TZID=Europe/Athens:20270118T180000", "DTEND;TZID=Europe/Athens:20270118T190000", "END:VEVENT",
+                           "END:VCALENDAR"])
+    ics = ics.replace("END:VCALENDAR", changed)
+    assert starts(ics) == ["2027-01-04T10:00", "2027-01-18T18:00", "2027-01-25T10:00"]
+    out, _ = dl.build_event({**GYM, "start": "2027-01-05T11:00", "end": "2027-01-05T12:00"}, ics, "2027-01-04T10:00:00")
+    assert starts(out) == ["2027-01-05T11:00", "2027-01-19T19:00", "2027-01-26T11:00"]
+    # Saving without moving anything keeps them too, and the one changed on its own can be deleted.
+    same, _ = dl.build_event({**GYM, "start": "2027-01-04T10:00", "end": "2027-01-04T10:30"}, ics, "2027-01-04T10:00:00")
+    assert starts(same) == starts(ics)
+    assert starts(dl.exclude_occurrence(ics, "2027-01-18T18:00:00", "Europe/Athens")) == ["2027-01-04T10:00", "2027-01-25T10:00"]
+
+
+def test_a_series_that_ends_keeps_its_length_when_it_moves():
+    ics = MONDAYS.replace("BYDAY=MO", "BYDAY=MO;UNTIL=20270118T080000Z")
+    out, _ = dl.build_event({**GYM, "start": "2027-01-06T12:00", "end": "2027-01-06T13:00"}, ics, "2027-01-04T10:00:00")
+    assert starts(out) == ["2027-01-06T12:00", "2027-01-13T12:00", "2027-01-20T12:00"]
+
+
+def test_a_deleted_occurrence_is_written_in_the_events_own_time():
+    out = dl.exclude_occurrence(MONDAYS, "2027-01-11T09:00:00", "Europe/Berlin")      # 10:00 in Athens
+    assert "EXDATE;TZID=Europe/Athens:20270111T100000" in out
+    assert "EXDATE;TZID=Europe/Athens:20270111T100000" in dl.exclude_occurrence(MONDAYS, "2027-01-11T10:00:00")
+
+
+def test_invitations_without_a_uid_do_not_overwrite_each_other():
+    one, two = (dl.event_only(event(f"SUMMARY:{t}", "DTSTART:20270105T100000Z", uid="")) for t in ("One", "Two"))
+    assert one[1] and one[1] != "None" and one[1] != two[1]
+    assert f"UID:{one[1]}" in one[0]
+
+
+CARD = "\r\n".join([
+    "BEGIN:VCARD", "VERSION:3.0", "UID:7", "FN:Dr. Maria van der Berg", "N:van der Berg;Maria;;Dr.;", "ORG:Acme;Sales",
+    "TITLE:Boss", "EMAIL;TYPE=INTERNET,WORK,PREF:maria@acme.org", "EMAIL;TYPE=INTERNET,HOME:maria@home.org",
+    "TEL;TYPE=WORK,FAX:+30 1", "TEL;TYPE=PAGER:+30 2", "item1.ADR;TYPE=HOME:;;Main 1;Athens;;10555;Greece", "item1.X-ABLABEL:Home",
+    "ADR;TYPE=WORK:;;Side 2\\nFloor 3;Patras;;26221;Greece", "URL:https://one.example", "URL:https://two.example",
+    "BDAY:--05-12", "NOTE:Likes\\, tea", "X-CUSTOM:1", "END:VCARD", ""])
+
+
+def lines_of(vcard):
+    return {x for x in dl._unfold(vcard) if x and not x.startswith(("REV:", "PRODID:"))}
+
+
+def as_edited(card):
+    """What the contact editor sends back for a card nobody changed."""
+    c = dl.parse_vcard(card)
+    for kind in ("emails", "phones"):
+        for e in c[kind]:
+            first = e["type"].split(",")[0]
+            e["type"] = first if first in ("home", "work", "cell", "other") else ""
+    return {**c, "uid": "", "adr": c["adr"].replace("\n", "")}
+
+
+def test_saving_an_unchanged_contact_changes_nothing():
+    assert lines_of(dl.build_vcard(as_edited(CARD), CARD)[0]) == lines_of(CARD)
+    v4 = CARD.replace("VERSION:3.0", "VERSION:4.0")
+    assert lines_of(dl.build_vcard(as_edited(v4), v4)[0]) == lines_of(v4)
+
+
+@pytest.mark.parametrize("change,gone,new", [
+    ({"fn": "Maria Berg"}, ["FN:Dr. Maria van der Berg", "N:van der Berg;Maria;;Dr.;"], ["FN:Maria Berg", "N:Berg;Maria;;;"]),
+    ({"org": "Other"}, ["ORG:Acme;Sales"], ["ORG:Other"]),
+    ({"url": "https://three.example"}, ["URL:https://two.example"], ["URL:https://three.example"]),
+    ({"url": ""}, ["URL:https://two.example"], []),
+    ({"adr": "New 5"}, ["item1.ADR;TYPE=HOME:;;Main 1;Athens;;10555;Greece"], ["ADR:;;New 5;;;;"]),
+    ({"note": "Likes coffee"}, ["NOTE:Likes\\, tea"], ["NOTE:Likes coffee"]),
+    ({"bday": "1980-05-12"}, ["BDAY:--05-12"], ["BDAY:1980-05-12"]),
+])
+def test_a_changed_field_changes_only_itself(change, gone, new):
+    out = lines_of(dl.build_vcard({**as_edited(CARD), **change}, CARD)[0])
+    assert out == (lines_of(CARD) - set(gone)) | set(new)
+
+
+def test_changed_email_rows():
+    fields = as_edited(CARD)
+    fields["emails"] = [{"value": "new@acme.org", "type": "work"}, fields["emails"][1]]
+    out = lines_of(dl.build_vcard(fields, CARD)[0])
+    assert "EMAIL;TYPE=INTERNET,WORK:new@acme.org" in out and "EMAIL;TYPE=INTERNET,HOME:maria@home.org" in out
+    assert not any("maria@acme.org" in x for x in out)

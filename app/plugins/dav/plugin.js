@@ -373,7 +373,7 @@ FukuMail.plugin('dav', (app) => {
       del.onclick = () => {
         const run = async (one) => {
           try {
-            await api(`${P}/event/delete`, { method: 'POST', body: { account: ev.account, href: ev.href, etag: data.etag, occurrence_start: one ? localIso(occ.s, ev.all_day) : null } });
+            await api(`${P}/event/delete`, { method: 'POST', body: { account: ev.account, href: ev.href, etag: data.etag, occurrence_start: one ? localIso(occ.s, ev.all_day) : null, tz: TZ } });
             dlg.close();
             toast(one ? 'Removed this one' : 'Event deleted');
             fetchEvents();
@@ -531,6 +531,8 @@ FukuMail.plugin('dav', (app) => {
       ${c.href ? '' : `<label>Address book<select class="input" name="book">${books.map((b) => `<option value="${esc(b.account)}|${esc(b.href)}">${esc(nameOf(b))}${accounts.length > 1 ? ` · ${esc(b.accountLabel)}` : ''}</option>`).join('')}</select></label>`}
       <footer><span class="grow"></span><button type="button" class="btn btn-ghost" data-cancel>Cancel</button><button class="btn btn-primary">Save</button></footer></form>`;
     const f = box.querySelector('form');
+    // A birthday without a year (--05-12) doesn't fit the date field: it stays unless one is picked.
+    const oddBday = c.bday && !f.bday.value ? c.bday : '';
     f.onclick = (e) => {
       if (e.target.closest('[data-add]')) {
         const wrap = e.target.closest('[data-multi]');
@@ -551,7 +553,7 @@ FukuMail.plugin('dav', (app) => {
       e.preventDefault();
       const read = (name) => [...f.querySelectorAll(`[data-multi="${name}"] .dv-mrow`)].map((r) => ({ value: r.querySelector('input').value.trim(), type: r.querySelector('select').value })).filter((x) => x.value);
       const [account, book] = c.href ? [c.account, c.book] : f.book.value.split('|');
-      const fields = { fn: f.fn.value, emails: read('emails'), phones: read('phones'), org: f.org.value, title: f.title.value, bday: f.bday.value, url: f.url.value, adr: f.adr.value, note: f.note.value };
+      const fields = { fn: f.fn.value, emails: read('emails'), phones: read('phones'), org: f.org.value, title: f.title.value, bday: f.bday.value || oddBday, url: f.url.value, adr: f.adr.value, note: f.note.value };
       try {
         const saved = await api(`${P}/contact`, { method: 'PUT', body: { account, book, fields, href: c.href, etag: c.etag } });
         toast(c.href ? 'Contact saved' : 'Contact added');
