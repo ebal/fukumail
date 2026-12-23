@@ -168,11 +168,6 @@ def check_phone_reader_toolbar(page):
     page.wait_for_timeout(400)
 
 
-PHONE_CHECKS = [
-    ("phone: Junk in the message toolbar", check_phone_reader_toolbar),
-    ("phone: the drawer and the compose button", check_phone_nav_and_fab),
-]
-
 def check_draft_keeps_files_and_bcc(page):
     """A draft opened from Drafts, changed and saved again still has its files and Bcc."""
     req, hdr = page.request, {"X-FukuMail": "1"}
@@ -329,6 +324,79 @@ def check_reply_quotes_names(page):
     page.wait_for_selector(".compose", state="detached", timeout=15000)
 
 
+def recipients(page):
+    return page.evaluate("[...document.querySelectorAll('.compose .recips')[0].querySelectorAll('.recip')].map((r) => "
+                         "(r.classList.contains('invalid') ? '! ' : '') + r.firstChild.textContent + ' | ' + r.title)")
+
+
+def check_names_with_commas(page):
+    """Pasted or typed, "Doe, John <j@x.org>" is one person, and a list is still a list."""
+    john, jane, ada = "Doe, John | j@x.org", "Roe, Jane | r@x.org", "ada@x.org | ada@x.org"
+    pasted = {
+        "Doe, John <j@x.org>": [john],
+        '"Doe, John" <j@x.org>': [john],
+        "Doe, John <j@x.org>, Roe, Jane <r@x.org>": [john, jane],
+        "Doe, John <j@x.org>; Roe, Jane <r@x.org>;": [john, jane],
+        '"Doe, John" <j@x.org>\nada@x.org\r\n"Roe, Jane" <r@x.org>\n': [john, ada, jane],
+        "ada@x.org, Doe, John <j@x.org>,b@x.org": [ada, john, "b@x.org | b@x.org"],
+        "Doe, John, Jr. <j@x.org>": ["Doe, John, Jr. | j@x.org"],
+        '"ada@x.org, Bob" <b@x.org>': ["ada@x.org, Bob | b@x.org"],
+        '"Doe; \\"JD\\", John" <j@x.org>, ada@x.org': ['Doe; "JD", John | j@x.org', ada],
+        "<j@x.org>, <ada@x.org>": ["j@x.org | j@x.org", ada],
+        "nobody, ada@x.org": ["! nobody | nobody", ada],
+        'O"Neil, ada@x.org': ['! O"Neil | O"Neil', ada],
+    }
+    fab = page.locator("#fab-compose")
+    if fab.is_visible():
+        fab.click()
+    else:
+        page.keyboard.press("c")
+    page.wait_for_selector(".compose")
+    page.wait_for_timeout(200)
+    to = page.locator(".compose .recips input").first
+    subject = page.locator('.compose input[aria-label="Subject"]')
+
+    def clear():
+        while page.locator(".compose .recip [data-rm]").count():
+            page.locator(".compose .recip [data-rm]").first.click()
+        to.fill("")
+
+    for text, want in pasted.items():
+        to.focus()
+        to.evaluate("""(el, text) => {
+            const data = new DataTransfer();
+            data.setData('text', text);
+            el.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+        }""", text)
+        assert recipients(page) == want, f"pasted {text!r}: {recipients(page)}"
+        assert to.input_value() == "", f"pasted {text!r}: {to.input_value()!r} is left in the field"
+        clear()
+    typed = {
+        "Doe, John <j@x.org>,": [john],
+        '"Doe, John" <j@x.org>,': [john],
+        "ada@x.org,b@x.org,": [ada, "b@x.org | b@x.org"],
+        '"ada@x.org, Bob" <b@x.org>;': ["ada@x.org, Bob | b@x.org"],
+    }
+    for text, want in typed.items():
+        to.focus()
+        page.keyboard.type(text)
+        assert recipients(page) == want, f"typed {text!r}: {recipients(page)}"
+        clear()
+    to.focus()
+    page.keyboard.type("Doe, John")                      # no address: said to be wrong, never sent to
+    subject.focus()
+    page.wait_for_timeout(400)
+    assert [r[0] for r in recipients(page)] == ["!", "!"], recipients(page)
+    box = page.evaluate("""() => {
+        const r = document.querySelector('.compose .recips').getBoundingClientRect();
+        return [r.left, r.right, innerWidth];
+    }""")
+    assert box[0] >= 0 and box[1] <= box[2], f"the To field is wider than the screen: {box}"
+    page.once("dialog", lambda d: d.accept())
+    page.click('.compose [data-c="discard"]')
+    page.wait_for_selector(".compose", state="detached", timeout=15000)
+
+
 CHECKS = [
     ("accessibility: no serious axe violations", check_a11y),
     ("inbox lists the demo mail", check_inbox_lists),
@@ -343,6 +411,13 @@ CHECKS = [
     ("a lost answer does not send twice", check_lost_answer_sends_once),
     ("a reopened draft keeps its files and Bcc", check_draft_keeps_files_and_bcc),
     ("a reply goes to nobody named in a name", check_reply_quotes_names),
+    ("a name with a comma is one recipient", check_names_with_commas),
+]
+
+PHONE_CHECKS = [
+    ("phone: a name with a comma is one recipient", check_names_with_commas),
+    ("phone: Junk in the message toolbar", check_phone_reader_toolbar),
+    ("phone: the drawer and the compose button", check_phone_nav_and_fab),
 ]
 
 

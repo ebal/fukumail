@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { Editor } from './editor.js';
 import { icon } from './icons.js';
 import { store } from './store.js';
-import { $, $$, esc, debounce, fileSize, toast, menu, closeMenu, parseRecipient } from './util.js';
+import { $, $$, esc, debounce, fileSize, toast, menu, closeMenu, parseRecipient, splitRecipients, quoteOpen } from './util.js';
 
 class RecipientField {
   constructor(label, values, onChange) {
@@ -36,7 +36,9 @@ class RecipientField {
       } catch { /* offline */ }
     }, 220);
     this.input.addEventListener('input', () => {
-      if (/[,;]$/.test(this.input.value)) this.commit();
+      // A comma ends an address, but not a name: "Doe, John <j@x.org>" is still being typed.
+      const v = this.input.value;
+      if (/[,;]$/.test(v) && v.includes('@') && !quoteOpen(v)) this.commit();
       else suggest();
     });
     this.input.addEventListener('keydown', (e) => {
@@ -44,10 +46,17 @@ class RecipientField {
       if (e.key === 'ArrowDown' && $('.menu')) { e.preventDefault(); $('.menu button')?.focus(); }
       if (e.key === 'Backspace' && !this.input.value && this.values.length) this.remove(this.values.length - 1);
     });
-    this.input.addEventListener('blur', () => setTimeout(() => { if (!$('.menu')?.contains(document.activeElement)) this.commit(); }, 150));
+    this.input.addEventListener('blur', () => setTimeout(() => {
+      const now = document.activeElement;            // back in the field, or choosing a suggestion: not done yet
+      if (now !== this.input && !$('.menu')?.contains(now)) this.commit();
+    }, 150));
     this.input.addEventListener('paste', (e) => {
       const text = e.clipboardData.getData('text');
-      if (/[,;\n]/.test(text)) { e.preventDefault(); text.split(/[,;\n]+/).forEach((t) => t.trim() && this.add(t)); }
+      if (!/[,;\n]/.test(text) || !text.includes('@')) return;       // one address, or only a name: paste it as text
+      e.preventDefault();
+      const { value, selectionStart, selectionEnd } = this.input;
+      this.input.value = value.slice(0, selectionStart) + text.replace(/[\r\n]+/g, ';') + value.slice(selectionEnd);
+      this.commit();
     });
     this.el.addEventListener('click', (e) => {
       const x = e.target.closest('[data-rm]');
@@ -57,8 +66,9 @@ class RecipientField {
   }
 
   commit() {
-    const v = this.input.value.trim().replace(/[,;]+$/, '');
-    if (v) { this.add(v); this.input.value = ''; }
+    const all = splitRecipients(this.input.value);
+    this.input.value = '';
+    all.forEach((v) => this.add(v));
   }
 
   add(raw, notify = true) {

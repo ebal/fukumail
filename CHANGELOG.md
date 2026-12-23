@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pasting or typing `Doe, John <john@example.org>` in To, Cc or Bcc adds one person. The comma
+  used to split the name into a second, wrong recipient, even inside quotes. Lists with commas,
+  semicolons or line breaks still add everyone.
+
 ## [0.44.8] - 2026-12-23
 
 ### Fixed

@@ -222,6 +222,39 @@ export const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 // `raw` is what the server gets. The name is quoted there: without quotes, "Doe, John <j@x.org>"
 // is two recipients, and a sender's name could add an address of its own to your reply.
+/* True while a quoted name is still open: `"Doe, John`. */
+export const quoteOpen = (s) => (s.replace(/\\./g, '').match(/"/g) || []).length % 2 === 1;
+
+/* The recipients in typed or pasted text: a list with commas, semicolons or line breaks.
+   A comma can also be part of a name, `"Doe, John" <j@x.org>` or without the quotes: what
+   comes before it has no @, so it can't be an address of its own. */
+export function splitRecipients(text) {
+  const out = [];
+  let part = '';
+  let name = '';                 // parts that so far look like the start of a name
+  let quoted = false;
+  let angle = false;
+  const end = (comma) => {
+    const p = part.trim();
+    part = '';
+    if (comma && p && !p.includes('@')) { name += p + ', '; return; }
+    if (/<[^<>]+>$/.test(p)) out.push(name + p);
+    else out.push(...name.split(', '), p);
+    name = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\' && quoted) { part += c + (text[++i] || ''); continue; }
+    if (c === '"') quoted = !quoted && /^(\\.|[^"\\\n])*"/.test(text.slice(i + 1));     // only when it is closed again
+    else if (c === '<' && !quoted) angle = /^[^<>,;\n]*>/.test(text.slice(i + 1));
+    else if (c === '>') angle = false;
+    if (!quoted && !angle && /[,;\r\n]/.test(c)) end(c === ',');
+    else part += c;
+  }
+  end(false);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
 export function parseRecipient(s) {
   s = s.replace(/\s+/g, ' ').trim().replace(/[,;]+$/, '');
   const m = s.match(/^(.*)<([^>]+)>$/);
