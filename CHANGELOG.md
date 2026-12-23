@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.2] - 2026-12-23
+
 ### Fixed
 
 - Replying to someone whose name has a comma, such as "Doe, John", no longer adds a second
