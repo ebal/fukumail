@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Docker image uses Python 3.15 (was 3.13).
+
 ## [0.44.10] - 2026-12-23
 
 ### Security

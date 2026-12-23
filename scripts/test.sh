@@ -17,7 +17,7 @@ set -e -u -o pipefail
 
 readonly E_USAGE=2 E_DOCKER=3 E_LINT=4 E_UNIT=5 E_E2E=6 E_STACK=7 E_BROWSER=8 E_UPGRADE=9
 readonly NODE_IMAGE="node:22-alpine"
-readonly PY_IMAGE="python:3.13-slim"
+readonly PY_IMAGE="python:3.15-slim"
 readonly SHELLCHECK_IMAGE="koalaman/shellcheck:stable"
 readonly RUFF_IMAGE="ghcr.io/astral-sh/ruff:0.14.8"
 readonly UNIT_IMAGE="fukumail:test"

@@ -15,7 +15,7 @@
 set -e -u -o pipefail
 
 readonly E_DOCKER=3 E_STACK=7 E_DEMO=8 E_SHOTS=9 E_PNG=10
-readonly PY_IMAGE="python:3.13-slim"
+readonly PY_IMAGE="python:3.15-slim"
 readonly PW_VERSION="1.49.1"
 readonly PW_IMAGE="mcr.microsoft.com/playwright/python:v${PW_VERSION}-noble"
 readonly PROJECT="fukumail-shots"

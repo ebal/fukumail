@@ -14,7 +14,7 @@
 set -e -u -o pipefail
 
 readonly E_USAGE=2 E_DOCKER=3 E_COMPILE=4
-readonly PY_IMAGE="python:3.13-slim"
+readonly PY_IMAGE="python:3.15-slim"
 readonly PIP_TOOLS="pip-tools==7.7.0"
 
 usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; }

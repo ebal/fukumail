@@ -6,7 +6,7 @@ change that crosses more than one file.
 ## Shape
 
 ```
-browser (ES modules, no build)                    server (FastAPI, Python 3.13)
+browser (ES modules, no build)                    server (FastAPI, Python 3.15)
 ┌──────────────────────────────┐   /api/*    ┌──────────────────────────────────────────┐
 │ app.js      state, list,     │ ──────────▶ │ api.py       HTTP routes, auth, CSRF      │
 │             reader, actions  │   JSON      │ service.py   everything a route does      │
@@ -97,8 +97,8 @@ wait for IMAP:
   cached messages (in batches of 500), its body cache and its sync state (last, so a
   cleanup that stops halfway is retried). A network error keeps everything.
 - **Push**: while someone has FukuMail open, a `Watcher` thread per account IDLEs on
-  the inbox over its own connection (`imap.Idler`, because Python 3.13's imaplib has no
-  IDLE) and syncs as soon as the server reports a change. Servers without IDLE are
+  the inbox over its own connection (`imap.Idler`, written by hand because Python's
+  imaplib had no IDLE before 3.14) and syncs as soon as the server reports a change. Servers without IDLE are
   checked every 30 s. Watchers stop 5 minutes after the last page closes.
 - **Events**: `sync_and_notify` publishes `{type: "mail", account, folder, new, gone,
   changed}` on `bus`. `GET /api/events` streams them to the browser (server-sent

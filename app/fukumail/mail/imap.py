@@ -1142,7 +1142,7 @@ def folder_complete(account_id, folder):
 
 class Idler:
     """Waits for changes in one folder with IMAP IDLE (RFC 2177), over a connection of
-    its own. Python 3.13's imaplib has no IDLE, so the command is spoken by hand:
+    its own. Python's imaplib had no IDLE before 3.14, so the command is spoken by hand:
     send `tag IDLE`, read untagged lines until something changes or time is up,
     send `DONE`, read the tagged reply.
     """
