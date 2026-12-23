@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Sending, saving a draft and deleting are quicker on accounts with many folders: FukuMail no
   longer asks for the message counts of every folder just to find Sent, Drafts or Trash.
+- The size of an upload is checked while it arrives, so a huge one can no longer fill the
+  server's memory. Drafts saved on the server have the same attachment limit as sending.
+- Messages with more than 1 MB of text can be sent and saved.
 
 ## [0.44.7] - 2026-12-23
 

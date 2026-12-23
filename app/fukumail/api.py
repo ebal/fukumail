@@ -524,8 +524,29 @@ def remove_tag(tag_id: int, user: User = Depends(current_user)):
 
 # --- compose --------------------------------------------------------------------
 
+MESSAGE_MOST = 8 * 1024 * 1024       # the message itself, without its attachments
+
+
 async def _compose_form(request: Request):
-    form = await request.form()
+    """(message, attachments) of a compose request. Its size is checked while it arrives, so
+    a huge upload never fills /tmp or memory. The rest is read and dropped: answering early
+    would look like a broken connection to the browser, which then tries again."""
+    limit = int(config.get("app.max_attachment_mb", 25)) * 1024 * 1024
+    too_large = HTTPException(413, f"Attachments are larger than {limit // 1048576} MB")
+    got = 0
+
+    async def receive():
+        nonlocal got
+        event = await request.receive()
+        got += len(event.get("body") or b"")
+        if got > limit + MESSAGE_MOST:
+            while event["type"] == "http.request" and event.get("more_body"):
+                event = await request.receive()
+            raise too_large
+        return event
+    form = await Request(request.scope, receive).form(max_part_size=MESSAGE_MOST)
+    if sum(f.size or 0 for _, f in form.multi_items() if hasattr(f, "read")) > limit:
+        raise too_large
     try:
         payload = json.loads(form.get("message") or "{}")
     except json.JSONDecodeError as exc:
