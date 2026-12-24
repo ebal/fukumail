@@ -1,4 +1,5 @@
 """The sieve plugin: script generation, validation, round trip and protocol parsing."""
+import base64
 import io
 
 import pytest
@@ -165,3 +166,21 @@ def test_every_action_and_the_vacation_sender():
 def test_a_stored_model_that_cannot_be_read():
     assert sv.read_model(sv.MARK + "not base64 at all!") is None
     assert sv.read_model(sv.MARK + "e25vdCBqc29u") is None                               # "{not json"
+
+
+@pytest.mark.parametrize("bad, match", [
+    ([1], "Filters should be an object"),
+    ({"rules": "x"}, "Rules should be a list"),
+    ({"rules": [{"conditions": "x", "actions": [{"type": "flag"}]}]}, "Conditions should be a list"),
+    ({"rules": [{"actions": "flag"}]}, "Actions should be a list"),
+    ({"vacation": "x"}, "vacation reply should be an object"),
+    ({"vacation": {"days": "soon"}}, "number from 1 to 30"),
+    ({"vacation": {"addresses": "me@example.org"}}, "should be a list"),
+])
+def test_wrong_shapes_say_what_is_wrong(bad, match):
+    with pytest.raises(sv.SieveError, match=match):
+        sv.validate(bad)
+
+
+def test_a_damaged_stored_model_is_someone_elses_script():
+    assert sv.read_model(sv.MARK + base64.b64encode(b'{"rules": 5}').decode()) is None

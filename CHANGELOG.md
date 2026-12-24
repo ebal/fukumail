@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Calendars & contacts: a request to delete an event or contact that doesn't name one is refused.
+  Sent by hand or by an app with a token, it could ask the server to delete a whole calendar.
+- Filters, events, contacts and tasks of the wrong shape, from the API or an agent, get a clear
+  message (400) instead of a server error (500), or of blaming the calendar server (502).
+
 ## [0.44.12] - 2026-12-24
 
 ### Fixed

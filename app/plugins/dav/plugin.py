@@ -18,11 +18,12 @@ import datetime as dt
 import importlib.util
 import logging
 import os
+import re
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from fastapi import Body, Depends, HTTPException
 
@@ -54,6 +55,38 @@ def _day(value, name):
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"{name} must be a date like 2027-01-31") from exc
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+UNSENDABLE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")       # line breaks, control characters, half a surrogate pair
+
+
+def _one_item(href, what):
+    """`href` when it can name one event or contact. An empty one is the account's own address,
+    and one ending in "/" a whole calendar or address book: deleting that would lose everything."""
+    last = unquote(urlsplit(str(href or "").strip()).path).rsplit("/", 1)[-1].strip()
+    if last in ("", ".", ".."):
+        raise HTTPException(400, f"Which {what}?")
+    return href
+
+
+def _texts(body, *names):
+    """The named values of a request, each text or None. They become addresses and headers for
+    the calendar server, which can't carry anything else."""
+    out = []
+    for name in names:
+        value = body.get(name)
+        if value is not None and (not isinstance(value, str) or UNSENDABLE.search(value)
+                                  or name == "etag" and not value.isascii()):
+            raise HTTPException(400, f"{name} should be plain text on one line")
+        out.append(value)
+    return out
+
+
+def _numbers(body, message, *names):
+    try:
+        return [int(body.get(name)) for name in names]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(400, message) from exc
 
 
 EDITED = ("fn", "emails", "phones", "org", "title", "note", "bday", "adr", "url")
@@ -286,6 +319,7 @@ def register(api):
         existing, moving = None, False
         try:
             if href:
+                _one_item(href, "event")
                 src_acc = find(user, from_account or acc_id)
                 _, headers, body, _ = client(src_acc).request("GET", href, ok=(200,))
                 existing, etag = body.decode("utf-8", "replace"), etag or headers.get("etag")
@@ -305,6 +339,8 @@ def register(api):
                     except DavError:
                         c.request("DELETE", target, ok=(200, 204, 404))     # don't leave a copy behind
                         raise
+        except OverflowError as exc:
+            raise HTTPException(400, "That date is too far away") from exc
         except DavError as exc:
             if exc.status == 412:
                 raise HTTPException(409, "Someone changed this event meanwhile. Open it again to see the new version.") from exc
@@ -313,6 +349,7 @@ def register(api):
         return {"href": target, "uid": uid, "account": acc_id, "calendar": calendar}
 
     def delete_event(user, acc_id, href, etag=None, occurrence_start=None, tz=None):
+        _one_item(href, "event")
         acc = find(user, acc_id)
         c = client(acc)
         try:
@@ -325,6 +362,8 @@ def register(api):
                 c.request("PUT", href, ics, headers=hdrs, ok=(200, 201, 204))
             else:
                 c.request("DELETE", href, headers={"If-Match": etag} if etag else {}, ok=(200, 204, 404))
+        except OverflowError as exc:
+            raise HTTPException(400, "That date is too far away") from exc
         except DavError as exc:
             if exc.status == 412:
                 raise HTTPException(409, "Someone changed this event meanwhile. Reload and try again.") from exc
@@ -360,7 +399,7 @@ def register(api):
         if (not href.startswith(col["href"]) or "/" in plain[len(unquote(col["href"])):] or ".." in plain
                 or "\\" in plain or len(href) > 1000):
             raise HTTPException(400, "That task isn't in this list")
-        return href
+        return _one_item(href, "task")
 
     def forget_tasks(user_id):
         with cache_lock:
@@ -622,6 +661,7 @@ def register(api):
         return next((x for x in all_cards(user) if x["href"] == target), {"href": target, "uid": uid})
 
     def delete_contact(user, acc_id, href, etag=None):
+        _one_item(href, "contact")
         acc = find(user, acc_id)
         try:
             client(acc).request("DELETE", href, headers={"If-Match": etag} if etag else {}, ok=(200, 204, 404))
@@ -737,17 +777,17 @@ def register(api):
 
     @r.put("/event")
     def r_save_event(body: dict = Body(...), user=Depends(current_user)):
+        acc_id, calendar, href, etag, from_account = _texts(body, "account", "calendar", "href", "etag", "from_account")
         try:
-            return save_event(user, body.get("account"), body.get("calendar"), body.get("fields") or {}, body.get("href"),
-                              body.get("etag"), body.get("occurrence_start"), body.get("from_account"))
+            return save_event(user, acc_id, calendar, body.get("fields") or {}, href, etag, body.get("occurrence_start"), from_account)
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @r.post("/event/delete")
     def r_delete_event(body: dict = Body(...), user=Depends(current_user)):
+        acc_id, href, etag, tz = _texts(body, "account", "href", "etag", "tz")
         try:
-            return delete_event(user, body.get("account"), body.get("href"), body.get("etag"), body.get("occurrence_start"),
-                                body.get("tz"))
+            return delete_event(user, acc_id, href, etag, body.get("occurrence_start"), tz)
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -757,23 +797,24 @@ def register(api):
 
     @r.put("/task")
     def r_save_task(body: dict = Body(...), user=Depends(current_user)):
-        fields = {k: v for k, v in (body.get("fields") or {}).items()
-                  if k in ("title", "notes", "status", "priority", "due", "labels", "message_id")}
-        out = save_task(user, body.get("account"), body.get("list"), fields, body.get("href"), body.get("etag"))
+        acc_id, list_href, href, etag = _texts(body, "account", "list", "href", "etag")
+        fields = body.get("fields") or {}
+        if not isinstance(fields, dict):
+            raise HTTPException(400, "The task should be an object with its fields")
+        fields = {k: v for k, v in fields.items() if k in ("title", "notes", "status", "priority", "due", "labels", "message_id")}
+        out = save_task(user, acc_id, list_href, fields, href, etag)
         store(user).set("last_tasklist", [out["account"], out["list"]])
         return out
 
     @r.post("/task/delete")
     def r_delete_task(body: dict = Body(...), user=Depends(current_user)):
-        return delete_task(user, body.get("account"), body.get("list"), body.get("href"), body.get("etag"))
+        return delete_task(user, *_texts(body, "account", "list", "href", "etag"))
 
     @r.post("/task/from-mail")
     def r_task_from_mail(body: dict = Body(...), user=Depends(current_user)):
-        try:
-            mail_account, uid = int(body.get("mail_account")), int(body.get("uid"))
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(400, "Which email?") from exc
-        return task_from_mail(user, mail_account, body.get("folder") or "", uid, body.get("account"), body.get("list"))
+        mail_account, uid = _numbers(body, "Which email?", "mail_account", "uid")
+        folder, acc_id, list_href = _texts(body, "folder", "account", "list")
+        return task_from_mail(user, mail_account, folder or "", uid, acc_id, list_href)
 
     @r.get("/task/mail")
     def r_task_mail(message_id: str, user=Depends(current_user)):
@@ -785,20 +826,21 @@ def register(api):
 
     @r.put("/contact")
     def r_save_contact(body: dict = Body(...), user=Depends(current_user)):
+        acc_id, book, href, etag = _texts(body, "account", "book", "href", "etag")
         try:
-            return save_contact(user, body.get("account"), body.get("book"), body.get("fields") or {}, body.get("href"),
-                                body.get("etag"))
+            return save_contact(user, acc_id, book, body.get("fields") or {}, href, etag)
         except DavError as exc:
             raise HTTPException(400, str(exc)) from exc
 
     @r.post("/contact/delete")
     def r_delete_contact(body: dict = Body(...), user=Depends(current_user)):
-        return delete_contact(user, body.get("account"), body.get("href"), body.get("etag"))
+        return delete_contact(user, *_texts(body, "account", "href", "etag"))
 
     @r.post("/invitation")
     def r_invitation(body: dict = Body(...), user=Depends(current_user)):
-        return add_invitation(user, int(body.get("mail_account")), body.get("folder"), int(body.get("uid")),
-                              int(body.get("part")), body.get("account"), body.get("calendar"))
+        mail_account, uid, part = _numbers(body, "Which invitation?", "mail_account", "uid", "part")
+        folder, acc_id, calendar = _texts(body, "folder", "account", "calendar")
+        return add_invitation(user, mail_account, folder, uid, part, acc_id, calendar)
 
     # --- MCP --------------------------------------------------------------------------------
 
@@ -855,7 +897,10 @@ def register(api):
                       "required": ["title"]})
     def mcp_create_task(user, args):
         acc, col = default_list(user, args.get("account"), args.get("list"))
-        labels = [*(args.get("labels") or []), "agent"]
+        labels = args.get("labels") or []
+        if not isinstance(labels, list):
+            raise HTTPException(400, "Labels should be a list")
+        labels = [*labels, "agent"]
         return save_task(user, acc["id"], col["href"], {"title": args.get("title"), "notes": args.get("notes") or "",
                                                          "due": args.get("due"), "priority": args.get("priority") or 0,
                                                          "labels": labels})

@@ -482,3 +482,99 @@ def test_invitations_in_mail(dav, monkeypatch, caplog):
     dav.srv.fail["PUT"] = DavError("The server answered 507 Insufficient Storage", 507)
     assert dav.refused("/invitation", "POST", body={"mail_account": 5, "folder": "INBOX", "uid": 7, "part": 1,
                                                     "account": acc["id"], "calendar": HOME})[0] == 502
+
+
+# --- odd input: the person's mistake is a 400, only the calendar server's failure a 502 --------
+
+ODD = [None, True, 5, -1, 1.5, 10 ** 400, float("inf"), "", "x", "a\r\nb", "\ud800", [], ["x"], [None], {}, {"a": 1}, [{"value": 5}],
+       [{"value": {"a": 1}, "type": ["x"]}]]
+
+
+def odd_bodies(good):
+    """The good body with one value at a time (also inside `fields`) replaced by each odd one."""
+    for key in good:
+        for odd in ODD:
+            yield {**good, key: odd}
+    for key in good.get("fields") or {}:
+        for odd in ODD:
+            yield {**good, "fields": {**good["fields"], key: odd}}
+
+
+def test_no_odd_value_is_a_server_error(dav, monkeypatch):
+    from fukumail import service
+    a = add(dav)["id"]
+    monkeypatch.setattr(service, "get_message", lambda *args: {"subject": "Hi", "text": "Hello", "date": 0})
+    monkeypatch.setattr(service, "attachment", lambda *args: {"data": INVITE.encode()})
+    when = {"title": "Lunch", "start": "2027-01-04T12:00", "end": "2027-01-04T13:00", "all_day": False, "tz": "Europe/Athens",
+            "location": "Here", "description": "Food", "repeat": "WEEKLY", "uid": "u"}
+    person = {"fn": "Ada", "emails": [{"value": "ada@example.org", "type": "home"}], "phones": [{"value": "1", "type": "cell"}],
+              "org": "x", "title": "x", "note": "x", "bday": "2000-01-01", "adr": "x", "url": "https://example.org", "uid": "u"}
+    todo = {"title": "Call", "notes": "x", "status": "NEEDS-ACTION", "priority": 1, "due": "2027-01-31", "labels": ["a"], "message_id": "a@b"}
+    event, card, task = HOME + "e.ics", PEOPLE + "c.vcf", TODO + "t.ics"
+    good = [("/event", "PUT", {"account": a, "calendar": HOME, "fields": when}),
+            ("/event", "PUT", {"account": a, "calendar": HOME, "fields": when, "href": event, "etag": "", "occurrence_start": "2027-01-04T12:00",
+                               "from_account": a}),
+            ("/event/delete", "POST", {"account": a, "href": event, "etag": "", "occurrence_start": "2027-01-04T12:00", "tz": "UTC"}),
+            ("/contact", "PUT", {"account": a, "book": PEOPLE, "fields": person}),
+            ("/contact", "PUT", {"account": a, "book": PEOPLE, "fields": person, "href": card, "etag": ""}),
+            ("/contact/delete", "POST", {"account": a, "href": card, "etag": ""}),
+            ("/task", "PUT", {"account": a, "list": TODO, "fields": todo}),
+            ("/task", "PUT", {"account": a, "list": TODO, "fields": todo, "href": task, "etag": ""}),
+            ("/task/delete", "POST", {"account": a, "list": TODO, "href": task, "etag": ""}),
+            ("/task/from-mail", "POST", {"mail_account": 5, "folder": "INBOX", "uid": 1, "account": a, "list": TODO}),
+            ("/invitation", "POST", {"mail_account": 5, "folder": "INBOX", "uid": 1, "part": 2, "account": a, "calendar": HOME})]
+    errors = []
+    for path, method, body in good:
+        for sent in [body, *odd_bodies(body)]:
+            dav.srv.put(event, dl.build_event(when)[0])
+            dav.srv.put(card, vcard("c", "Ada", "ada@example.org"))
+            dav.srv.put(task, dl.build_todo(todo)[0])
+            try:
+                dav.call(path, method, body=sent)
+            except HTTPException as exc:
+                if exc.status_code >= 500 and "answered 404" not in exc.detail or sent is body:
+                    errors.append((path, exc.status_code, exc.detail, sent))
+            except Exception as exc:  # noqa: BLE001 - what the test looks for: it would be a 500
+                errors.append((path, type(exc).__name__, str(exc)[:80], {k: v for k, v in sent.items() if v != body[k]}))
+    assert not errors, f"{len(errors)} server errors:\n" + "\n".join(str(e)[:260] for e in errors[:400])
+
+
+def test_mistakes_say_what_is_wrong(dav):
+    a = add(dav)["id"]
+    new = {"account": a, "calendar": HOME}
+    lunch = {"title": "Lunch", "start": "2027-01-04T12:00", "tz": "UTC"}
+    for fields, says in (({**lunch, "title": " "}, "Give the event a title"), ({**lunch, "end": "2027-01-04T11:00"}, "ends before"),
+                         ({**lunch, "start": "tomorrow at noon"}, "Dates look like"), (["Lunch"], "should be an object"),
+                         ({**lunch, "start": "9999-12-31", "all_day": True}, "too far away")):
+        code, detail = dav.refused("/event", "PUT", body={**new, "fields": fields})
+        assert code == 400 and says in detail, (fields, code, detail)
+    for fields, says in (({"org": "x"}, "a name or an email"), ({"fn": "Ada", "emails": "ada@example.org"}, "Emails should be a list"),
+                         ({"fn": "Ada", "phones": ["1"]}, "Phones should be a list")):
+        code, detail = dav.refused("/contact", "PUT", body={"account": a, "book": PEOPLE, "fields": fields})
+        assert code == 400 and says in detail, (fields, code, detail)
+    assert dav.refused("/invitation", "POST", body={"mail_account": 5, "uid": "x", "part": 2}) == (400, "Which invitation?")
+    assert dav.refused("/event/delete", "POST", body={"account": a, "href": HOME + "e.ics", "etag": "\u20ac"})[0] == 400
+    dav.srv.fail["PUT"] = DavError("The server answered 503 Service Unavailable", 503)
+    assert dav.refused("/event", "PUT", body={**new, "fields": lunch})[0] == 502                      # the server's failure stays one
+
+
+@pytest.mark.parametrize("path", ["/event/delete", "/contact/delete"])
+@pytest.mark.parametrize("href", [None, "", " ", "/", ".", "..", "?x", "#x", HOME, PEOPLE, HOME + "%20", HOME + ".."])
+def test_only_one_item_can_be_deleted_never_a_whole_calendar(dav, path, href):
+    a = add(dav)["id"]
+    dav.srv.log.clear()
+    assert dav.refused(path, "POST", body={"account": a, "href": href})[0] == 400
+    assert not [x for x in dav.srv.log if x[0] == "DELETE"]
+
+
+def test_a_contact_cannot_smuggle_in_a_line(dav):
+    card, _ = dl.build_vcard({"fn": "Ada", "emails": [{"value": "ada@example.org", "type": "home\r\nNOTE:x"}],
+                              "url": "https://example.org\r\nNOTE:y", "uid": "u\r\nNOTE:z"})
+    assert "\r\nNOTE" not in card and "URL:https://example.org" in card
+
+
+def test_another_apps_own_type_is_kept_on_an_unchanged_line():
+    line = "TEL;TYPE=_$!<Main>!$_:123"
+    old = vcard("c", "Ada", extra=line + "\r\n")
+    was = dl.parse_vcard(old)["phones"][0]
+    assert line in dl.build_vcard({"fn": "Ada", "phones": [was]}, old)[0]

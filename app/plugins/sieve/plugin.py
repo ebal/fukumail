@@ -172,58 +172,87 @@ def read_model(script):
         return None
 
 
+def _text(value):
+    """As text that can be sent: half a surrogate pair, which JSON can carry, becomes "?"."""
+    return ("" if value is None else str(value)).encode("utf-8", "replace").decode()
+
+
+def _objects(value, limit, what):
+    """The first `limit` objects of a list; anything else is the sender's mistake."""
+    if not value:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value[:limit]):
+        raise SieveError(f"{what} should be a list of objects")
+    return value[:limit]
+
+
+def _known(value, names):
+    return isinstance(value, str) and value in names
+
+
 def validate(model):
     """Clean a {rules, vacation} model from the browser; raises SieveError."""
     model = model or {}
+    if not isinstance(model, dict):
+        raise SieveError("Filters should be an object with rules and a vacation reply")
     rules = []
-    for r in (model.get("rules") or [])[:200]:
-        conds, acts = [], []
-        for c in (r.get("conditions") or [])[:20]:
-            field, op, value = c.get("field"), c.get("op", "contains"), str(c.get("value", "")).strip()
-            if field not in FIELDS:
+    for r in _objects(model.get("rules"), 200, "Rules"):
+        conds, acts, title = [], [], _text(r.get("name") or "").strip()
+        for c in _objects(r.get("conditions"), 20, "Conditions"):
+            field, op, value = c.get("field"), c.get("op", "contains"), _text(c.get("value")).strip()
+            if not _known(field, FIELDS):
                 raise SieveError(f"Unknown condition: {field}")
             if field == "size":
                 if op not in ("over", "under") or not SIZE.match(value):
                     raise SieveError("Size needs a number such as 500K or 2M")
             elif field != "all":
-                if op not in OPS:
+                if not _known(op, OPS):
                     raise SieveError(f"Unknown comparison: {op}")
                 if op.endswith(("address_is", "domain_is")) and field not in ADDRESS_FIELDS:
                     raise SieveError("“address is” and “domain is” work with From, To and Cc")
                 if not value:
-                    raise SieveError(f"“{r.get('name') or 'Rule'}” has a condition with no text")
+                    raise SieveError(f"“{title or 'Rule'}” has a condition with no text")
             cond = {"field": field, "op": op, "value": value[:500]}
             if field == "header":
-                if not HEADER_NAME.match(c.get("header", "")):
+                cond["header"] = _text(c.get("header"))
+                if not HEADER_NAME.match(cond["header"]):
                     raise SieveError("Header names are letters, digits and dashes")
-                cond["header"] = c["header"]
             conds.append(cond)
-        for a in (r.get("actions") or [])[:20]:
+        for a in _objects(r.get("actions"), 20, "Actions"):
             kind = a.get("type")
-            if kind not in ACTIONS:
+            if not _known(kind, ACTIONS):
                 raise SieveError(f"Unknown action: {kind}")
             act = {"type": kind}
             if kind in ("move", "copy"):
-                if not str(a.get("folder", "")).strip():
+                act["folder"] = _text(a.get("folder")).strip()
+                if not act["folder"]:
                     raise SieveError("Choose a folder to move to")
-                act["folder"] = str(a["folder"]).strip()
             if kind == "forward":
-                if not EMAIL.match(str(a.get("address", "")).strip()):
+                act["address"] = _text(a.get("address")).strip()
+                if not EMAIL.match(act["address"]):
                     raise SieveError("Forward needs an email address")
-                act["address"] = str(a["address"]).strip()
                 act["keep"] = bool(a.get("keep", True))
             acts.append(act)
         if not acts:
-            raise SieveError(f"“{r.get('name') or 'Rule'}” has nothing to do. Add an action.")
-        rules.append({"id": str(r.get("id") or len(rules))[:40], "name": str(r.get("name") or "")[:120].strip(),
+            raise SieveError(f"“{title or 'Rule'}” has nothing to do. Add an action.")
+        rules.append({"id": _text(r.get("id") or len(rules))[:40], "name": title[:120].strip(),
                       "enabled": bool(r.get("enabled", True)), "match": "any" if r.get("match") == "any" else "all",
                       "conditions": conds, "actions": acts, "stop": bool(r.get("stop", True))})
     v = model.get("vacation") or {}
-    vac = {"enabled": bool(v.get("enabled")), "subject": str(v.get("subject") or "")[:200].strip(),
-           "body": str(v.get("body") or "")[:5000], "days": max(1, min(int(v.get("days") or 7), 30)),
-           "start": str(v.get("start") or ""), "end": str(v.get("end") or ""),
-           "addresses": [str(x).strip() for x in (v.get("addresses") or []) if str(x).strip()][:20],
-           "from": str(v.get("from") or "").strip()}
+    if not isinstance(v, dict):
+        raise SieveError("The vacation reply should be an object")
+    try:
+        days = int(v.get("days") or 7)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise SieveError("The days of the vacation reply should be a number from 1 to 30") from exc
+    addresses = v.get("addresses") or []
+    if not isinstance(addresses, list):
+        raise SieveError("The addresses of the vacation reply should be a list")
+    vac = {"enabled": bool(v.get("enabled")), "subject": _text(v.get("subject") or "")[:200].strip(),
+           "body": _text(v.get("body") or "")[:5000], "days": max(1, min(days, 30)),
+           "start": _text(v.get("start") or ""), "end": _text(v.get("end") or ""),
+           "addresses": [_text(x).strip() for x in addresses if _text(x).strip()][:20],
+           "from": _text(v.get("from") or "").strip()}
     for key in ("start", "end"):
         if vac[key] and not DATE.match(vac[key]):
             raise SieveError("Dates look like 2026-12-24")
@@ -382,7 +411,10 @@ def register(api):
     def account_for(user, account_id=None):
         accs = [a for a in accounts.for_user(user.id) if a.protocol == "imap"]
         if account_id is not None:
-            accs = [a for a in accs if a.id == int(account_id)]
+            try:
+                accs = [a for a in accs if a.id == int(account_id)]
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise HTTPException(400, "account should be a number") from exc
         if not accs:
             raise HTTPException(404, "Filters need an IMAP account")
         return accs[0]

@@ -225,3 +225,50 @@ def test_the_reader_offers_the_list_id(plugin):
     assert view(None, {"list_id": "Dev talk <dev.lists.example.org>"}, {}) == {"list_id": "dev.lists.example.org"}
     assert view(None, {"list_id": "plain-id"}, {}) == {"list_id": "plain-id"}
     assert view(None, {}, {}) is None
+
+
+# --- odd input is the person's mistake (400), never a server error ----------------------------
+
+ODD = [None, True, 5, 1.5, float("inf"), 10 ** 400, "", "x", "a\r\nb", "\ud800", [], ["x"], [None], [[]], {}, {"a": 1}]
+
+
+def swapped(value):
+    """`value` with every part of it, at any depth, replaced by each odd value in turn."""
+    yield from ODD
+    if isinstance(value, dict):
+        for key in value:
+            for other in swapped(value[key]):
+                yield {**value, key: other}
+    elif isinstance(value, list):
+        for i in range(len(value)):
+            for other in swapped(value[i]):
+                yield [*value[:i], other, *value[i + 1:]]
+
+
+FULL = {"rules": [{"id": "1", "name": "Bills", "enabled": True, "match": "any", "stop": True,
+                   "conditions": [{"field": "header", "op": "is", "value": "1", "header": "X-Spam"}, {"field": "size", "op": "over", "value": "5M"}],
+                   "actions": [{"type": "move", "folder": "Bills"}, {"type": "forward", "address": "a@example.org", "keep": True}]}],
+        "vacation": {"enabled": True, "subject": "Away", "body": "Until Monday", "days": 3, "start": "2027-01-01", "end": "2027-01-02",
+                     "addresses": ["me@example.com"], "from": "me@example.com"}}
+
+
+def test_no_odd_filter_is_a_server_error(plugin):
+    preview, save = endpoint(plugin.api, "/preview", "POST"), endpoint(plugin.api, "/state", "PUT")
+    assert "Bills" in preview(body=FULL, user=ME)["script"]
+    errors = []
+
+    def attempt(route, body):
+        try:
+            route(body=body, user=ME)["script"].encode()
+        except HTTPException as exc:
+            if exc.status_code >= 500:
+                errors.append((exc.status_code, exc.detail, body))
+        except Exception as exc:  # noqa: BLE001 - what the test looks for: it would be a 500
+            errors.append((type(exc).__name__, str(exc)[:80], body))
+    for body in swapped(FULL):
+        if isinstance(body, dict):              # the API itself refuses any other body
+            attempt(preview, body)
+    for odd in ODD:
+        attempt(save, {"rules": [RULE], "account": odd})
+    attempt(save, {"rules": [{**RULE, "name": "\ud800"}]})
+    assert not errors, f"{len(errors)} server errors:\n" + "\n".join(str(e)[:260] for e in errors[:400])

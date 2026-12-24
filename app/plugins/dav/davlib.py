@@ -39,6 +39,19 @@ class DavError(Exception):
         self.status = status
 
 
+def text(value):
+    """A value from the browser or an agent as text that can be sent: half a surrogate pair,
+    which JSON can carry, becomes "?"."""
+    return ("" if value is None else str(value)).encode("utf-8", "replace").decode()
+
+
+def checked(fields, what):
+    """`fields` with its text cleaned; anything but an object is the sender's mistake."""
+    if not isinstance(fields, dict):
+        raise DavError(f"{what} should be an object with its fields", 400)
+    return {k: text(v) if isinstance(v, str) else v for k, v in fields.items()}
+
+
 def tag(ns, name):
     return f"{{{ns}}}{name}"
 
@@ -457,9 +470,12 @@ FREQS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 
 
 def _when(value, all_day, tz):
-    if all_day:
-        return dt.date.fromisoformat(value[:10])
-    t = dt.datetime.fromisoformat(value)
+    try:
+        if all_day:
+            return dt.date.fromisoformat(value[:10])
+        t = dt.datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise DavError("Dates look like 2027-01-31, or 2027-01-31T09:30 with a time", 400) from exc
     if t.tzinfo is None:
         try:
             from zoneinfo import ZoneInfo
@@ -486,7 +502,7 @@ def master_fields(ics):
     cal = _calendar(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
     if ev is None:
-        raise DavError("This event can't be edited here")
+        raise DavError("This event can't be edited here", 400)
     s = ev.get("DTSTART").dt
     e = ev.get("DTEND").dt if ev.get("DTEND") is not None else s
     rrule = ev.get("RRULE")
@@ -579,23 +595,24 @@ def build_event(fields, existing=None, occurrence_start=None):
     """An .ics for a new event, or `existing` changed. With `occurrence_start` (one
     occurrence of a repeating event was edited), a change of time moves the whole series
     by the same amount."""
+    fields = checked(fields, "The event")
     now = dt.datetime.now(dt.timezone.utc)
     if existing:
         cal = _calendar(existing)
         ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
         if ev is None:
-            raise DavError("This event can't be edited here")
+            raise DavError("This event can't be edited here", 400)
     else:
         cal = icalendar.Calendar()
         cal.add("prodid", "-//FukuMail//EN")
         cal.add("version", "2.0")
         ev = icalendar.Event()
-        ev.add("uid", fields.get("uid") or f"{uuid.uuid4()}@fukumail")
+        ev.add("uid", str(fields.get("uid") or f"{uuid.uuid4()}@fukumail"))
         ev.add("created", now)
         cal.add_component(ev)
     title = str(fields.get("title") or "").strip()
     if not title:
-        raise DavError("Give the event a title")
+        raise DavError("Give the event a title", 400)
     for key, prop in (("title", "SUMMARY"), ("location", "LOCATION"), ("description", "DESCRIPTION")):
         if key in fields:
             ev.pop(prop, None)
@@ -608,7 +625,7 @@ def build_event(fields, existing=None, occurrence_start=None):
         if all_day and end <= start:
             end = start + dt.timedelta(days=1)
         if not all_day and end < start:
-            raise DavError("The event ends before it starts")
+            raise DavError("The event ends before it starts", 400)
         if existing and ev.get("RRULE"):
             if fields.get("repeat") not in (None, "CUSTOM"):        # a new rule: the old one's days don't matter
                 for part in [k for k in ev["RRULE"] if k.upper().startswith("BY")]:
@@ -621,7 +638,7 @@ def build_event(fields, existing=None, occurrence_start=None):
     repeat = fields.get("repeat")
     if repeat is not None and repeat != "CUSTOM":
         ev.pop("RRULE", None)
-        if repeat in FREQS:
+        if isinstance(repeat, str) and repeat in FREQS:
             ev.add("rrule", {"FREQ": repeat})
     for prop in ("DTSTAMP", "LAST-MODIFIED"):
         ev.pop(prop, None)
@@ -644,7 +661,7 @@ def exclude_occurrence(ics, occurrence_start, tz=None):
     cal = _calendar(ics)
     ev = next((c for c in cal.walk("VEVENT") if c.get("RECURRENCE-ID") is None), None)
     if ev is None or not (ev.get("RRULE") or ev.get("RDATE")):
-        raise DavError("Not a repeating event")
+        raise DavError("Not a repeating event", 400)
     base = ev.get("DTSTART").dt
     zone = getattr(base, "tzinfo", None)
 
@@ -820,6 +837,7 @@ def suggest_todo(subject, text="", today=None):
 def build_todo(fields, existing=None):
     """(ics, uid) for a new task, or `existing` with the board's fields changed. Every
     property FukuMail doesn't edit (alarms, subtasks, other apps' own fields) is kept."""
+    fields = checked(fields, "The task")
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     if existing:
         cal = icalendar.Calendar.from_ical(existing)
@@ -853,7 +871,7 @@ def build_todo(fields, existing=None):
     if "priority" in fields:
         try:
             p = int(fields.get("priority") or 0)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise DavError("Priority is a number from 0 to 9", 400) from exc
         put("PRIORITY", p if 1 <= p <= 9 else None)
     if "due" in fields:
@@ -862,7 +880,10 @@ def build_todo(fields, existing=None):
                 type(t["DTSTART"].dt) is not type(t["DUE"].dt):
             t.pop("DTSTART")             # a start of the other kind would make the task invalid
     if "labels" in fields:
-        labels = [str(x).strip()[:60] for x in fields.get("labels") or [] if str(x).strip()][:MAX_LABELS]
+        labels = fields.get("labels") or []
+        if not isinstance(labels, list):
+            raise DavError("Labels should be a list", 400)
+        labels = [text(x).strip()[:60] for x in labels if text(x).strip()][:MAX_LABELS]
         put("CATEGORIES", list(dict.fromkeys(labels)) or None)
     if "message_id" in fields:
         mid = str(fields.get("message_id") or "").strip().strip("<>")
@@ -991,15 +1012,31 @@ def _same(a, b):
     return re.sub(r"[\r\n]+", "", str(a or "")).strip() == re.sub(r"[\r\n]+", "", str(b or "")).strip()
 
 
+def _one_line(value):
+    """For the parts of a vCard that can't carry a line break."""
+    return re.sub(r"[\r\n]+", "", str(value or "")).strip()
+
+
+def _entries(rows, what):
+    """The {type, value} rows of the contact editor, without the empty ones."""
+    if not rows:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise DavError(f"{what} should be a list of objects with a type and a value", 400)
+    out = [{"value": text(r.get("value")).strip(), "type": text(r.get("type")).strip().lower()} for r in rows]
+    return [r for r in out if r["value"]]
+
+
 def build_vcard(fields, existing=None):
     """A vCard with these fields. From `existing`, everything FukuMail doesn't edit (photos,
     custom fields) is kept, and so is every line whose field didn't change: a second address
     or website, the parts of a name, types and labels."""
+    fields = checked(fields, "The contact")
     fn = str(fields.get("fn") or "").strip()
-    emails = [e for e in (fields.get("emails") or []) if str(e.get("value", "")).strip()]
+    emails, phones = _entries(fields.get("emails"), "Emails"), _entries(fields.get("phones"), "Phones")
     if not fn and not emails:
-        raise DavError("Give the contact a name or an email address")
-    keep, uid, version, had = [], str(fields.get("uid") or ""), "3.0", {}
+        raise DavError("Give the contact a name or an email address", 400)
+    keep, uid, version, had = [], _one_line(fields.get("uid")), "3.0", {}
     old = parse_vcard(existing) if existing else {}
     for line in _unfold(existing) if existing else []:
         if ":" not in line:
@@ -1015,7 +1052,7 @@ def build_vcard(fields, existing=None):
         else:
             had.setdefault(name, []).append(line)
     uid = uid or str(uuid.uuid4())
-    fn = fn or str(emails[0]["value"]).strip()
+    fn = fn or emails[0]["value"]
     out = ["BEGIN:VCARD", f"VERSION:{version}", "PRODID:-//FukuMail//EN", f"UID:{uid}"]
 
     if had.get("N") and _same(fn, old["fn"]):
@@ -1029,7 +1066,7 @@ def build_vcard(fields, existing=None):
         """One line per row of the editor: the old one where the row is unchanged."""
         left = list(zip(had.get(prop, []), before, strict=True))
         for e in entries:
-            value, kind = str(e["value"]).strip(), str(e.get("type") or "").strip().lower()
+            value, kind = e["value"], e["type"]
             for i, (raw, was) in enumerate(left):
                 shown = was["type"].split(",")[0]
                 if was["value"] == value and kind in (was["type"], shown if shown in EDITOR_TYPES[prop] else ""):
@@ -1037,10 +1074,10 @@ def build_vcard(fields, existing=None):
                     del left[i]
                     break
             else:
-                out.append(line(kind.upper(), _escape(value)))
+                out.append(line(re.sub(r"[^A-Z0-9,-]", "", kind.upper()), _escape(value)))
 
     rows("EMAIL", emails, old.get("emails", []), lambda t, v: f"EMAIL;TYPE=INTERNET{',' + t if t else ''}:{v}")
-    rows("TEL", [p for p in fields.get("phones") or [] if str(p.get("value", "")).strip()], old.get("phones", []),
+    rows("TEL", phones, old.get("phones", []),
          lambda t, v: f"TEL{';TYPE=' + t if t else ''}:{v}")
     for key, prop in (("org", "ORG"), ("title", "TITLE"), ("note", "NOTE"), ("bday", "BDAY"), ("url", "URL"), ("adr", "ADR")):
         v, lines = str(fields.get(key) or "").strip(), had.get(prop, [])
@@ -1055,7 +1092,7 @@ def build_vcard(fields, existing=None):
             at = len(lines) - 1
         new = []
         if v:
-            new = [f"ADR:;;{_escape(v)};;;;" if prop == "ADR" else f"{prop}:{v if prop == 'URL' else _escape(v)}"]
+            new = [f"ADR:;;{_escape(v)};;;;" if prop == "ADR" else f"{prop}:{_one_line(v) if prop == 'URL' else _escape(v)}"]
         out += lines[:max(at, 0)] + new + lines[at + 1:]
     out += keep
     out.append("REV:" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
