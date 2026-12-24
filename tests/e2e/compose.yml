@@ -6,12 +6,23 @@ name: fukumail-e2e
 services:
   greenmail:
     image: greenmail/standalone:2.1.3
+    # GreenMail opens its ports first and turns the password check off last. If a port takes
+    # longer than startup.timeout (2 s by default, too short on a busy machine), it gives up
+    # in between: it keeps running, but refuses every sign-in. So allow a minute, and call it
+    # healthy only when a sign-in works, not when the port is open.
     environment:
-      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled"
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.startup.timeout=60000"
     healthcheck:
-      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/3143"]
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/3143 && read -r -t 2 _ <&3
+          && printf 'a LOGIN health@example.com pw\r\n' >&3
+          && read -r -t 2 line <&3 && [[ $$line == "a OK"* ]]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 20
 
   # A static site with an RSS feed, for the feeds plugin.
