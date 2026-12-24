@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.13] - 2026-12-24
+
 ### Fixed
 
 - Calendars & contacts: a request to delete an event or contact that doesn't name one is refused.
