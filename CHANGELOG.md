@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.12] - 2026-12-24
+
 ### Fixed
 
 - Mute, Screener and Triage: when several messages came in at almost the same moment, one could
