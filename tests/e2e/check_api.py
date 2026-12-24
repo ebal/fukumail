@@ -15,6 +15,22 @@ opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 fails = []
 
 
+def annotate():
+    """On GitHub: show each failure on the run's page, not only in its log."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        for f in fails:
+            print("::error title=End-to-end check failed::" + f[:500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"), flush=True)
+
+
+def crashed(kind, exc, tb):
+    fails.append(f"the checks stopped at line {tb.tb_lineno}: {kind.__name__}: {exc}")
+    annotate()
+    sys.__excepthook__(kind, exc, tb)
+
+
+sys.excepthook = crashed
+
+
 def call(method, path, body=None, expect=200, raw=False):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method,
@@ -1201,4 +1217,5 @@ gone = call("GET", "/api/me", expect=401)
 check("sign out: the session is gone", isinstance(gone, dict) and gone.get("detail") == "Not signed in", gone)
 
 print("\n" + ("ALL GOOD" if not fails else f"{len(fails)} FAILED"))
+annotate()
 sys.exit(1 if fails else 0)

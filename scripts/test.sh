@@ -121,7 +121,7 @@ run_e2e() {
   e2e_down   # a stack left from an earlier run would be seeded twice
   ensure_stack || return "${E_STACK}"
   log "Seeding mail and checking the API"
-  docker run --rm --network "${STACK_NETWORK}" -v "${ROOT}/tests/e2e:/e2e:ro" "${PY_IMAGE}" \
+  docker run --rm --network "${STACK_NETWORK}" -e GITHUB_ACTIONS -v "${ROOT}/tests/e2e:/e2e:ro" "${PY_IMAGE}" \
     sh -c 'python /e2e/seed.py && python /e2e/check_api.py http://fukumail:8780' \
     || { docker compose -f "${E2E_COMPOSE}" logs --tail 80 fukumail >&2; return "${E_E2E}"; }
 }
