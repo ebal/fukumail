@@ -252,6 +252,19 @@ def test_new_inbox_mail_is_archived_after_a_sync(fresh, monkeypatch):
     assert where(5, "<r1@x>") == "Archive"
 
 
+def test_mail_that_comes_in_before_the_first_is_looked_at_hides_nothing(fresh, monkeypatch):
+    m, _ = registered_mute(monkeypatch)
+    new_mail = next(fn for pid, fn in m.hooks["new_mail"] if pid == "mute")
+    put(5, "INBOX", 1, "<before@x>", subject="Older mail")
+    put(5, "Archive", 9, "<root@x>")
+    mu.mute(USER, 5, "Archive", 9)
+    put(5, "INBOX", 10, "<r1@x>", "<root@x>")                # synced alone: count is 1...
+    put(5, "INBOX", 11, "<hello@x>", subject="Hello")        # ...but this came before the thread ran
+    new_mail(acc(5), "INBOX", 1)
+    new_mail(acc(5), "INBOX", 1)
+    assert where(5, "<r1@x>") == "Archive" and where(5, "<hello@x>") == "INBOX" and where(5, "<before@x>") == "INBOX"
+
+
 def test_a_failed_archive_leaves_the_mail_in_the_inbox(fresh, monkeypatch, caplog):
     m, _ = registered_mute(monkeypatch)
     new_mail = next(fn for pid, fn in m.hooks["new_mail"] if pid == "mute")

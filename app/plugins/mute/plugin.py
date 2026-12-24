@@ -10,8 +10,9 @@ import time
 from fastapi import Body, Depends, HTTPException
 
 from fukumail import db, service
-from fukumail.mail import accounts
+from fukumail.mail import accounts, cache
 from fukumail.mail.sync import sync_and_notify
+from fukumail.plugins import Storage
 from fukumail.security import _load_user, current_user
 
 SCHEMA = """
@@ -97,6 +98,7 @@ def mute(user, account_id, folder, uid):
         raise HTTPException(404, "That message isn't here any more. Refresh and try again")
     thread, subject = found
     with _lock(user.id):
+        first = not has_muted(user.id)
         db.run("""INSERT INTO plugin_mute_threads(user_id, thread, subject, muted) VALUES (?,?,?,?)
                   ON CONFLICT(user_id, thread) DO UPDATE SET muted=excluded.muted""",
                (user.id, thread, subject[:300], int(time.time())))
@@ -106,6 +108,8 @@ def mute(user, account_id, folder, uid):
         moved = []
         for acc in imap_accounts(user.id):
             moved += archive_thread(user, acc, thread)
+            if first:                              # new mail wasn't looked at until now
+                cache.mark_looked_at(Storage("mute", user.id), acc.id, INBOX)
         db.run("UPDATE plugin_mute_threads SET moved=? WHERE user_id=? AND thread=?", (json.dumps(moved), user.id, thread))
     return {"ok": True, "thread": thread, "subject": subject, "archived": len(moved)}
 
@@ -145,8 +149,9 @@ def listing(user_id):
 
 def skip_inbox(user, acc, count):
     """After a sync: archive new Inbox messages of muted conversations. Returns how many."""
+    first = cache.first_new_uid(Storage("mute", user.id), acc.id, INBOX, count)
     rows = db.q("""SELECT uid, COALESCE(NULLIF(thread, ''), msgid) thread FROM messages WHERE account_id=? AND folder=?
-                   ORDER BY uid DESC LIMIT ?""", (acc.id, INBOX, max(0, min(int(count), MAX_BATCH))))
+                   AND uid>=? ORDER BY uid DESC LIMIT ?""", (acc.id, INBOX, first, MAX_BATCH))
     muted = muted_threads(user.id, [r["thread"] for r in rows])
     uids = [r["uid"] for r in rows if r["thread"] in muted]
     if uids:

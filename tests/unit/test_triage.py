@@ -200,6 +200,17 @@ def test_new_inbox_mail_is_sorted_once_by_the_rules(triage):
     assert (status["on"], status["counts"], status["waiting"], status["model_down"]) == (True, {"Spam": 1}, 0, False)
 
 
+def test_mail_that_comes_in_before_the_first_is_looked_at_hides_nothing(triage):
+    triage.route("/me", "PUT")(body={"on": False}, user=ME)
+    triage.put(1, SPAM)                                 # from before it was turned on
+    triage.route("/me", "PUT")(body={"on": True}, user=ME)
+    triage.put(10, SPAM)
+    triage.new_mail(ACC, "INBOX", 1)                    # synced alone: count is 1...
+    triage.put(11, PERSONAL)                            # ...but this came before the worker got to it
+    work(triage)
+    assert [m for m, *_ in seen()] == ["<10@x>", "<11@x>"]
+
+
 def test_the_model_sorts_what_the_rules_cannot_and_a_failure_is_logged_once(triage, monkeypatch, caplog):
     triage.settings.update(use_model=True, model_url=" http://model:8080/v1 ", model="tiny", timeout=5)
     answers = [OSError("connection refused"), OSError("connection refused"), "Action needed"]

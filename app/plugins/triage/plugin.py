@@ -131,8 +131,9 @@ def register(api):
         user = User(id=u["id"], email=u["email"], display_name="")
         acc = accounts.get(user_id, account_id)
         be = accounts.backend(acc)
+        first = cache.first_new_uid(store(user_id), acc.id, folder, count)
         rows = db.q("SELECT uid, msgid, subject, from_name, from_addr FROM messages WHERE account_id=? AND folder=? "
-                    "ORDER BY uid DESC LIMIT ?", (acc.id, folder, max(1, min(int(count), MAX_PER_BATCH))))
+                    "AND uid>=? ORDER BY uid DESC LIMIT ?", (acc.id, folder, first, MAX_PER_BATCH))
         out = []
         for row in rows:
             if not api.enabled:
@@ -179,7 +180,12 @@ def register(api):
 
     @r.put("/me")
     def set_on(body: dict = Body(...), user=Depends(browser_user)):
-        store(user.id).set("on", bool(body.get("on")))
+        on = bool(body.get("on"))
+        if on and not is_on(user.id):
+            for acc in accounts.for_user(user.id):
+                for folder in FOLDERS:
+                    cache.mark_looked_at(store(user.id), acc.id, folder)     # only what comes from now on
+        store(user.id).set("on", on)
         return status(user)
 
     @r.post("/sort-inbox")

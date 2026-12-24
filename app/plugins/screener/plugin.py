@@ -24,7 +24,7 @@ import time
 from fastapi import Body, Depends, HTTPException
 
 from fukumail import db, service
-from fukumail.mail import accounts
+from fukumail.mail import accounts, cache
 from fukumail.mail.sync import sync_and_notify
 from fukumail.plugins import Storage, plugins
 from fukumail.security import _load_user, browser_user, current_user
@@ -170,10 +170,11 @@ def decision(user_id, email):
 # --- sorting new mail ---------------------------------------------------------------
 
 def screen_new(user, acc, be, count, since):
-    """Look at the newest `count` Inbox messages: hold first-time senders in New senders,
+    """Look at the `count` Inbox messages that just came (and any that came since): hold first-time senders in New senders,
     send screened-out senders to Junk. Returns {"held": n, "junked": n}."""
+    first = cache.first_new_uid(accounts_store(user.id), acc.id, "INBOX", count)
     rows = db.q("""SELECT uid, from_addr, flags, date FROM messages WHERE account_id=? AND folder='INBOX'
-                   ORDER BY uid DESC LIMIT ?""", (acc.id, max(0, min(int(count), MAX_BATCH))))
+                   AND uid>=? ORDER BY uid DESC LIMIT ?""", (acc.id, first, MAX_BATCH))
     fresh = [r for r in rows if "\\Seen" not in (r["flags"] or "") and (r["date"] or 0) >= since - SLACK]
     if not fresh:
         return {"held": 0, "junked": 0}
@@ -472,6 +473,8 @@ def register(api):
         store = api.storage(user.id)
         if on and not store.get("on"):
             store.set("since", int(time.time()))
+            for acc in imap_accounts(user.id):
+                cache.mark_looked_at(store, acc.id, "INBOX")
         store.set("on", on)
         return state(user)
 

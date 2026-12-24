@@ -130,3 +130,28 @@ def row_to_item(row, account_id=None):
 def _chunks(items, n):
     for i in range(0, len(items), n):
         yield items[i:i + n]
+
+
+# --- which messages are new, for plugins that look at them a moment after the sync ----
+
+def _seen_key(account_id, folder):
+    return f"looked_at:{account_id}:{folder}"
+
+
+def mark_looked_at(store, account_id, folder):
+    """Everything cached in this folder now is old news to the plugin that owns `store`."""
+    top = db.one("SELECT MAX(uid) n FROM messages WHERE account_id=? AND folder=?", (account_id, folder))["n"] or 0
+    store.set(_seen_key(account_id, folder), top)
+
+
+def first_new_uid(store, account_id, folder, count):
+    """The lowest UID a plugin must look at after its `new_mail` hook got `count`; the messages
+    from there up are then marked as looked at. `count` alone isn't enough for work done in a
+    thread: more mail may have come in since, and "the newest `count`" would miss the first."""
+    seen = store.get(_seen_key(account_id, folder))
+    newest = [r["uid"] for r in db.q("SELECT uid FROM messages WHERE account_id=? AND folder=? ORDER BY uid DESC LIMIT ?",
+                                     (account_id, folder, max(1, int(count))))]
+    if not newest:
+        return 1
+    store.set(_seen_key(account_id, folder), newest[0])
+    return newest[-1] if seen is None else min(newest[-1], int(seen) + 1)

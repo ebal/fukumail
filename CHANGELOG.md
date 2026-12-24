@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Mute, Screener and Triage: when several messages came in at almost the same moment, one could
+  be missed: a reply to a muted conversation or mail from a first-time sender stayed in the Inbox.
+
 ## [0.44.11] - 2026-12-24
 
 ### Changed

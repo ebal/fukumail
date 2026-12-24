@@ -410,6 +410,17 @@ def test_new_mail_is_sorted_while_on(plugin, monkeypatch, caplog):
     assert "sorting new mail failed" in caplog.text and count("INBOX") == 1
 
 
+def test_mail_that_comes_in_before_the_first_is_looked_at_hides_nothing(plugin):
+    new_mail = hook(plugin.m, "new_mail")
+    put("INBOX", 3, "early@bird.org")                                       # from before it was turned on
+    plugin.route[("/me", "PUT")](body={"on": True}, user=USER)
+    put("INBOX", 11, "first@new.org")                                       # synced alone: count is 1...
+    put("INBOX", 12, "early@bird.org")                                      # ...but this came before the thread ran
+    new_mail(ACC, "INBOX", 1)
+    new_mail(ACC, "INBOX", 1)
+    assert count("New senders") == 1 and count("INBOX") == 2                # early@bird.org was already known
+
+
 def test_decide_forget_and_check_routes(plugin, monkeypatch):
     put("New senders", 1, "pal@ok.org")
     with pytest.raises(HTTPException, match="in or out"):
